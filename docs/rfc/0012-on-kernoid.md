@@ -41,6 +41,14 @@ By the maintainer, 2026-11-19 (kernoid RFC 0008, section 1):
 3. Order: kernoid 0.5.1 completes this and works; **then aktujo moves onto it**, then notenwart and spezado.
 4. Nothing is kept compatible with aktujo 0.4 ([0009](0009-streams.md), decision 6).
 
+By the maintainer, 2026-11-20:
+
+5. **`aktujo relay` goes.** A relay of aktujo's spaces is always a kernoid; aktujo keeps no relay of its own (section 1).
+6. **The server mode builds kernoid's identity in** (`kernoid_server::embedded`); the server program is distributed
+   under AGPL-3.0-only (section 4).
+7. **The old core crates are deprecated** with a last version 0.4.2, nothing yanked (section 6).
+8. **No import of 0.4:** an export of 0.4 is not read by 0.5 (section 2).
+
 ## 1. The core: kernoid's crates
 
 | aktujo (0.4.1) | kernoid (0.5.1) | Licence | Where |
@@ -69,9 +77,11 @@ checked the same day).
   0010, section 4).
 - **`aktujo relay` goes.** [0004](0004-archive-0.1.md) let a person run a relay on their own computer with SQLite.
   kernoid's relay runs on PostgreSQL only, and kernoid keeps SQLite out of its server (kernoid `CLAUDE.md`). The command
-  is removed; `docs/install.md` shows a kernoid that is a relay alone, in Compose. **OPEN** (maintainer): whether that
-  is enough for a person, or aktujo keeps a small relay of protocol 2 on SQLite of its own – a second implementation
-  of kernoid's protocol to keep in step.
+  is removed; `docs/install.md` shows a kernoid that is a relay alone, in Compose. Decided (maintainer, 2026-11-20): aktujo
+  keeps no relay of its own – no second implementation of kernoid's protocol to keep in step. The price: a person who
+  runs a relay runs PostgreSQL, and object storage for envelopes beyond 64 KiB – which most documents' originals are.
+  Whether kernoid's relay may keep them in PostgreSQL (`[blob] kind = "database"`) for a small installation: **OPEN**
+  (kernoid, section 8). kernoid RFC 0010, section 4, still says aktujo keeps a relay on SQLite – kernoid's to update.
 
 ## 2. Documents onto streams
 
@@ -96,8 +106,8 @@ What aktujo keeps – `aktujo-doc`, `-extract`, `-rules`, `-scan`, `-core`, `-sd
   (section 11).
 - **Projection.** The SDK builds documents from the streams it can open, as it builds them from the log today; what a
   device cannot open it does not know of ([0009](0009-streams.md), section 7).
-- **Nothing kept.** A space of 0.4 is not read by 0.5. Export (a folder or a ZIP) and import stay; an export of 0.4 can
-  be read back into 0.5 by `aktujo import` – **OPEN** whether that is worth doing, since nobody uses 0.4 yet.
+- **Nothing kept.** A space of 0.4 is not read by 0.5. Export (a folder or a ZIP) and import stay, for 0.5's own
+  format; an export of 0.4 is not read (maintainer, 2026-11-20).
 
 ## 3. What aktujo designed after 0.4.1
 
@@ -128,8 +138,9 @@ What aktujo keeps – `aktujo-doc`, `-extract`, `-rules`, `-scan`, `-core`, `-sd
   section 6); its own files stay AGPL-3.0-or-later. Beside a kernoid nothing changes.
 - **Personal mode** ([0011](0011-servers-and-accounts.md), section 1) stays without accounts, on `localhost`.
 
-Which of the two comes first: **OPEN** (maintainer). Proposal: beside, with `kernoid-auth` – it is on crates.io, and
-it works with any provider.
+Decided (maintainer, 2026-11-20): **built in.** aktujo's server is AGPL anyway; with kernoid's identity it is
+AGPL-3.0-only as distributed. Beside a kernoid (`kernoid-auth`) may follow later. It needs `kernoid-server` on crates.io
+(section 8, item 2) – until then the server mode cannot ship in the `aktujo` crate.
 
 ## 5. The apps
 
@@ -149,10 +160,10 @@ it works with any provider.
 
 ## 6. crates.io
 
-aktujo's seven core crates are on crates.io up to 0.4.1. Proposal: a last version **0.4.2** of each, with a README that
-points to the kernoid crate replacing it, and the crate marked deprecated (`[badges] maintenance = { status =
-"deprecated" }`); nothing yanked, since yanking breaks whoever pinned it. The crates aktujo keeps go on as 0.5.0.
-**OPEN** (maintainer): deprecate as proposed, yank, or leave them as they are.
+aktujo's seven core crates are on crates.io up to 0.4.1. Decided (maintainer, 2026-11-20): a last version
+**0.4.2** of each, with a README that points to the kernoid crate replacing it, and the crate marked deprecated
+(`[badges] maintenance = { status = "deprecated" }`); nothing yanked, since yanking breaks whoever pinned it. The crates
+aktujo keeps go on as 0.5.0.
 
 ## 7. Steps
 
@@ -165,22 +176,23 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
 3. **Spaces on streams:** the SDK on `kernoid_spaces::streams` with aktujo's `Domain` – founding, inviting, joining,
    recovering, writing, following, originals, purging; `aktujo-store` and `-sync` go. Tests: two devices against a
    kernoid with the relay (as `kit/spaces/tests/server.rs` does), in CI on Linux.
-4. **The relay:** `aktujo relay` and `aktujo-relay` go (or a relay of aktujo's own, as section 1 leaves open);
+4. **The relay:** `aktujo relay` and `aktujo-relay` go;
    `aktujo-api` and the TUI name a relay's URL instead; docs for a kernoid as relay.
 5. **Folders, persons, roles and permissions** of [0007](0007-erasure-and-locks.md)–[0009](0009-streams.md) as
    aktujo's data in its streams – labels become folders.
 6. **Version 0.5.0** of aktujo's crates and the program; the core's crates as section 6 decides.
 7. **The apps:** the bridge spike, then `aktujo_documents` on kernoid's shell (needs the start without an account).
-8. **The server mode** ([0011](0011-servers-and-accounts.md)) once kernoid has a server node (section 3).
+8. **The server mode** ([0011](0011-servers-and-accounts.md)), kernoid's identity built in, once kernoid has a server
+   node (section 3) and `kernoid-server` is on crates.io.
 
 ## 8. What kernoid must deliver first
 
 For kernoid's session to take up – nothing here is changed in kernoid's repository from aktujo:
 
-1. **`kernoid-relay` on crates.io** (or another way `aktujo`, which is on crates.io, can depend on it) – needed by step
-   4 only if `aktujo` keeps serving a relay; not needed if a relay is always a kernoid. **OPEN.**
+1. **`kernoid-relay` on crates.io** – not needed: a relay is always a kernoid (decision 5). If `kernoid-server`
+   is published with its feature `relay`, `kernoid-relay` comes along – aktujo builds it without.
 2. **`kernoid-server` on crates.io** for building identity in (kernoid RFC 0009, section 3, OPEN there) – needed by
-   step 8, built-in way.
+   step 8 (decision 6).
 3. **A server as a node with keys, on PostgreSQL:** the stream store of `kernoid-spaces` behind a trait with a
    PostgreSQL backend (or a server-side crate), so that a server can hold every key of a space, write when due and act
    for people (kernoid RFC 0010, section 8) – needed by step 8.
@@ -190,15 +202,13 @@ For kernoid's session to take up – nothing here is changed in kernoid's reposi
 6. **A review of `kernoid_crypt::stream` and `pq`** (kernoid RFC 0012, section 11) – before aktujo 0.5.0 is released
    for use.
 7. **Groups** as a kind of stream of the foundation, if kernoid wants them there (section 3) – otherwise aktujo's.
+8. **A small relay without object storage:** envelopes beyond 64 KiB in PostgreSQL (`[blob] kind = "database"`) for a
+   relay alone – wished for, not needed (section 1).
 
 Steps 2, 3 and 5 need none of these.
 
 ## Open
 
-- **OPEN:** `aktujo relay` – gone, or a small relay of protocol 2 of aktujo's own (section 1).
-- **OPEN:** reading an export of 0.4 into 0.5 (section 2).
-- **OPEN:** server mode beside or built in first (section 4).
-- **OPEN:** aktujo's old core crates on crates.io – deprecate, yank or leave (section 6).
 - **OPEN:** kernoid's deliveries of section 8.
 - **OPEN:** whether aktujo's RFCs 0001 and 0004–0009 get a note that this document replaces parts of them, or stay as
   they are with this one in the index.
