@@ -14,7 +14,7 @@ categories = ["web-programming::http-server"]
 
 [dependencies]
 aktujo-sdk.workspace = true
-aktujo-base.workspace = true
+kernoid-base.workspace = true
 aktujo-core.workspace = true
 axum.workspace = true
 futures-util.workspace = true
@@ -28,7 +28,7 @@ utoipa.workspace = true
 scan = ["aktujo-sdk/scan"]
 
 [dev-dependencies]
-aktujo-crypt.workspace = true
+kernoid-crypt.workspace = true
 aktujo-relay.workspace = true
 http-body-util.workspace = true
 image.workspace = true

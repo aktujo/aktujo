@@ -49,8 +49,9 @@ def young(limit):
         if not package.get("source", "").startswith("registry+"):
             continue
         name, version = package["name"], package["version"]
-        # aktujo's own crates (aktujo/models) are released by aktujo: the waiting time guards against others'.
-        if (name, version) in SECURITY_FIXES or name.startswith("aktujo-"):
+        # aktujo's own crates (aktujo/models) and kernoid's foundation are released by the same maintainer
+        # (docs/rfc/0012-on-kernoid.md): the waiting time guards against others'.
+        if (name, version) in SECURITY_FIXES or name.startswith(("aktujo-", "kernoid-")):
             continue
         published = date(get(f"https://crates.io/api/v1/crates/{name}/{version}")["version"]["created_at"])
         if published > limit:

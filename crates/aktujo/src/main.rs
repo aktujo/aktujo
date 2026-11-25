@@ -293,7 +293,7 @@ fn main() -> anyhow::Result<()> {
             tokio::runtime::Runtime::new()?.block_on(aktujo_api::serve(app, port, ready))?;
         }
         Command::Relay { data, listen } => {
-            let relay = aktujo_relay::Relay::open(aktujo_crypt::Domain::AKTUJO, &data)?;
+            let relay = aktujo_relay::Relay::open(aktujo_sdk::CRYPT_DOMAIN, &data)?;
             println!("aktujo relay at http://{listen}, data in {} – Ctrl-C ends", data.display());
             tokio::runtime::Runtime::new()?.block_on(aktujo_relay::serve(relay, listen))?;
         }

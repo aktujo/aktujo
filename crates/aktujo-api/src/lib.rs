@@ -392,7 +392,7 @@ async fn import_space(
     body: axum::body::Body,
 ) -> Result<(StatusCode, Json<SpaceImported>), ApiError> {
     use futures_util::StreamExt;
-    let random: [u8; 8] = aktujo_base::random();
+    let random: [u8; 8] = kernoid_base::random();
     let path = std::env::temp_dir().join(format!("aktujo-import-{}.zip", hex_of(&random)));
     let received = async {
         let mut file = tokio::fs::File::create(&path).await?;
@@ -742,7 +742,7 @@ async fn export_space(State(shared): State<Shared>, Path(s): Path<String>) -> Re
         aktujo_sdk::export_name(info.name.as_deref(), now_ms())
     };
     // Written to a file of its own first – a large space is not held in memory – then sent and removed.
-    let random: [u8; 8] = aktujo_base::random();
+    let random: [u8; 8] = kernoid_base::random();
     let path = std::env::temp_dir().join(format!("aktujo-export-{}.zip", hex_of(&random)));
     let workspace = shared.workspace.clone();
     let (prefix, target) = (name.clone(), path.clone());

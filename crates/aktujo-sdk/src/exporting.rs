@@ -22,7 +22,7 @@ use std::{
     sync::Mutex,
 };
 
-use aktujo_base::Sha256Hash;
+use kernoid_base::Sha256Hash;
 use serde_json::{Value as Json, json};
 
 use crate::{AppError, SpaceId, Workspace, search::day_of};

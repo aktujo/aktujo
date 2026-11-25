@@ -11,9 +11,9 @@
 
 use std::{collections::BTreeSet, fmt, path::Path};
 
-use aktujo_base::{Sha256Hash, SpaceId, to_root};
-use aktujo_crypt::{Domain, MemberList, MemberRecord, RecordProblem};
-use aktujo_log::{EventError, Log};
+use kernoid_base::{Sha256Hash, SpaceId, to_root};
+use kernoid_crypt::{Domain, MemberList, MemberRecord, RecordProblem};
+use kernoid_log::{EventError, Log};
 /// The SQLite binding of the store, for programs that keep tables of their own beside it ([`Store::connection`]).
 pub use rusqlite;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -247,7 +247,7 @@ impl Backend for Store {
         let mut statement = self.connection.prepare("SELECT canonical FROM members WHERE space = ?1 ORDER BY seq")?;
         let rows = statement.query_map(params![space.as_str()], |row| row.get::<_, Vec<u8>>(0))?;
         rows.map(|canonical| {
-            aktujo_base::from_root(&canonical?)
+            kernoid_base::from_root(&canonical?)
                 .map_err(|error| StoreError::Record { space: space.clone(), error: error.to_string() })
         })
         .collect()
@@ -318,8 +318,8 @@ impl Backend for Store {
 mod tests {
     use std::path::PathBuf;
 
-    use aktujo_crypt::{Member, MemberKeys, Rights};
-    use aktujo_log::Clock;
+    use kernoid_crypt::{Member, MemberKeys, Rights};
+    use kernoid_log::Clock;
     use serde_json::json;
 
     use super::*;
@@ -397,7 +397,7 @@ mod tests {
 
     /// Member records of a space, on any backend.
     pub(crate) fn members(mut store: impl Backend) {
-        let domain = Domain::AKTUJO;
+        let domain = Domain { label: "aktujo/crypt", scheme: "aktujo" };
         let (laptop, phone) = (MemberKeys::generate(domain), MemberKeys::generate(domain));
         let device = |keys: &MemberKeys, name: &str| Member::device(keys, name.parse().unwrap(), None, Rights::Manage);
         let (first, key) = MemberRecord::found(&space(1), &laptop, vec![device(&laptop, "laptop")]);

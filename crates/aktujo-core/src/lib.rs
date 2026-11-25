@@ -2,7 +2,12 @@
 //! The domain of aktujo: its types and rules, without I/O – what a title, a label and the name of a space may be,
 //! and the events of the program that are not about documents (`aktujo-doc` holds those).
 
+use kernoid_crypt::Domain;
 use serde::{Deserialize, Serialize};
+
+/// aktujo's labels of key derivation, wrapping and signed requests (`docs/rfc/0012-on-kernoid.md`): keys of aktujo open
+/// nothing of kernoid's or another program's. The only place aktujo names them.
+pub const CRYPT_DOMAIN: Domain = Domain { label: "aktujo/crypt", scheme: "aktujo" };
 
 /// The longest title, in characters.
 pub const TITLE_MAX: usize = 200;

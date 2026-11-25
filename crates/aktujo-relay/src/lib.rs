@@ -12,7 +12,7 @@
 //! | `POST /v1/spaces/{space}/requests` | a request to join – open |
 //! | `GET /v1/spaces/{space}/requests` | the requests to join, for members who may manage |
 //!
-//! Every request but the open ones is signed (`aktujo_crypt::request_signature`). The relay speaks HTTP; it is meant
+//! Every request but the open ones is signed (`kernoid_crypt::request_signature`). The relay speaks HTTP; it is meant
 //! to run behind a reverse proxy that terminates TLS.
 
 use std::{
@@ -22,17 +22,17 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use aktujo_base::{SpaceId, from_root, to_root};
-use aktujo_crypt::{
-    Domain, Envelope, JoinRequest, Member, MemberId, MemberList, MemberRecord, MemberRole, RecordProblem, Rights,
-    verify_request,
-};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path as UrlPath, Query, State},
     http::{HeaderMap, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::get,
+};
+use kernoid_base::{SpaceId, from_root, to_root};
+use kernoid_crypt::{
+    Domain, Envelope, JoinRequest, Member, MemberId, MemberList, MemberRecord, MemberRole, RecordProblem, Rights,
+    verify_request,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
@@ -391,15 +391,15 @@ pub async fn serve_listener(relay: Relay, listener: tokio::net::TcpListener) -> 
 
 #[cfg(test)]
 mod tests {
-    use aktujo_crypt::{MemberKeys, SpaceKey, request_signature};
-    use aktujo_log::{Clock, Event};
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt;
+    use kernoid_crypt::{MemberKeys, SpaceKey, request_signature};
+    use kernoid_log::{Clock, Event};
     use tower::ServiceExt;
 
     use super::*;
 
-    const D: Domain = Domain::AKTUJO;
+    const D: Domain = Domain { label: "aktujo/crypt", scheme: "aktujo" };
 
     /// A relay in a temporary folder, removed when dropped.
     struct Scratch(std::path::PathBuf, Router);
@@ -495,7 +495,7 @@ mod tests {
         let envelopes = format!("/v1/spaces/{}/envelopes", space());
         let (status, _) = relay.send("GET", &format!("{envelopes}?after=0"), Some(&stranger), vec![]).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        let forged = Envelope::seal(&space(), 0, &key, &stranger, aktujo_crypt::EnvelopeContent::Original, b"x");
+        let forged = Envelope::seal(&space(), 0, &key, &stranger, kernoid_crypt::EnvelopeContent::Original, b"x");
         let (status, _) = relay.send("POST", &envelopes, Some(&stranger), to_root(&forged).unwrap()).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, _) = relay.send("GET", "/v1/spaces/not-a-space/members", None, vec![]).await;
@@ -507,7 +507,7 @@ mod tests {
         let relay = Scratch::new("requests");
         let (laptop, phone) = (MemberKeys::generate(D), MemberKeys::generate(D));
         let requests = format!("/v1/spaces/{}/requests", space());
-        let invitation = aktujo_crypt::Invitation::new("https://relay.example", space());
+        let invitation = kernoid_crypt::Invitation::new("https://relay.example", space());
         let request = to_root(&invitation.request(device(&phone, "phone"))).unwrap();
         assert_eq!(relay.send("POST", &requests, None, request.clone()).await.0, StatusCode::NOT_FOUND);
         let (first, _) = founded(&laptop);
@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(relay.send("GET", &requests, Some(&phone), vec![]).await.0, StatusCode::FORBIDDEN);
         let (status, waiting) = relay.send("GET", &requests, Some(&laptop), vec![]).await;
         assert_eq!(status, StatusCode::OK);
-        let waiting: aktujo_crypt::JoinRequest = from_root(waiting[0].to_string().as_bytes()).unwrap();
+        let waiting: kernoid_crypt::JoinRequest = from_root(waiting[0].to_string().as_bytes()).unwrap();
         assert!(invitation.proves(&waiting));
     }
 }

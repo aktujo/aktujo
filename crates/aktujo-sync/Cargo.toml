@@ -13,10 +13,10 @@ keywords = ["sync","e2ee","local-first","replica","aktujo"]
 categories = ["network-programming","cryptography"]
 
 [dependencies]
-aktujo-base.workspace = true
-aktujo-blob.workspace = true
-aktujo-crypt.workspace = true
-aktujo-log.workspace = true
+kernoid-base.workspace = true
+kernoid-blob.workspace = true
+kernoid-crypt.workspace = true
+kernoid-log.workspace = true
 aktujo-store.workspace = true
 hex.workspace = true
 serde.workspace = true

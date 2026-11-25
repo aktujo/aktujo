@@ -15,9 +15,9 @@
 
 use std::{collections::BTreeSet, sync::Mutex};
 
-use aktujo_base::{Sha256Hash, SpaceId, to_root};
-use aktujo_crypt::{Domain, MemberRecord};
-use aktujo_log::Log;
+use kernoid_base::{Sha256Hash, SpaceId, to_root};
+use kernoid_crypt::{Domain, MemberRecord};
+use kernoid_log::Log;
 use postgres::{Client, Transaction};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -175,7 +175,7 @@ impl PgStore {
         )?;
         rows.iter()
             .map(|row| {
-                aktujo_base::from_root(row.get::<_, &[u8]>(0))
+                kernoid_base::from_root(row.get::<_, &[u8]>(0))
                     .map_err(|error| StoreError::Record { space: space.clone(), error: error.to_string() })
             })
             .collect()
@@ -238,7 +238,7 @@ impl Backend for PgStore {
             &[&format!("aktujo-members:{schema}:{}", record.space)],
         )?;
         let records = Self::records_in(&mut transaction, &schema, &record.space)?;
-        let mut list = aktujo_crypt::MemberList::from_records(domain, record.space.clone(), &records)
+        let mut list = kernoid_crypt::MemberList::from_records(domain, record.space.clone(), &records)
             .map_err(|error| StoreError::Record { space: record.space.clone(), error: error.to_string() })?;
         list.apply(record.clone())?;
         let canonical = to_root(record).expect("a record has a canonical encoding");
@@ -309,7 +309,7 @@ impl Backend for PgStore {
 /// Each test works in a schema of its own and removes it.
 #[cfg(test)]
 mod tests {
-    use aktujo_crypt::{Member, MemberKeys, MemberList, Rights};
+    use kernoid_crypt::{Member, MemberKeys, MemberList, Rights};
 
     use postgres::NoTls;
 
@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn two_servers_never_store_two_records_at_one_place() {
         let Some(scratch) = Scratch::new("servers") else { return };
-        let domain = Domain::AKTUJO;
+        let domain = Domain { label: "aktujo/crypt", scheme: "aktujo" };
         let space: SpaceId = "0192f1e4-0000-7000-8000-000000000001".parse().unwrap();
         let laptop = MemberKeys::generate(domain);
         let device = |keys: &MemberKeys, name: &str| Member::device(keys, name.parse().unwrap(), None, Rights::Manage);

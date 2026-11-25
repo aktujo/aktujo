@@ -20,15 +20,15 @@ use std::{
     sync::Arc,
 };
 
-use aktujo_blob::{BlobError, Blobs, MemoryBlobs};
 use aktujo_core::{DomainError, SPACE_KINDS, SpaceEvent, device_name, label, space_name, title, title_of_file};
-use aktujo_crypt::{Domain, RecoveryCode};
 use aktujo_doc::{
     DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Origin, Original, Skipped, ValueError,
 };
-use aktujo_log::DeviceId;
 use aktujo_store::Store as EventStore;
 use aktujo_sync::{Replica, SyncError, now_ms};
+use kernoid_blob::{BlobError, Blobs, MemoryBlobs};
+use kernoid_crypt::RecoveryCode;
+use kernoid_log::DeviceId;
 use serde::{Deserialize, Serialize};
 
 mod catalog;
@@ -45,9 +45,7 @@ mod search;
 mod syncing;
 mod watching;
 
-pub use aktujo_base::{Sha256Hash, SpaceId};
-pub use aktujo_core::kind_id;
-pub use aktujo_crypt::{Member, MemberRole, Rights};
+pub use aktujo_core::{CRYPT_DOMAIN, kind_id};
 pub use aktujo_doc::{
     Conflict, Document, DocumentId, FieldDef, FieldType, Find, Kind, Reading, TemplateRef, Value, Version, Weighted,
 };
@@ -64,6 +62,8 @@ pub use improving::{
     Colour, Crop, Improve, Quad, ScanError, VersionFile, combined, find_corners, improved, page_count, page_png,
     preview_png,
 };
+pub use kernoid_base::{Sha256Hash, SpaceId};
+pub use kernoid_crypt::{Member, MemberRole, Rights};
 #[cfg(feature = "system-keys")]
 pub use keys::SystemKeys;
 pub use keys::{FileKeys, KeyError, KeyStore, MemoryKeys};
@@ -256,7 +256,7 @@ impl Workspace {
     pub fn in_memory(device: &str) -> Result<Self, AppError> {
         let device = device.parse().map_err(|_| AppError::Folder(format!("{device:?} is not a device name")))?;
         let store = EventStore::in_memory()?;
-        Self::on(Replica::open(Domain::AKTUJO, device, store, Arc::new(MemoryBlobs::new()))?)
+        Self::on(Replica::open(CRYPT_DOMAIN, device, store, Arc::new(MemoryBlobs::new()))?)
     }
 
     /// The workspace in the data folder `folder`, made if it is not there: the database encrypted with SQLCipher,
@@ -271,8 +271,8 @@ impl Workspace {
                 if folder.join(DATABASE).exists() {
                     return Err(AppError::Folder(format!("{} is missing", info_path.display())));
                 }
-                let device: [u8; 4] = aktujo_base::random();
-                let key: [u8; 16] = aktujo_base::random();
+                let device: [u8; 4] = kernoid_base::random();
+                let key: [u8; 16] = kernoid_base::random();
                 let info = FolderInfo {
                     format: 1,
                     device: format!("device-{}", hex::encode(device)).parse().expect("a valid device name"),
@@ -291,7 +291,7 @@ impl Workspace {
             Some(secret) => secret,
             None if folder.join(DATABASE).exists() => return Err(AppError::KeyMissing(name)),
             None => {
-                let secret: [u8; 32] = aktujo_base::random();
+                let secret: [u8; 32] = kernoid_base::random();
                 keys.set(&name, &secret)?;
                 if keys.get(&name)? != Some(secret) {
                     return Err(AppError::Keys(KeyError("the key store did not keep the key".into())));
@@ -302,7 +302,7 @@ impl Workspace {
         let derived = keys::FolderKeys::derive(&secret);
         let store = EventStore::open_encrypted(&folder.join(DATABASE), &derived.database)?;
         let blobs: Arc<dyn Blobs> = Arc::new(SealedBlobs::open(&folder.join(ORIGINALS), derived.originals)?);
-        Self::on(Replica::open(Domain::AKTUJO, info.device, store, blobs)?)
+        Self::on(Replica::open(CRYPT_DOMAIN, info.device, store, blobs)?)
     }
 
     fn on(replica: Replica) -> Result<Self, AppError> {

@@ -13,6 +13,7 @@ keywords = ["document","archive","aktujo"]
 categories = ["data-structures"]
 
 [dependencies]
+kernoid-crypt.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

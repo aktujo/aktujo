@@ -10,7 +10,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aktujo_crypt::Domain;
 use aktujo_relay::{Relay, serve_listener};
 use aktujo_sdk::{AppError, NewFile, Rights, Syncer, Workspace};
 
@@ -18,7 +17,7 @@ use aktujo_sdk::{AppError, NewFile, Rights, Syncer, Workspace};
 fn relay(name: &str) -> String {
     let folder = std::env::temp_dir().join(format!("aktujo-sdk-relay-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
-    let relay = Relay::open(Domain::AKTUJO, &folder).unwrap();
+    let relay = Relay::open(aktujo_sdk::CRYPT_DOMAIN, &folder).unwrap();
     let (ready, address) = std::sync::mpsc::channel::<SocketAddr>();
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().unwrap();

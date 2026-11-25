@@ -16,14 +16,14 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use aktujo_base::{Sha256Hash, SpaceId, base64url, from_base64url, from_root, to_root};
-use aktujo_blob::{BlobError, Blobs};
-use aktujo_crypt::{
+use aktujo_store::{Backend, Store, StoreError};
+use kernoid_base::{Sha256Hash, SpaceId, base64url, from_base64url, from_root, to_root};
+use kernoid_blob::{BlobError, Blobs};
+use kernoid_crypt::{
     Domain, EncryptionError, Envelope, EnvelopeContent, Invitation, JoinRequest, Member, MemberKeys, MemberList,
     MemberRecord, MemberRole, RecoveryCode, Rights, SpaceKey, request_signature,
 };
-use aktujo_log::{Clock, DeviceId, EventError, EventHash, Log};
-use aktujo_store::{Backend, Store, StoreError};
+use kernoid_log::{Clock, DeviceId, EventError, EventHash, Log};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -691,7 +691,7 @@ mod tests {
 
     #[test]
     fn the_signed_path_has_the_relays_own_path() {
-        let keys = MemberKeys::generate(Domain::AKTUJO);
+        let keys = MemberKeys::generate(Domain { label: "aktujo/crypt", scheme: "aktujo" });
         assert_eq!(Client::new("https://relay.example", &keys).signed_path("/v1/x"), "/v1/x");
         assert_eq!(Client::new("https://example.org/relay/", &keys).signed_path("/v1/x"), "/relay/v1/x");
     }

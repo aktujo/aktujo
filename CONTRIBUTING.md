@@ -32,7 +32,8 @@ copied, never drawn or edited here. To try the program without touching the key 
   only; the web app and the apps use the API.
 - **Dependencies:** exact versions in the lock files, each the newest that is at least 14 days old –
   `scripts/check-age.py` for `Cargo.lock`, `minimumReleaseAge` in `web/pnpm-workspace.yaml` for pnpm; a fix for a
-  security advisory may be younger. `Cargo.toml` names the lowest version a crate needs (`"1.0.229"`, not
+  security advisory may be younger, and so may aktujo's own crates (`aktujo/models`) and kernoid's foundation
+  (`kernoid-*`, released by the same maintainer – `docs/rfc/0012-on-kernoid.md`). `Cargo.toml` names the lowest version a crate needs (`"1.0.229"`, not
   `"=1.0.229"`), because the crates of the core are published and others must be able to resolve them; CI builds
   with `--locked`. No `^` in `package.json`.
 - **The TUI** can be used with the keyboard alone and with the mouse: a click does what the key does.

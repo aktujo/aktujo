@@ -9,8 +9,8 @@
 use aktujo_store::Backend as _;
 use std::{collections::BTreeMap, io::Read, time::Duration};
 
-use aktujo_base::Sha256Hash;
 use aktujo_doc::{Conflict, Kind, TemplateRef, merge};
+use kernoid_base::Sha256Hash;
 use serde::{Deserialize, Serialize};
 
 use crate::{AppError, SpaceId, Workspace};

@@ -13,8 +13,8 @@ keywords = ["document", "archive", "event-sourcing", "local-first", "aktujo"]
 categories = ["data-structures"]
 
 [dependencies]
-aktujo-base.workspace = true
-aktujo-log.workspace = true
+kernoid-base.workspace = true
+kernoid-log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

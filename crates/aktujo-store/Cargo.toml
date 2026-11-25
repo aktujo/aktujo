@@ -13,9 +13,9 @@ keywords = ["sqlite","postgresql","event-log","local-first","aktujo"]
 categories = ["database"]
 
 [dependencies]
-aktujo-base.workspace = true
-aktujo-crypt.workspace = true
-aktujo-log.workspace = true
+kernoid-base.workspace = true
+kernoid-crypt.workspace = true
+kernoid-log.workspace = true
 postgres = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 rustls-native-certs = { workspace = true, optional = true }

@@ -27,7 +27,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Result<Self, ExtractError> {
-        let suffix: String = aktujo_base::random::<8>().iter().map(|b| format!("{b:02x}")).collect();
+        let suffix: String = kernoid_base::random::<8>().iter().map(|b| format!("{b:02x}")).collect();
         let path = std::env::temp_dir().join(format!("aktujo-extract-{suffix}"));
         std::fs::create_dir_all(&path)?;
         Ok(Scratch(path))

@@ -1312,7 +1312,7 @@ mod tests {
     fn relay() -> String {
         let folder = std::env::temp_dir().join(format!("aktujo-tui-relay-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        let relay = aktujo_relay::Relay::open(aktujo_crypt::Domain::AKTUJO, &folder).unwrap();
+        let relay = aktujo_relay::Relay::open(aktujo_sdk::CRYPT_DOMAIN, &folder).unwrap();
         let (ready, address) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             tokio::runtime::Runtime::new().unwrap().block_on(async move {

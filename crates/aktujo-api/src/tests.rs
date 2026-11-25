@@ -187,7 +187,7 @@ fn the_description_names_every_route() {
 async fn relay() -> String {
     let folder = std::env::temp_dir().join(format!("aktujo-api-relay-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
-    let relay = aktujo_relay::Relay::open(aktujo_crypt::Domain::AKTUJO, &folder).unwrap();
+    let relay = aktujo_relay::Relay::open(aktujo_sdk::CRYPT_DOMAIN, &folder).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(aktujo_relay::serve_listener(relay, listener));

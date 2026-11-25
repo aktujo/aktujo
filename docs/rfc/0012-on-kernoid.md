@@ -58,17 +58,17 @@ By the maintainer, 2026-11-20:
 | `aktujo-log` | `kernoid-log` | MIT | crates.io |
 | `aktujo-crypt` | `kernoid-crypt` (with `pq` and `stream`) | MIT | crates.io |
 | `aktujo-store` (SQLite), `aktujo-sync` | `kernoid-spaces` (`store`, `streams`; features `sqlcipher`, `native`) | MIT | crates.io |
-| `aktujo-relay` | `kernoid-relay` – the service `relay` of a kernoid installation | **AGPL** | kernoid's repository; not on crates.io (checked 2026-11-20) |
+| `aktujo-relay` | `kernoid-relay` – the service `relay` of a kernoid installation | **AGPL** | kernoid's repository; on crates.io since 0.6.0 (checked 2026-11-25) |
 | `aktujo-store` (PostgreSQL, `PgStore`) | – (not taken over, kernoid RFC 0010, section 2) | – | – |
 
-The mapping is kernoid RFC 0010, section 2. The crates of kernoid were published as 0.5.1 on 2026-11-20 (crates.io,
-checked the same day).
+The mapping is kernoid RFC 0010, section 2. The crates of kernoid were published as 0.5.1 on 2026-11-20 and as 0.6.0 on 2026-11-21 (crates.io,
+checked 2026-11-25).
 
 - **Labels.** aktujo passes its own `Domain` – `{ label: "aktujo/crypt", scheme: "aktujo" }`, as today
   (`aktujo-crypt`'s `Domain::AKTUJO`) – so that its keys open nothing of kernoid's or another program's. It lives in
   `aktujo-core`, the only place aktujo names it.
 - **Dependencies.** `aktujo-doc`, `-rules`, `-core` and `-sdk` depend on `kernoid-base`, `-blob`, `-log`, `-crypt` and
-  `-spaces` from crates.io, as ranges (`0.5`). The SDK stays MIT: none of these is copyleft, and CI's check that nothing
+  `-spaces` from crates.io, as ranges (`0.6` since step 2). The SDK stays MIT: none of these is copyleft, and CI's check that nothing
   under the SDK is copyleft stays. kernoid's crates join `aktujo/models` as an exception to the rule that a dependency
   is at least 14 days old (`CONTRIBUTING.md`): they are releases of the same maintainer.
 - **The relay.** A space of aktujo is kept by kernoid's relay: an installation with `[services] relay = true` and
@@ -172,7 +172,9 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
 1. **This document** – accepted by the maintainer.
 2. **The core swapped, behaviour unchanged where possible:** `aktujo-doc`, `-rules`, `-core`, `-sdk` on `kernoid-base`,
    `-blob`, `-log`, `-crypt`; `aktujo-base`, `-blob`, `-log`, `-crypt` moved to `_to_delete/` (outside the
-   repository, as the rules say for anything removed).
+   repository, as the rules say for anything removed). Done 2026-11-25 on kernoid 0.6.0: `aktujo-store`, `-relay` and
+   `-sync`, which go in steps 3 and 4, are on kernoid's crates until then; aktujo's labels are
+   `aktujo_core::CRYPT_DOMAIN`.
 3. **Spaces on streams:** the SDK on `kernoid_spaces::streams` with aktujo's `Domain` – founding, inviting, joining,
    recovering, writing, following, originals, purging; `aktujo-store` and `-sync` go. Tests: two devices against a
    kernoid with the relay (as `kit/spaces/tests/server.rs` does), in CI on Linux.

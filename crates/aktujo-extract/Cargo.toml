@@ -17,7 +17,7 @@ categories = ["text-processing", "multimedia::images"]
 all-features = true
 
 [dependencies]
-aktujo-base.workspace = true
+kernoid-base.workspace = true
 aktujo-scan = { workspace = true, optional = true }
 thiserror.workspace = true
 serde = { workspace = true, optional = true }

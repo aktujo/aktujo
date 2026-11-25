@@ -4,14 +4,14 @@
 
 use std::{net::SocketAddr, sync::Arc};
 
-use aktujo_blob::MemoryBlobs;
-use aktujo_crypt::{Domain, Rights};
 use aktujo_relay::{Relay, serve_listener};
 use aktujo_store::Store;
 use aktujo_sync::{Replica, SyncError};
+use kernoid_blob::MemoryBlobs;
+use kernoid_crypt::{Domain, Rights};
 use serde_json::json;
 
-const D: Domain = Domain::AKTUJO;
+const D: Domain = Domain { label: "aktujo/crypt", scheme: "aktujo" };
 
 /// A relay on a free port of this machine, in a folder of its own; stops with the test.
 fn relay(name: &str) -> String {
@@ -34,7 +34,7 @@ fn replica(device: &str) -> Replica {
     Replica::open(D, device.parse().unwrap(), Store::in_memory().unwrap(), Arc::new(MemoryBlobs::new())).unwrap()
 }
 
-fn titles<S: aktujo_store::Backend>(replica: &Replica<S>, space: &aktujo_base::SpaceId) -> Vec<String> {
+fn titles<S: aktujo_store::Backend>(replica: &Replica<S>, space: &kernoid_base::SpaceId) -> Vec<String> {
     let log = replica.log(space).unwrap();
     log.ordered().iter().filter_map(|(_, e)| e.members.get("title")?.as_str().map(str::to_owned)).collect()
 }

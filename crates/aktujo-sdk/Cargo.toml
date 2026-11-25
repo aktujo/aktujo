@@ -13,15 +13,15 @@ keywords = ["document","archive","local-first","end-to-end","aktujo"]
 categories = ["filesystem","database"]
 
 [dependencies]
-aktujo-base.workspace = true
-aktujo-blob.workspace = true
+kernoid-base.workspace = true
+kernoid-blob.workspace = true
 aktujo-core.workspace = true
-aktujo-crypt.workspace = true
+kernoid-crypt.workspace = true
 aktujo-doc.workspace = true
 aktujo-extract = { workspace = true, features = ["layer", "serde"] }
 aktujo-extract-det = { workspace = true, optional = true }
 aktujo-extract-latin = { workspace = true, optional = true }
-aktujo-log.workspace = true
+kernoid-log.workspace = true
 aktujo-rules.workspace = true
 aktujo-scan = { workspace = true, optional = true }
 aktujo-store = { workspace = true, features = ["sqlcipher"] }

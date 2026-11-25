@@ -6,18 +6,19 @@ nav_order: 3
 # Build aktujo into your program
 
 The libraries of aktujo are MIT and on crates.io. Take what you need – each crate stands on its own above the ones it
-depends on:
+depends on. They are built on the foundation of [kernoid](https://kernoid.dev) (`kernoid-base`, `-blob`, `-log`,
+`-crypt`, MIT, on crates.io – [RFC 0012](rfc/0012-on-kernoid.md)):
 
 | Crate | For |
 |---|---|
-| [`aktujo-blob`](https://docs.rs/aktujo-blob) | originals by their SHA-256 hash, in memory, in a folder or in S3 (features `object`, `s3`) |
+| [`kernoid-blob`](https://docs.rs/kernoid-blob) (kernoid's) | originals by their SHA-256 hash, in memory, in a folder or in S3 (features `object`, `s3`) |
 | [`aktujo-extract`](https://docs.rs/aktujo-extract) | text with its position from PDFs and images: the text layer, OCR in Rust (`pure`) or by poppler and Tesseract (`external`) |
 | [`aktujo-scan`](https://docs.rs/aktujo-scan) | pages of a PDF or an image as pictures: the sheet in a photo found and its perspective corrected, turned, cropped, straightened, grey or black and white, written as an image or a PDF |
 | [`aktujo-rules`](https://docs.rs/aktujo-rules) | the kind and the fields of a document from its text, as suggestions – from kinds as data, plus your own code |
 | [`aktujo-doc`](https://docs.rs/aktujo-doc) | documents as events: versions, kinds as data, fields suggested and confirmed, labels |
 | [`aktujo-core`](https://docs.rs/aktujo-core) | the domain of the archive: its types and rules, no I/O |
 | [`aktujo-sdk`](https://docs.rs/aktujo-sdk) | a whole archive on a device – what the program and the apps use: an encrypted data folder, spaces, documents, reading, search, sync, export ([RFC 0006](rfc/0006-apps-and-sdk.md)) |
-| [`aktujo-base`](https://docs.rs/aktujo-base), [`-log`](https://docs.rs/aktujo-log), [`-crypt`](https://docs.rs/aktujo-crypt), [`-store`](https://docs.rs/aktujo-store), [`-sync`](https://docs.rs/aktujo-sync), [`-relay`](https://docs.rs/aktujo-relay) | the core: an event log with hybrid logical clocks, members and keys, end-to-end encryption, SQLite, sync through a relay |
+| [`kernoid-base`](https://docs.rs/kernoid-base), [`-log`](https://docs.rs/kernoid-log), [`-crypt`](https://docs.rs/kernoid-crypt) (kernoid's); [`aktujo-store`](https://docs.rs/aktujo-store), [`-sync`](https://docs.rs/aktujo-sync), [`-relay`](https://docs.rs/aktujo-relay) | the core: an event log with hybrid logical clocks, members and keys, end-to-end encryption, SQLite, sync through a relay |
 
 The OCR models are crates of [aktujo/models](https://github.com/aktujo/models) (Apache-2.0):
 [`aktujo-extract-det`](https://docs.rs/aktujo-extract-det) finds where text stands,
@@ -37,7 +38,7 @@ A program that keeps files under names of its own (a UUID in a database, say) ke
 are kept once, and damaged bytes are noticed on every read.
 
 ```rust
-use aktujo_blob::{Blobs, ObjectBlobs, S3Config};
+use kernoid_blob::{Blobs, ObjectBlobs, S3Config};
 
 let blobs = ObjectBlobs::s3(&S3Config {
     bucket: "music".into(),
@@ -55,7 +56,7 @@ let length = blobs.size(&hash)?;
 blobs.remove(&hash)?;                              // when nothing refers to it any more
 ```
 
-`ObjectBlobs::new(store, prefix)` takes any `Arc<dyn object_store::ObjectStore>` you have already, and
+`ObjectBlobs::new(store, prefix)` takes any `Arc<dyn kernoid_blob::objects::Objects>` you have already, and
 `FolderBlobs::open(folder)` keeps the originals in a folder. The trait `Blobs` is synchronous; `ObjectBlobs` runs
 each call on a small runtime of its own, so it works from a plain thread and from inside tokio alike – in an async
 handler, call it in `tokio::task::spawn_blocking` as you would any blocking I/O.

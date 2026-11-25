@@ -19,9 +19,9 @@ regex.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
-aktujo-base.workspace = true
+kernoid-base.workspace = true
 aktujo-extract = { workspace = true, features = ["pure"] }
-aktujo-log.workspace = true
+kernoid-log.workspace = true
 serde_json.workspace = true
 
 [lints]

@@ -16,8 +16,8 @@ use std::{
     str::FromStr,
 };
 
-use aktujo_base::{ParseError, Sha256Hash, as_text};
-use aktujo_log::{EventHash, Hlc, Log};
+use kernoid_base::{ParseError, Sha256Hash, as_text};
+use kernoid_log::{EventHash, Hlc, Log};
 use serde::{Deserialize, Serialize};
 
 mod kinds;
@@ -36,7 +36,7 @@ pub struct DocumentId(String);
 impl DocumentId {
     /// A new identity: a UUID of version 7 from the time in milliseconds since 1970 and random bits.
     pub fn generate(unix_ms: u64) -> Self {
-        DocumentId(aktujo_base::uuid7(unix_ms))
+        DocumentId(kernoid_base::uuid7(unix_ms))
     }
 
     /// The identity as text.
@@ -49,7 +49,7 @@ impl FromStr for DocumentId {
     type Err = ParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if aktujo_base::is_uuid(s) {
+        if kernoid_base::is_uuid(s) {
             Ok(DocumentId(s.to_owned()))
         } else {
             Err(ParseError::new("document identity", s))
@@ -215,7 +215,7 @@ pub struct Original {
     /// The media type, e.g. `application/pdf`.
     pub media_type: String,
     /// The size in bytes.
-    #[serde(deserialize_with = "aktujo_base::safe_u64")]
+    #[serde(deserialize_with = "kernoid_base::safe_u64")]
     pub size: u64,
 }
 
@@ -652,7 +652,7 @@ impl Documents {
 
 #[cfg(test)]
 mod tests {
-    use aktujo_log::{Clock, DeviceId};
+    use kernoid_log::{Clock, DeviceId};
 
     use super::*;
 

@@ -10,7 +10,8 @@ layer, OCR, e-invoices), label, version, keep, find, share, workflows (A approve
 any storage, an event log with sync, end-to-end encryption, relay). It runs from one computer to Kubernetes
 (PostgreSQL, S3, an operator). The plan is in the whitepaper (`aktujo/whitepaper`).
 
-- **Licences:** the core (`aktujo-base`, `-blob`, `-log`, `-crypt`, `-store`, `-relay`, `-sync`) and the document crates
+- **Licences:** the core (`aktujo-store`, `-relay`, `-sync`, on kernoid's foundation `kernoid-base`, `-blob`, `-log`,
+  `-crypt` from crates.io – `docs/rfc/0012-on-kernoid.md`) and the document crates
   (`aktujo-doc`, `-extract`, `-rules`, `-scan`) MIT, and so are the domain (`aktujo-core`) and the workspace
   (`aktujo-sdk`), which the apps in `aktujo/apps` build on (`docs/rfc/0006-apps-and-sdk.md`); the program (API, TUI,
   command line, web) AGPL-3.0-or-later, the texts (`aktujo-locales`) MIT. **Every crate is on crates.io**, the program
@@ -24,10 +25,7 @@ any storage, an event log with sync, end-to-end encryption, relay). It runs from
 
 | Path | What |
 |---|---|
-| `crates/aktujo-base` | core, MIT: canonical JSON (RFC 8785), hashes, space identities, root objects |
-| `crates/aktujo-blob` | core, MIT: originals by hash – memory, folder, object store / S3 (features `object`, `s3`); also removed, sized and read in byte ranges; streamed both ways (`put_reader`, `open`, `open_range`); `ObjectBlobs` with one runtime for all prefixes (`with_prefix`, `with_handle`) and async calls (`stream` for HTTP answers); OPEN: kernoid |
-| `crates/aktujo-log` | core, MIT: events of any kind, hybrid logical clocks, chains, merge by union |
-| `crates/aktujo-crypt` | core, MIT: members, keys, member list, envelopes, invitations, recovery codes |
+| kernoid's foundation | from crates.io, MIT (`docs/rfc/0012-on-kernoid.md`): `kernoid-base` (canonical JSON, hashes, space identities, root objects), `-blob` (originals by hash: memory, folder, S3; streamed, ranges, async), `-log` (events, hybrid logical clocks, chains), `-crypt` (members, keys, envelopes, invitations, recovery codes); aktujo's labels are `aktujo_core::CRYPT_DOMAIN` |
 | `crates/aktujo-store` | core, MIT: the trait `Backend` – events, member records, settings; SQLite (`Store`; programs add tables of their own through `Store::connection`; feature `sqlcipher` encrypts the database as a whole) and PostgreSQL (`PgStore`, feature `postgres`, tables in a schema of their own; TLS by rustls with ring, the certificate always checked, `connect_with_ca`; tests with `AKTUJO_TEST_POSTGRES` (`sslmode=disable`), TLS with `AKTUJO_TEST_POSTGRES_TLS` and `_CA`, CI on Linux) |
 | `crates/aktujo-relay` | core, MIT: the relay over HTTP (axum) |
 | `crates/aktujo-sync` | core, MIT: a device's replica; sync through a relay (ureq), invitations, removal, recovery |
@@ -35,7 +33,7 @@ any storage, an event log with sync, end-to-end encryption, relay). It runs from
 | `crates/aktujo-extract` | documents, MIT: text with positions from PDFs and images; backends `pure` (hayro, PP-OCR on tract; default) and `external` (pdftotext, Tesseract); `layer` is `pure` without OCR; `serde` keeps what was read as JSON; `Options::region` reads a part of each page, `Pure::read_picture` a picture at hand |
 | `crates/aktujo-rules` | documents, MIT: the kind and the fields from the text, as suggestions – the mechanism only: words, labels and ways come from the kinds; programs add code behind `Recogniser`; ways by position too (`tallest`, `within`, areas in thousandths – `aktujo-doc` `Area`); no I/O |
 | `crates/aktujo-scan` | documents, MIT: improving scans and photos – pages of a PDF or an image, the sheet in a photo found (`find_corners`, `perspective.rs`) and its perspective corrected (`unwarp`), turned, cropped, straightened, grey or black and white, written as an image or a PDF (written by hand, no PDF crate); `Document` opens a file once for many pages, `Region` a part of one; no I/O; `aktujo-extract`'s `pure` straightens with it |
-| `crates/aktujo-core` | MIT: the domain – types and rules, no I/O |
+| `crates/aktujo-core` | MIT: the domain – types and rules, no I/O; `CRYPT_DOMAIN`, aktujo's labels for kernoid's crypt |
 | `crates/aktujo-sdk` | MIT (was `aktujo-app`): the workspace – every command and query; the **only** layer the interfaces and the apps use, permissive all the way down (CI checks it) – a data folder (SQLCipher database, originals sealed with XChaCha20-Poly1305, the key in the operating system's key store), spaces, documents, sync and sharing, reading and synchronising in the background (`Worker`, `Syncer`; event `document_read`), search (FTS5 beside the core's tables, filters); feature `ocr` builds the OCR models in (the crates `aktujo-extract-det` and `-latin` of `aktujo/models`, Apache-2.0) and turns on `scan` (improving, `improving.rs`); catalogs of templates (`catalog.rs`: sources, fetching, plan and apply with a three-way merge); watched folders (`Watcher`, `watching.rs`, subfolders if asked); export of a space to a folder or a ZIP, ZIP64 beyond 4 GiB (`exporting.rs`), read back in as a new space (`importing.rs`); the key in a file where there is no key store (`FileKeys`) |
 | `crates/aktujo-api` | HTTP/JSON with axum, described in OpenAPI by utoipa (`routes`; `serve` takes the app with the web app around it); answers only `localhost` and changes only for its own pages |
 | `crates/aktujo-web` | the web app built in (`around(router)`): `pnpm build` puts it into `crates/aktujo-web/web` (ignored by git, published with the crate); a policy that loads nothing from elsewhere |
@@ -69,7 +67,7 @@ any storage, an event log with sync, end-to-end encryption, relay). It runs from
 - No personal data in tracked files (names, paths like `/Users/…`, hostnames, keys).
 - Claims need a source; unverified statements are marked **OPEN**.
 - No externally loaded fonts or scripts in anything web-based.
-- Dependencies exact in the lock files, as ranges in `Cargo.toml`, at least 14 days old (CONTRIBUTING.md; aktujo's own crates of `aktujo/models` excepted); Rust
+- Dependencies exact in the lock files, as ranges in `Cargo.toml`, at least 14 days old (CONTRIBUTING.md; aktujo's own crates of `aktujo/models` and kernoid's foundation excepted); Rust
   edition 2024, the toolchain in `rust-toolchain.toml`; TypeScript 6 until Svelte supports 7, Node 26, pnpm.
 - After changing the API: `cargo run -q -- openapi > api/openapi.json` and `pnpm --dir web api`.
 

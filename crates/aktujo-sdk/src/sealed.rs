@@ -11,12 +11,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use aktujo_base::{Sha256Hash, random};
-use aktujo_blob::{BlobError, Blobs};
 use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
     aead::{Aead, KeyInit, Payload},
 };
+use kernoid_base::{Sha256Hash, random};
+use kernoid_blob::{BlobError, Blobs};
 
 /// Originals encrypted in a folder.
 pub struct SealedBlobs {
