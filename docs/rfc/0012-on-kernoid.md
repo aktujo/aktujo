@@ -45,9 +45,19 @@ By the maintainer, 2026-11-20:
 
 5. **`aktujo relay` goes.** A relay of aktujo's spaces is always a kernoid; aktujo keeps no relay of its own (section 1).
 6. **The server mode builds kernoid's identity in** (`kernoid_server::embedded`); the server program is distributed
-   under AGPL-3.0-only (section 4).
+   under AGPL-3.0-only (section 4). Since kernoid 0.6.0 its server's crates are AGPL-3.0-or-later, so the program
+   stays AGPL-3.0-or-later as distributed too.
 7. **The old core crates are deprecated** with a last version 0.4.2, nothing yanked (section 6).
 8. **No import of 0.4:** an export of 0.4 is not read by 0.5 (section 2).
+
+By the maintainer, 2026-11-26:
+
+9. **The review of `kernoid_crypt::stream` and `pq`** (section 8, item 6) is the reading by Fable 5.2 that led to the
+   fixes of kernoid 0.7.0; it is enough for releases before 1.0. A review by someone who reviews cryptography stays
+   wanted before aktujo is stable.
+10. **Offline is kernoid's:** a space of streams made on a device without a relay, a relay added later, and writing
+    offline with a queue that `sync` sends are added to `kernoid-spaces` by kernoid (section 8, item 9) – aktujo keeps
+    no queue of its own. Delivered with kernoid 0.8.0 (section 8).
 
 ## 1. The core: kernoid's crates
 
@@ -68,7 +78,7 @@ checked 2026-11-25).
   (`aktujo-crypt`'s `Domain::AKTUJO`) – so that its keys open nothing of kernoid's or another program's. It lives in
   `aktujo-core`, the only place aktujo names it.
 - **Dependencies.** `aktujo-doc`, `-rules`, `-core` and `-sdk` depend on `kernoid-base`, `-blob`, `-log`, `-crypt` and
-  `-spaces` from crates.io, as ranges (`0.6` since step 2). The SDK stays MIT: none of these is copyleft, and CI's check that nothing
+  `-spaces` from crates.io, as ranges (`0.6` since step 2, `0.7` since 2026-11-26, `0.8` since 2026-12-16). The SDK stays MIT: none of these is copyleft, and CI's check that nothing
   under the SDK is copyleft stays. kernoid's crates join `aktujo/models` as an exception to the rule that a dependency
   is at least 14 days old (`CONTRIBUTING.md`): they are releases of the same maintainer.
 - **The relay.** A space of aktujo is kept by kernoid's relay: an installation with `[services] relay = true` and
@@ -134,12 +144,13 @@ What aktujo keeps – `aktujo-doc`, `-extract`, `-rules`, `-scan`, `-core`, `-sd
   `/v1`, `/graphql`, `/oauth/v2`, `/oidc/v1`, `/idp`, `/scim/v2`, `/.well-known/…`) are not aktujo's; aktujo's API moves
   below `/aktujo/` in server mode. **OPEN:** `kernoid-server` is taken by git at a tag (kernoid RFC 0009, section 3) –
   `aktujo` is on crates.io and cannot publish with a git dependency.
-- **Licence:** with kernoid's identity built in, the program is distributed under **AGPL-3.0-only** (kernoid RFC 0009,
-  section 6); its own files stay AGPL-3.0-or-later. Beside a kernoid nothing changes.
+- **Licence:** kernoid RFC 0009, section 6, had the program distributed under AGPL-3.0-only with kernoid's identity
+  built in; since kernoid 0.6.0 every crate of kernoid's server is AGPL-3.0-or-later, and so the program stays
+  AGPL-3.0-or-later as distributed.
 - **Personal mode** ([0011](0011-servers-and-accounts.md), section 1) stays without accounts, on `localhost`.
 
-Decided (maintainer, 2026-11-20): **built in.** aktujo's server is AGPL anyway; with kernoid's identity it is
-AGPL-3.0-only as distributed. Beside a kernoid (`kernoid-auth`) may follow later. It needs `kernoid-server` on crates.io
+Decided (maintainer, 2026-11-20): **built in.** aktujo's server is AGPL anyway; with kernoid's identity since
+kernoid 0.6.0 it stays AGPL-3.0-or-later. Beside a kernoid (`kernoid-auth`) may follow later. It needs `kernoid-server` on crates.io
 (section 8, item 2) – until then the server mode cannot ship in the `aktujo` crate.
 
 ## 5. The apps
@@ -206,11 +217,30 @@ For kernoid's session to take up – nothing here is changed in kernoid's reposi
 7. **Groups** as a kind of stream of the foundation, if kernoid wants them there (section 3) – otherwise aktujo's.
 8. **A small relay without object storage:** envelopes beyond 64 KiB in PostgreSQL (`[blob] kind = "database"`) for a
    relay alone – wished for, not needed (section 1).
+9. **Streams offline** (decision 10): `kernoid_spaces::streams` 0.7.0 founds a space only at a relay, and every write,
+   new stream, original, share, link and purge goes to the relay at once. aktujo is first an archive on one device:
+   it needs a space of streams founded without a relay, a relay added to it later (roster, streams, records and
+   originals sent), and writes queued while the relay is out of reach – sealed again when a stream got a new
+   generation meanwhile –, sent by `sync`. Needed by step 3; asked of kernoid on 2026-11-26.
 
-Steps 2, 3 and 5 need none of these.
+Delivered with kernoid 0.7.0 (2026-11-26, crates.io checked the same day): items 1 and 2 (`kernoid-relay` and
+`kernoid-server` on crates.io, AGPL-3.0-or-later), 3 (`kernoid-relay`'s feature `node`: a server's spaces of streams in
+PostgreSQL, `Streams<Node>`, `StreamBackend`), 4 (`KFeature.onDevice`, `startOnDevice`), 5 (a program's crate on
+`kernoid_bridge` as the app's one native library, `Program`, `programCall`/`programWatch` – checked on macOS in debug
+builds, other platforms OPEN there), 6 (decision 9), 7 (groups: `new_group`, `show_to_group`, `remove_from_group`) and
+8 (`[blob] kind = "database"` for a relay, `deploy/compose/relay.yaml`). The format of protocol 2 changed in 0.7.0 –
+nothing of aktujo's was on it yet.
+
+Delivered with kernoid 0.8.0 (2026-12-16, crates.io checked the same day): item 9. `kernoid_spaces::streams::Streams`
+founds a space without a relay (`found_local`) and adds one later (`publish`, from the founding device only); `write`,
+`new_stream`, `share`, `link_below`, `put_original` and `purge` take effect locally at once and wait in a queue in the
+store until `sync` sends them, sealed with the newest generation when they are sent; reading is local (`with_blobs` for
+originals). It breaks the API (`relay()` returns an `Option`, `SyncError::Unreachable`, `StreamsReport` with `sent`,
+`rejected`, `queued` and `local`) and moves the store to schema 3; the protocol is unchanged.
+
+Steps 2 and 5 need none of these.
 
 ## Open
 
-- **OPEN:** kernoid's deliveries of section 8.
 - **OPEN:** whether aktujo's RFCs 0001 and 0004–0009 get a note that this document replaces parts of them, or stay as
   they are with this one in the index.

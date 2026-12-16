@@ -2105,9 +2105,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-base"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "510ab88fd6f8db5c9d3e7d3f364a1e21747c8a7400d1c3ae8bb5cb9f67ff609e"
+checksum = "6f8bfd6b7352cc5bf732df9de13292bf613b1a9e75426ec5742edc760cea2430"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -2120,9 +2120,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-blob"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cbf1dc1352a473d912f214adb510a406404300866ed5d9a3c6acf039bc4eb85a"
+checksum = "e048c6203ccbc49dc7582c4d0f11465cb373a27f9e3d4d217af0a318b336309e"
 dependencies = [
  "kernoid-base",
  "sha2 0.11.1",
@@ -2131,9 +2131,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-crypt"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c96a7985fef9c9a3cd1f7692b686342ea57be6ccb37d705c6817ba1e04c74295"
+checksum = "1a55104de8fb125e467d5f6d2c3244e66c64ba65d88e09d2a8f4e428465c06d5"
 dependencies = [
  "chacha20poly1305",
  "ed25519-dalek",
@@ -2151,13 +2151,14 @@ dependencies = [
  "sha3",
  "thiserror 2.0.21",
  "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]
 name = "kernoid-log"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c7865f2eeda0ab01cd50010172dd45053474fa73f1a11778de1196736472573"
+checksum = "faf40ff884577fddee10cc0ba3a4fcdab8705b1bfb0893e30b73b0a4de1e7d47"
 dependencies = [
  "kernoid-base",
  "serde",
@@ -2511,6 +2512,7 @@ dependencies = [
  "kem",
  "rand_core 0.6.4",
  "sha3",
+ "zeroize",
 ]
 
 [[package]]
