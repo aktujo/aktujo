@@ -28,6 +28,8 @@ SECURITY_FIXES: dict = {
     ("libsqlite3-sys", "0.40.0"): "RUSTSEC-2026-0459",
     ("rusqlite", "0.42.0"): "RUSTSEC-2026-0459",
     ("sqlite-wasm-rs", "0.6.3"): "RUSTSEC-2026-0459",
+    # serde_json 1.0.157 is the first to fix all three advisories.
+    ("serde_json", "1.0.157"): "RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659",
 }
 HEADERS = {"User-Agent": "aktujo check-age (https://github.com/aktujo/aktujo)"}
 
