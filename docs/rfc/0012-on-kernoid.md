@@ -199,9 +199,10 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
    export in form 2. An invitation is for another device of the same person or for another person; whoever joins may
    write – choosing permissions when inviting, and changing them later, is asked of kernoid (2026-12-17). Purging is
    not in it: aktujo 0.4 had none, it comes with step 5 ([0007](0007-erasure-and-locks.md)). Tests against a kernoid
-   with the relay alone, open for a tenant (`AKTUJO_TEST_RELAY`), in CI on Linux. kernoid 0.8.0 leaves out the
-   runtime role's right to update `relay_streams` (`bytes`), which writing to a stream needs; CI and the install docs
-   grant it until kernoid brings it (reported 2026-12-17).
+   with the relay alone, open for a tenant (`AKTUJO_TEST_RELAY`), in CI on Linux. kernoid 0.8.0 left out the
+   runtime role's right to update `relay_streams` (`bytes`), which writing to a stream needs; reported 2026-12-17,
+   fixed in kernoid 0.8.1 (migration 0061), and CI runs the relay of 0.8.2. kernoid 0.8.2 brings invitations with
+   permissions (`Streams::invite_with`); changing them later and permissions of persons remain OPEN there.
 5. **Folders, persons, roles and permissions** of [0007](0007-erasure-and-locks.md)–[0009](0009-streams.md) as
    aktujo's data in its streams – labels become folders.
 6. **Version 0.5.0** of aktujo's crates and the program; the core's crates as section 6 decides.

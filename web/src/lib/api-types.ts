@@ -1318,7 +1318,7 @@ export interface components {
         StandingView: "new" | "taken" | "update";
         /** @description Where to synchronise a space through. */
         StartSync: {
-            /** @description The address of the relay, e.g. `http://192.168.1.10:8072`. */
+            /** @description The address of a kernoid relay, e.g. `https://relay.example.org`. */
             relay: string;
         };
         /** @description What this program is and can do. */

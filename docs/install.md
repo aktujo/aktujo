@@ -60,10 +60,7 @@ PostgreSQL and nothing else (large originals in PostgreSQL too, no object storag
 named in `relay.domains` – `aktujo` among them. Put it behind TLS when it is reached from outside. Spaces are founded
 there by accounts of the installation; to let any device found one, open the relay for a tenant
 (`KERNOID__RELAY__OPEN_FOR_TENANT`, see the comments in `relay.yaml`).
-kernoid 0.8.0 forgets one right of its runtime role, which syncing needs; until a release brings it, grant it once
-after the first start:
-`docker compose -f relay.yaml exec postgres psql -U postgres -d kernoid -c "GRANT UPDATE (bytes) ON relay_streams TO kernoid_app"`
-(OPEN: reported to kernoid).
+Use kernoid 0.8.1 or later: 0.8.0 lacks a right of its runtime role that syncing needs.
 
 More:
 

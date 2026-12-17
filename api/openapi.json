@@ -4331,7 +4331,7 @@
         "properties": {
           "relay": {
             "type": "string",
-            "description": "The address of the relay, e.g. `http://192.168.1.10:8072`."
+            "description": "The address of a kernoid relay, e.g. `https://relay.example.org`."
           }
         }
       },

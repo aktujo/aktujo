@@ -65,7 +65,7 @@ jobs:
       - if: runner.os == 'Linux'
         name: A kernoid relay for the tests
         env:
-          KERNOID_IMAGE: ghcr.io/kernoid/kernoid:0.8.0@sha256:702b9c4cc84f472d4a12b196527e0ed64df4c946e2d4ab2e5711f90a5647f00f
+          KERNOID_IMAGE: ghcr.io/kernoid/kernoid:0.8.2@sha256:80f709196bed525adda51440b80d824aab6cc99a677c0d30649d6f4c862405e8
         run: |
           docker network create relay
           docker run -d --name postgres --network relay -e POSTGRES_PASSWORD=postgres docker.io/library/postgres:18.6-alpine3.24
@@ -89,10 +89,6 @@ jobs:
           EOF
           kernoid() { docker run --rm --network relay --env-file relay.env "$KERNOID_IMAGE" "$@"; }
           kernoid migrate
-          # kernoid 0.8.0 forgets the runtime role's right to change relay_streams (reported to kernoid): until a
-          # release brings it, it is granted here.
-          docker exec postgres psql -U postgres -d kernoid -v ON_ERROR_STOP=1 \
-            -c "GRANT UPDATE (bytes) ON relay_streams TO kernoid_app"
           instance=$(kernoid instance add --name test --domain relay.test | tail -n 1)
           tenant=$(kernoid tenant add "$instance" --name test | tail -n 1)
           docker run -d --name kernoid --network relay --env-file relay.env -e "KERNOID__RELAY__OPEN_FOR_TENANT=$tenant" \
