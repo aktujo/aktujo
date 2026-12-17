@@ -27,11 +27,11 @@ aktujo-tui = { path = "crates/aktujo-tui", version = "0.4.1" }
 aktujo-web = { path = "crates/aktujo-web", version = "0.4.1" }
 aktujo-locales = { path = "crates/aktujo-locales", version = "0.4.1" }
 # kernoid's foundation (docs/rfc/0012-on-kernoid.md): releases of the same maintainer, like the models.
-kernoid-base = "0.8.0"
-kernoid-blob = "0.8.0"
-kernoid-crypt = "0.8.0"
-kernoid-log = "0.8.0"
-kernoid-spaces = { version = "0.8.0", default-features = false }
+kernoid-base = "0.8.2"
+kernoid-blob = "0.8.2"
+kernoid-crypt = "0.8.2"
+kernoid-log = "0.8.2"
+kernoid-spaces = { version = "0.8.2", default-features = false }
 # The OCR models, from aktujo/models – a version of their own.
 aktujo-extract-det = "1.0.0"
 aktujo-extract-latin = "1.0.0"

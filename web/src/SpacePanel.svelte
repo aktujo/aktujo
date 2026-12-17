@@ -6,6 +6,7 @@
 
   type Member = components["schemas"]["MemberView"];
   type Device = components["schemas"]["MemberDeviceView"];
+  type Permission = components["schemas"]["PermissionName"];
 
   let { space, onclose, onchange }: { space: Space; onclose: () => void; onchange: () => void } = $props();
 
@@ -13,6 +14,7 @@
   let relay = $state("");
   let code = $state<string | null>(null);
   let anotherPerson = $state(false);
+  let given = $state<Permission[]>(["write"]);
   let invitation = $state<string | null>(null);
   let copied = $state(false);
   let members = $state<Member[]>([]);
@@ -23,6 +25,7 @@
   const writes = $derived(space.permissions?.includes("write") ?? false);
   const manages = $derived(space.permissions?.includes("members") ?? false);
   const path = $derived({ space: space.id });
+  const mine = $derived((space.permissions ?? []) as Permission[]);
 
   async function loadMembers() {
     if (!space.relay || space.waiting) {
@@ -74,7 +77,7 @@
     event.preventDefault();
     const { data, error: problem } = await api.POST("/api/v1/spaces/{space}/invitations", {
       params: { path },
-      body: { another_person: anotherPerson },
+      body: { another_person: anotherPerson, permissions: given.filter((p) => mine.includes(p)) },
     });
     error = problem?.error ?? "";
     invitation = data?.invitation ?? null;
@@ -172,6 +175,9 @@
           <option value={false}>{t("sync.inviteDevice")}</option>
           {#if manages}<option value={true}>{t("sync.invitePerson")}</option>{/if}
         </select>
+        {#each mine as permission (permission)}
+          <label><input type="checkbox" value={permission} bind:group={given} /> {t(`permissions.${permission}`)}</label>
+        {/each}
         <button type="submit">{t("sync.invite")}</button>
       </form>
       {#if invitation}

@@ -550,7 +550,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** An invitation, good for a day: for another device of this person, or for another person; whoever joins writes. */
+        /**
+         * An invitation, good for a day: for another device of this person, or for another person, with what whoever joins
+         *     may do.
+         */
         post: operations["invite"];
         delete?: never;
         options?: never;
@@ -1081,11 +1084,13 @@ export interface components {
         };
         /** @description An invitation to make. */
         NewInvitation: {
-            /**
-             * @description For another person – else for another device of this device's person. Whoever joins writes; roles come later
-             *     (`docs/rfc/0009-streams.md`).
-             */
+            /** @description For another person – else for another device of this device's person. */
             another_person?: boolean;
+            /**
+             * @description What whoever joins may do once this device takes them in – at most what this device may; none: reading. Left
+             *     out: writing. Roles come later (`docs/rfc/0009-streams.md`).
+             */
+            permissions?: components["schemas"]["PermissionName"][];
         };
         /** @description A new kind: only its name; fields and rules are added by changing it. */
         NewKind: {
@@ -1127,6 +1132,11 @@ export interface components {
             /** @description The text. */
             text: string;
         };
+        /**
+         * @description A permission in a space: to write, to manage the members, to purge.
+         * @enum {string}
+         */
+        PermissionName: "write" | "members" | "purge";
         /** @description What taking a template over would do. */
         PlanView: {
             /** @description Every kind of the template, then those gone from it. */
@@ -2937,6 +2947,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvitationView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             404: {

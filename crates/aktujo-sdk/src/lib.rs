@@ -212,7 +212,7 @@ pub struct SpaceInfo {
     /// The relay it is synchronised through, if it is.
     pub relay: Option<String>,
     /// What this device may do – `None` for one still waiting to be added. The device that founds a space may do
-    /// everything; an invited one writes (`docs/rfc/0012-on-kernoid.md`; roles come with RFC 0009).
+    /// everything; an invited one what the invitation gave it (`docs/rfc/0012-on-kernoid.md`; roles come with RFC 0009).
     pub permissions: Option<BTreeSet<Permission>>,
     /// Whether this device asked to join and waits to be added.
     pub waiting: bool,
@@ -856,10 +856,21 @@ impl Workspace {
     }
 
     /// An invitation, good for a day: for another device of this person, or for another person. Whoever joins
-    /// with it writes; only a device that may manage the members invites another person.
-    pub fn invite(&self, space: &SpaceId, another_person: bool) -> Result<String, AppError> {
+    /// with it may do `permissions` once this device takes it in – none: it reads. They stay on this device, never in
+    /// the invitation, and are at most what this device may do; only a device that may manage the members invites
+    /// another person.
+    pub fn invite(
+        &self,
+        space: &SpaceId,
+        another_person: bool,
+        permissions: &[Permission],
+    ) -> Result<String, AppError> {
         self.view(space)?;
-        Ok(self.streams.invite(space, another_person)?)
+        let mine = self.permissions(space)?.unwrap_or_default();
+        if let Some(more) = permissions.iter().find(|p| !mine.contains(p)) {
+            return Err(AppError::NotAllowed(format!("this device may not give {more:?}: it has not got it")));
+        }
+        Ok(self.streams.invite_with(space, another_person, permissions)?)
     }
 
     /// Asks to join a space with an invitation; its documents arrive once a device of it took this one in, at a later

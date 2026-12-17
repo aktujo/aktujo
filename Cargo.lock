@@ -2288,9 +2288,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-base"
-version = "0.8.0"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f8bfd6b7352cc5bf732df9de13292bf613b1a9e75426ec5742edc760cea2430"
+checksum = "73782cc6fcacc832f8b9b5f008359b34bdc3bf1e234cb4aabb0877c0522bbcf7"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -2303,9 +2303,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-blob"
-version = "0.8.0"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e048c6203ccbc49dc7582c4d0f11465cb373a27f9e3d4d217af0a318b336309e"
+checksum = "70b5ecbcb9f30d4e998f78b44d362e3c1ba909a24baaf13a9b8551a18805c288"
 dependencies = [
  "kernoid-base",
  "sha2 0.11.1",
@@ -2314,9 +2314,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-crypt"
-version = "0.8.0"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a55104de8fb125e467d5f6d2c3244e66c64ba65d88e09d2a8f4e428465c06d5"
+checksum = "128c166c0b356a28d009b6dc9dec7c7a75f44a68cec8a4a8447d7375bbdf602c"
 dependencies = [
  "chacha20poly1305",
  "ed25519-dalek",
@@ -2339,9 +2339,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-log"
-version = "0.8.0"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faf40ff884577fddee10cc0ba3a4fcdab8705b1bfb0893e30b73b0a4de1e7d47"
+checksum = "35650ea396f67019b311003afa84b379f9f152852fc7977ed5ac6a75aebbb600"
 dependencies = [
  "kernoid-base",
  "serde",
@@ -2351,9 +2351,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-spaces"
-version = "0.8.0"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e050fcc0eb858c048866ebe220210007aa52636e3e06eeb919886e3eefaae04"
+checksum = "fb067ef8f1f4fb6fb35d8044ce06bec4d38e5b3d1a5ce0f449f042a94199b7a2"
 dependencies = [
  "hex",
  "js-sys",
@@ -4445,7 +4445,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

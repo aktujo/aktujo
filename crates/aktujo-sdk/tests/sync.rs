@@ -50,9 +50,10 @@ fn devices_and_people_share_a_space() {
     assert!(info.permissions.as_ref().unwrap().contains(&Permission::Members));
     assert!(laptop.start_sync(&space, &url).is_err(), "the code is shown once");
 
-    // The person's phone joins as another device of the person; an adviser joins as another person.
-    let for_phone = laptop.invite(&space, false).unwrap();
-    let for_adviser = laptop.invite(&space, true).unwrap();
+    // The person's phone joins as another device of the person and writes; an adviser joins as another person and
+    // reads.
+    let for_phone = laptop.invite(&space, false, &[Permission::Write]).unwrap();
+    let for_adviser = laptop.invite(&space, true, &[]).unwrap();
     assert_eq!(phone.join(&for_phone, Some("Phone")).unwrap(), space);
     assert_eq!(adviser.join(&for_adviser, Some("Tax adviser")).unwrap(), space);
     assert!(phone.spaces().unwrap()[0].waiting);
@@ -71,16 +72,21 @@ fn devices_and_people_share_a_space() {
         assert_eq!(other.original(&document.current().original.hash).unwrap(), b"%PDF-1.7 lease");
     }
 
-    // Both write.
+    // The phone writes, the adviser only reads – and gives no more than it may.
+    assert_eq!(phone.spaces().unwrap()[0].permissions, Some([Permission::Write].into()));
+    assert_eq!(adviser.spaces().unwrap()[0].permissions, Some(Default::default()));
     phone.add_document(&space, pdf("Receipt.pdf", b"%PDF-1.7 receipt")).unwrap();
     phone.add_label(&space, &lease, "Flat").unwrap();
-    adviser.add_label(&space, &lease, "Tax").unwrap();
+    assert!(matches!(adviser.add_label(&space, &lease, "Tax"), Err(AppError::NotAllowed(_))));
+    assert!(adviser.invite(&space, false, &[Permission::Write]).is_err());
+    assert!(phone.invite(&space, false, &[Permission::Members]).is_err());
     phone.sync(&space).unwrap();
     adviser.sync(&space).unwrap();
     laptop.sync(&space).unwrap();
     assert_eq!(titles(&laptop, &space), ["Lease", "Receipt"]);
+    assert_eq!(titles(&adviser, &space), ["Lease", "Receipt"]);
     let labels = &laptop.document(&space, &lease).unwrap().labels;
-    assert!(labels.contains("Flat") && labels.contains("Tax"));
+    assert!(labels.contains("Flat") && !labels.contains("Tax"));
     let members = laptop.members(&space).unwrap();
     assert_eq!(members.len(), 2, "the person of the laptop and phone, and the adviser");
     assert!(members[0].you && members[0].devices.iter().any(|d| d.name.as_deref() == Some("Phone")));
@@ -110,7 +116,7 @@ fn offline_writes_wait_and_devices_synchronise_in_the_background() {
     let space = laptop.found_space("Home").unwrap();
     assert_eq!(laptop.spaces().unwrap()[0].synced, None);
     laptop.start_sync(&space, &url).unwrap();
-    let invitation = laptop.invite(&space, false).unwrap();
+    let invitation = laptop.invite(&space, false, &[Permission::Write]).unwrap();
 
     let phone = Arc::new(Mutex::new(Workspace::in_memory("phone").unwrap()));
     phone.lock().unwrap().set_device_name("Phone").unwrap();

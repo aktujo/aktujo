@@ -2041,7 +2041,7 @@
     "/api/v1/spaces/{space}/invitations": {
       "post": {
         "tags": [],
-        "summary": "An invitation, good for a day: for another device of this person, or for another person; whoever joins writes.",
+        "summary": "An invitation, good for a day: for another device of this person, or for another person, with what whoever joins\nmay do.",
         "operationId": "invite",
         "parameters": [
           {
@@ -2070,6 +2070,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InvitationView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3741,7 +3750,14 @@
         "properties": {
           "another_person": {
             "type": "boolean",
-            "description": "For another person – else for another device of this device's person. Whoever joins writes; roles come later\n(`docs/rfc/0009-streams.md`)."
+            "description": "For another person – else for another device of this device's person."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionName"
+            },
+            "description": "What whoever joins may do once this device takes them in – at most what this device may; none: reading. Left\nout: writing. Roles come later (`docs/rfc/0009-streams.md`)."
           }
         }
       },
@@ -3846,6 +3862,15 @@
             "description": "The text."
           }
         }
+      },
+      "PermissionName": {
+        "type": "string",
+        "description": "A permission in a space: to write, to manage the members, to purge.",
+        "enum": [
+          "write",
+          "members",
+          "purge"
+        ]
       },
       "PlanView": {
         "type": "object",

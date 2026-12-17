@@ -1045,17 +1045,20 @@ async fn sync(State(shared): State<Shared>, Path(id): Path<String>) -> Answer<Sy
     Ok(Json(shared.blocking(move |w| w.sync(&space)).await?.into()))
 }
 
-/// An invitation, good for a day: for another device of this person, or for another person; whoever joins writes.
+/// An invitation, good for a day: for another device of this person, or for another person, with what whoever joins
+/// may do.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/invitations", request_body = NewInvitation,
     params(("space" = String, Path, description = "the space")),
-    responses((status = 200, body = InvitationView), (status = 404, body = Problem), (status = 502, body = Problem)))]
+    responses((status = 200, body = InvitationView), (status = 403, body = Problem), (status = 404, body = Problem),
+        (status = 502, body = Problem)))]
 async fn invite(
     State(shared): State<Shared>,
     Path(id): Path<String>,
     Json(new): Json<NewInvitation>,
 ) -> Answer<InvitationView> {
     let space = space(&id)?;
-    let invitation = shared.lock().invite(&space, new.another_person)?;
+    let permissions: Vec<aktujo_sdk::Permission> = new.permissions.into_iter().map(Into::into).collect();
+    let invitation = shared.lock().invite(&space, new.another_person, &permissions)?;
     Ok(Json(InvitationView { invitation }))
 }
 

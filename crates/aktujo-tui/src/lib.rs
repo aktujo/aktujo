@@ -48,6 +48,37 @@ pub enum TuiError {
 }
 
 /// The name of a field type as it is typed.
+/// An invitation as typed: `d` (another device of mine) or `p` (another person), then what whoever joins may do –
+/// `w` write, `m` manage members, `u` delete for good; nothing: write, `r`: only read.
+fn invitation_choice(typed: &str) -> Option<(bool, Vec<Permission>)> {
+    let mut letters = typed.chars().filter(|c| !c.is_whitespace());
+    let another_person = match letters.next()? {
+        'd' => false,
+        'p' => true,
+        _ => return None,
+    };
+    let rest: Vec<char> = letters.collect();
+    if rest.is_empty() {
+        return Some((another_person, vec![Permission::Write]));
+    }
+    if rest == ['r'] {
+        return Some((another_person, Vec::new()));
+    }
+    let mut permissions = Vec::new();
+    for letter in rest {
+        let permission = match letter {
+            'w' => Permission::Write,
+            'm' => Permission::Members,
+            'u' => Permission::Purge,
+            _ => return None,
+        };
+        if !permissions.contains(&permission) {
+            permissions.push(permission);
+        }
+    }
+    Some((another_person, permissions))
+}
+
 /// What a device may do, in words: its permissions joined by commas.
 fn permission_texts(texts: &Texts, permissions: &std::collections::BTreeSet<Permission>) -> String {
     let words: Vec<String> = permissions
@@ -514,17 +545,13 @@ impl App {
                 });
             }
             Prompt::Invite => {
-                let another_person = match text.trim() {
-                    "d" => false,
-                    "p" => true,
-                    _ => {
-                        self.message = self.texts.get("tui.rights");
-                        return;
-                    }
+                let Some((another_person, permissions)) = invitation_choice(text.trim()) else {
+                    self.message = self.texts.get("tui.rights");
+                    return;
                 };
                 let texts = self.texts.clone();
                 self.on_space(|w, s| {
-                    let invitation = w.invite(&s.id, another_person)?;
+                    let invitation = w.invite(&s.id, another_person, &permissions)?;
                     Ok(texts.fill("tui.invitationShown", &[("invitation", &invitation)]))
                 });
             }
@@ -1198,6 +1225,17 @@ mod tests {
         MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column, row, modifiers: KeyModifiers::NONE }
     }
 
+    #[test]
+    fn invitations_say_what_whoever_joins_may_do() {
+        assert_eq!(invitation_choice("d"), Some((false, vec![Permission::Write])));
+        assert_eq!(invitation_choice("p r"), Some((true, vec![])));
+        assert_eq!(invitation_choice("pwmw"), Some((true, vec![Permission::Write, Permission::Members])));
+        assert_eq!(invitation_choice("du"), Some((false, vec![Permission::Purge])));
+        assert_eq!(invitation_choice("x"), None);
+        assert_eq!(invitation_choice("dq"), None);
+        assert_eq!(invitation_choice(""), None);
+    }
+
     fn typed(app: &mut App, text: &str) {
         for c in text.chars() {
             app.key(KeyCode::Char(c).into());
@@ -1339,9 +1377,9 @@ mod tests {
         assert!(app.message.starts_with("Recovery code"), "{}", app.message);
         app.key(KeyCode::Char('i').into());
         typed(&mut app, "x");
-        assert_eq!(app.message, "Invite: d another device of mine, p another person");
+        assert!(app.message.starts_with("Invite: d another device of mine, p another person;"), "{}", app.message);
         app.key(KeyCode::Char('i').into());
-        typed(&mut app, "p");
+        typed(&mut app, "pr");
         assert!(app.message.starts_with(&format!("Invitation: {url}#streams=")), "{}", app.message);
         app.key(KeyCode::Char('y').into());
         assert_eq!(app.message, "0 received, 0 sent");

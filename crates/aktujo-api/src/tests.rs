@@ -227,6 +227,22 @@ async fn sharing_through_the_api() {
     assert_eq!(report["waiting"], false);
     let (_, spaces) = call(&phone, "GET", "/api/v1/spaces", None).await;
     assert_eq!((&spaces[0]["name"], &spaces[0]["permissions"]), (&json!("Home"), &json!(["write"])));
+    let (status, _) = call(
+        &phone,
+        "POST",
+        &format!("/api/v1/spaces/{space}/invitations"),
+        Some(json!({"another_person": false, "permissions": ["members"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "no more than the phone may");
+    let (status, _) = call(
+        &phone,
+        "POST",
+        &format!("/api/v1/spaces/{space}/invitations"),
+        Some(json!({"another_person": false, "permissions": []})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "a reader");
 
     let (_, members) = call(&laptop, "GET", &format!("/api/v1/spaces/{space}/members"), None).await;
     let members = members.as_array().unwrap();

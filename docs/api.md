@@ -55,7 +55,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | PUT | `/device` | names this device for the other members: `{"name": "…"}` |
 | POST | `/spaces/{space}/sync/start` | brings a space founded on this device to a kernoid relay: `{"relay": "https://…"}`; answers with the recovery code, shown only now |
 | POST | `/spaces/{space}/sync` | synchronises now – first what waits here (`queued` in the space) |
-| POST | `/spaces/{space}/invitations` | an invitation for another device of this person or for another person: `{"another_person": false \| true}`; whoever joins writes |
+| POST | `/spaces/{space}/invitations` | an invitation for another device of this person or for another person: `{"another_person": false \| true, "permissions": ["write", "members", "purge"]}` – what whoever joins may do, at most what this device may; `[]`: reading; left out: writing |
 | POST | `/join` | joins with an invitation: `{"invitation": "…"}` |
 | POST | `/recover` | brings a space back: `{"relay", "space", "code"}` |
 | GET | `/spaces/{space}/members` | the persons with their devices and what each may do (`write`, `members`, `purge`) |

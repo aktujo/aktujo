@@ -1006,13 +1006,43 @@ pub fn permission_names(permissions: &std::collections::BTreeSet<aktujo_sdk::Per
         .collect()
 }
 
+/// A permission in a space: to write, to manage the members, to purge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PermissionName {
+    /// Writing documents and the space's kinds.
+    Write,
+    /// Inviting another person and removing persons and devices.
+    Members,
+    /// Purging what was written.
+    Purge,
+}
+
+impl From<PermissionName> for aktujo_sdk::Permission {
+    fn from(name: PermissionName) -> Self {
+        match name {
+            PermissionName::Write => aktujo_sdk::Permission::Write,
+            PermissionName::Members => aktujo_sdk::Permission::Members,
+            PermissionName::Purge => aktujo_sdk::Permission::Purge,
+        }
+    }
+}
+
 /// An invitation to make.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct NewInvitation {
-    /// For another person – else for another device of this device's person. Whoever joins writes; roles come later
-    /// (`docs/rfc/0009-streams.md`).
+    /// For another person – else for another device of this device's person.
     #[serde(default)]
     pub another_person: bool,
+    /// What whoever joins may do once this device takes them in – at most what this device may; none: reading. Left
+    /// out: writing. Roles come later (`docs/rfc/0009-streams.md`).
+    #[serde(default = "write_only")]
+    pub permissions: Vec<PermissionName>,
+}
+
+/// What an invitation gives when it says nothing: writing.
+fn write_only() -> Vec<PermissionName> {
+    vec![PermissionName::Write]
 }
 
 /// An invitation: text to pass on, good for a day.
