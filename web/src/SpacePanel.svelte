@@ -5,15 +5,14 @@
   import type { components } from "./lib/api-types";
 
   type Member = components["schemas"]["MemberView"];
-  type Rights = components["schemas"]["RightsView"];
+  type Device = components["schemas"]["MemberDeviceView"];
 
-  let { space, device, onclose, onchange }: { space: Space; device: string; onclose: () => void; onchange: () => void } =
-    $props();
+  let { space, onclose, onchange }: { space: Space; onclose: () => void; onchange: () => void } = $props();
 
   let name = $state("");
   let relay = $state("");
   let code = $state<string | null>(null);
-  let rights = $state<Rights>("write");
+  let anotherPerson = $state(false);
   let invitation = $state<string | null>(null);
   let copied = $state(false);
   let members = $state<Member[]>([]);
@@ -21,7 +20,8 @@
   let error = $state("");
   let busy = $state(false);
 
-  const manages = $derived(space.rights === "manage" || space.relay == null);
+  const writes = $derived(space.permissions?.includes("write") ?? false);
+  const manages = $derived(space.permissions?.includes("members") ?? false);
   const path = $derived({ space: space.id });
 
   async function loadMembers() {
@@ -63,7 +63,8 @@
     error = problem?.error ?? "";
     if (data) {
       report = t("sync.report", { received: data.received, sent: data.sent });
-      if (data.added.length) report += ` · ${t("sync.added", { names: data.added.join(", ") })}`;
+      if (data.added.length) report += ` · ${t("sync.added", { count: data.added.length })}`;
+      if (data.queued) report += ` · ${t("sync.queued", { count: data.queued })}`;
     }
     onchange();
     loadMembers();
@@ -73,7 +74,7 @@
     event.preventDefault();
     const { data, error: problem } = await api.POST("/api/v1/spaces/{space}/invitations", {
       params: { path },
-      body: { rights },
+      body: { another_person: anotherPerson },
     });
     error = problem?.error ?? "";
     invitation = data?.invitation ?? null;
@@ -90,16 +91,16 @@
     }
   }
 
-  function label(member: Member): string {
-    if (member.role === "recovery") return t("sync.code");
-    return member.name ?? member.device ?? "…";
+  function permissions(device: Device): string {
+    if (!device.permissions.length) return t("sync.readOnly");
+    return device.permissions.map((p) => t(`permissions.${p}`)).join(", ");
   }
 
-  async function remove(member: Member) {
-    if (!confirm(t("sync.removeConfirm", { name: label(member) }))) return;
+  async function remove(id: string, name: string) {
+    if (!confirm(t("sync.removeConfirm", { name }))) return;
     busy = true;
     const { error: problem } = await api.DELETE("/api/v1/spaces/{space}/members/{member}", {
-      params: { path: { space: space.id, member: member.id } },
+      params: { path: { space: space.id, member: id } },
     });
     busy = false;
     error = problem?.error ?? "";
@@ -124,7 +125,7 @@
   <h1>{t("sync.title")}</h1>
   {#if error}<p class="error">{error}</p>{/if}
 
-  {#if manages}
+  {#if writes}
     <form class="row" onsubmit={rename}>
       <input bind:value={name} aria-label={t("space.name")} />
       <button type="submit" disabled={!name.trim() || name === space.name}>{t("space.rename")}</button>
@@ -142,14 +143,15 @@
     </section>
   {:else if !space.relay}
     <p>{t("sync.notYet")}</p>
+    {#if space.queued}<p class="note">{t("sync.queued", { count: space.queued })}</p>{/if}
     <form class="row" onsubmit={start}>
-      <input bind:value={relay} placeholder="http://192.168.1.10:8072" aria-label={t("sync.relay")} required />
+      <input bind:value={relay} placeholder="https://relay.example.org" aria-label={t("sync.relay")} required />
       <button type="submit" disabled={busy || !relay.trim()}>{t("sync.start")}</button>
     </form>
     <p class="note">{t("sync.relayHint")}</p>
   {:else}
     <p>{t("sync.via", { relay: space.relay })}</p>
-    {#if space.rights}<p class="note">{t(`rights.${space.rights}`)}</p>{/if}
+    {#if space.queued}<p class="note">{t("sync.queued", { count: space.queued })}</p>{/if}
     {#if space.waiting}
       <p class="note">{t("sync.waiting")}</p>
     {/if}
@@ -162,14 +164,13 @@
       {#if report}<span class="note">{report}</span>{/if}
     </p>
 
-    {#if space.rights === "manage"}
+    {#if !space.waiting}
       <h2>{t("sync.invite")}</h2>
       <p class="note">{t("sync.inviteHint")}</p>
       <form class="row" onsubmit={invite}>
-        <select bind:value={rights} aria-label={t("sync.invite")}>
-          {#each ["read", "write", "manage"] as const as r (r)}
-            <option value={r}>{t(`rights.${r}`)}</option>
-          {/each}
+        <select bind:value={anotherPerson} aria-label={t("sync.invite")}>
+          <option value={false}>{t("sync.inviteDevice")}</option>
+          {#if manages}<option value={true}>{t("sync.invitePerson")}</option>{/if}
         </select>
         <button type="submit">{t("sync.invite")}</button>
       </form>
@@ -185,17 +186,30 @@
     {#if members.length}
       <h2>{t("sync.members")}</h2>
       <ul class="versions">
-        {#each members as member (member.id)}
-          {@const mine = member.device === device}
+        {#each members as member (member.person)}
+          {@const name = member.name ?? member.person.slice(0, 12)}
           <li>
-            <span>
-              {label(member)}{#if mine}&nbsp;({t("sync.thisDevice")}){/if}
-              <span class="note"> · {t(`rights.${member.rights}`)}</span>
-            </span>
-            {#if space.rights === "manage" && !mine && member.role !== "recovery"}
-              <button class="danger small" onclick={() => remove(member)} disabled={busy}>{t("sync.remove")}</button>
+            <strong>{name}</strong>
+            {#if manages && !member.you}
+              <button class="danger small" onclick={() => remove(member.person, name)} disabled={busy}>
+                {t("sync.remove")}
+              </button>
             {/if}
           </li>
+          {#each member.devices as each (each.id)}
+            {@const label = each.name ?? each.device}
+            <li>
+              <span>
+                &nbsp;&nbsp;{label}{#if each.this}&nbsp;({t("sync.thisDevice")}){/if}
+                <span class="note"> · {permissions(each)}</span>
+              </span>
+              {#if manages && !each.this}
+                <button class="danger small" onclick={() => remove(each.id, label)} disabled={busy}>
+                  {t("sync.remove")}
+                </button>
+              {/if}
+            </li>
+          {/each}
         {/each}
       </ul>
     {/if}

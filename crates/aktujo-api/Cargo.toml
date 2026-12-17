@@ -28,8 +28,6 @@ utoipa.workspace = true
 scan = ["aktujo-sdk/scan"]
 
 [dev-dependencies]
-kernoid-crypt.workspace = true
-aktujo-relay.workspace = true
 http-body-util.workspace = true
 image.workspace = true
 tower.workspace = true

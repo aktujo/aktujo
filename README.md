@@ -10,7 +10,7 @@ The website is [aktujo.org](https://aktujo.org), the documentation is at [aktujo
 
 | Path | What |
 |---|---|
-| [crates/](crates/) | the core others build in (MIT), on kernoid's foundation (`kernoid-base`, `-blob`, `-log`, `-crypt`, [RFC 0012](docs/rfc/0012-on-kernoid.md)): `aktujo-store` (SQLite, PostgreSQL), `-relay`, `-sync`; documents (MIT): `aktujo-doc` (documents, kinds as data), `-extract` (text from PDFs and images), `-rules` (suggestions from the kinds' rules), `-scan` (improving scans); the SDK (MIT): `aktujo-core` (the domain), `-sdk` (the workspace – the one layer every interface and the apps use); the program (AGPL): `aktujo-api` (HTTP/JSON), `-tui` (terminal), `aktujo` (the command line) |
+| [crates/](crates/) | on kernoid's foundation (`kernoid-base`, `-blob`, `-log`, `-crypt`, `-spaces`, [RFC 0012](docs/rfc/0012-on-kernoid.md)) – spaces of streams, one stream per document; documents (MIT): `aktujo-doc` (documents, kinds as data), `-extract` (text from PDFs and images), `-rules` (suggestions from the kinds' rules), `-scan` (improving scans); the SDK (MIT): `aktujo-core` (the domain), `-sdk` (the workspace – the one layer every interface and the apps use); the program (AGPL): `aktujo-api` (HTTP/JSON), `-tui` (terminal), `aktujo` (the command line) |
 | [web/](web/) | the web app – Svelte and TypeScript, embedded into the binary |
 | [api/](api/) | the API description in OpenAPI, generated from the code |
 | [docs/](docs/) | the documentation site – Jekyll, published by GitHub Actions; the design in [docs/rfc/](docs/rfc/) |
@@ -48,11 +48,12 @@ a program of your own, see [Build it in](https://aktujo.dev/embedding.html).
 cargo run -- serve                       # the archive in the browser, on http://127.0.0.1:8071
 cargo run -- tui                         # the same archive in the terminal
 cargo run -- serve --memory              # to try it out: nothing is kept, no key is stored
-cargo run -- relay --data relay          # a relay to synchronise through, on http://127.0.0.1:8072
 ```
 
-A space can be synchronised between devices and shared with other people through a relay you run yourself
-(`aktujo relay`): end-to-end encrypted, the relay sees neither keys nor content. In the web app it is under
+A space lives on the device first. It can be brought to a relay later – a [kernoid](https://kernoid.org) that keeps
+relays, run by yourself ([install](https://aktujo.dev/install.html)) – and synchronised between devices and shared with
+other people: end-to-end encrypted, the relay sees neither keys nor content; what is written offline waits until the
+relay is reached again. In the web app it is under
 *Sync and sharing*; joining with an invitation, naming the device and bringing a space back with its recovery code are
 in the settings.
 

@@ -48,10 +48,12 @@ pub struct SpaceView {
     pub trashed: usize,
     /// The relay it is synchronised through, if it is.
     pub relay: Option<String>,
-    /// What this device may do: `read`, `write` or `manage`; none for a space only on this device.
-    pub rights: Option<String>,
+    /// What this device may do: `write`, `members`, `purge`; none while it waits to be added.
+    pub permissions: Option<Vec<String>>,
     /// Whether this device asked to join and waits to be added.
     pub waiting: bool,
+    /// What was written here and waits for the relay – all of it in a space not yet brought to one.
+    pub queued: usize,
     /// When the last synchronisation since the program started ended, in milliseconds since 1970.
     pub synced_at: Option<u64>,
     /// Why it failed, if it did.
@@ -66,8 +68,9 @@ impl From<SpaceInfo> for SpaceView {
             documents: space.documents,
             trashed: space.trashed,
             relay: space.relay,
-            rights: space.rights.and_then(|r| serde_json::to_value(r).ok()).and_then(|v| v.as_str().map(str::to_owned)),
+            permissions: space.permissions.as_ref().map(permission_names),
             waiting: space.waiting,
+            queued: space.queued,
             synced_at: space.synced.as_ref().map(|s| s.at),
             sync_problem: space.synced.and_then(|s| s.problem),
         }
@@ -954,7 +957,7 @@ pub struct DeviceName {
 /// Where to synchronise a space through.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct StartSync {
-    /// The address of the relay, e.g. `http://192.168.1.10:8072`.
+    /// The address of a kernoid relay, e.g. `https://relay.example.org`.
     pub relay: String,
 }
 
@@ -968,11 +971,15 @@ pub struct RecoveryCodeView {
 /// What a synchronisation did.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SyncReportView {
-    /// Events and originals received.
+    /// Events received.
     pub received: usize,
-    /// Events and originals sent.
+    /// Entries of what waited here that were sent.
     pub sent: usize,
-    /// Devices added by invitation, by name.
+    /// Entries that still wait: the relay could not be reached.
+    pub queued: usize,
+    /// Entries the relay refused for good – they stay on this device.
+    pub rejected: usize,
+    /// Devices added by invitation, by the identity of their key.
     pub added: Vec<String>,
     /// Whether this device still waits to be added.
     pub waiting: bool,
@@ -980,47 +987,32 @@ pub struct SyncReportView {
 
 impl From<aktujo_sdk::SyncReport> for SyncReportView {
     fn from(report: aktujo_sdk::SyncReport) -> Self {
-        SyncReportView { received: report.received, sent: report.sent, added: report.added, waiting: report.waiting }
-    }
-}
-
-/// What may be done in a space.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum RightsView {
-    /// Read.
-    Read,
-    /// Read and write.
-    Write,
-    /// Read, write, and add and remove members.
-    Manage,
-}
-
-impl From<RightsView> for aktujo_sdk::Rights {
-    fn from(rights: RightsView) -> Self {
-        match rights {
-            RightsView::Read => aktujo_sdk::Rights::Read,
-            RightsView::Write => aktujo_sdk::Rights::Write,
-            RightsView::Manage => aktujo_sdk::Rights::Manage,
+        SyncReportView {
+            received: report.received,
+            sent: report.sent,
+            queued: report.queued,
+            rejected: report.rejected.len(),
+            added: report.added.iter().map(|id| id.hex()).collect(),
+            waiting: report.waiting,
         }
     }
 }
 
-impl From<aktujo_sdk::Rights> for RightsView {
-    fn from(rights: aktujo_sdk::Rights) -> Self {
-        match rights {
-            aktujo_sdk::Rights::Read => RightsView::Read,
-            aktujo_sdk::Rights::Write => RightsView::Write,
-            aktujo_sdk::Rights::Manage => RightsView::Manage,
-        }
-    }
+/// Permissions by their names: `write`, `members`, `purge`.
+pub fn permission_names(permissions: &std::collections::BTreeSet<aktujo_sdk::Permission>) -> Vec<String> {
+    permissions
+        .iter()
+        .filter_map(|p| serde_json::to_value(p).ok().and_then(|v| v.as_str().map(str::to_owned)))
+        .collect()
 }
 
 /// An invitation to make.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct NewInvitation {
-    /// What the invited device may do.
-    pub rights: RightsView,
+    /// For another person – else for another device of this device's person. Whoever joins writes; roles come later
+    /// (`docs/rfc/0009-streams.md`).
+    #[serde(default)]
+    pub another_person: bool,
 }
 
 /// An invitation: text to pass on, good for a day.
@@ -1048,32 +1040,54 @@ pub struct Recover {
     pub code: String,
 }
 
-/// A member of a space.
+/// A person of a space with their devices.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct MemberView {
-    /// Its identity.
-    pub id: String,
-    /// What people call it.
+    /// The person's identity.
+    pub person: String,
+    /// The name the person was given, if any.
     pub name: Option<String>,
-    /// The device name it writes under; none for the recovery code.
-    pub device: Option<String>,
-    /// `device`, `backend` or `recovery`.
-    pub role: String,
-    /// What it may do.
-    pub rights: RightsView,
+    /// Whether it is the person of this device.
+    pub you: bool,
+    /// The person's devices.
+    pub devices: Vec<MemberDeviceView>,
+}
+
+/// A device of a member.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct MemberDeviceView {
+    /// The identity of its key.
+    pub id: String,
+    /// The device name it writes events under.
+    pub device: String,
+    /// The name people read for it, if it has one.
+    pub name: Option<String>,
+    /// What it may do: `write`, `members`, `purge`.
+    pub permissions: Vec<String>,
+    /// Whether it is a server's node – its operator can read what it is shown.
+    pub server: bool,
+    /// Whether it is this device.
+    pub this: bool,
 }
 
 impl From<aktujo_sdk::Member> for MemberView {
     fn from(member: aktujo_sdk::Member) -> Self {
         MemberView {
-            id: member.id.to_string(),
+            person: member.person,
             name: member.name,
-            device: member.device.map(|d| d.as_str().to_owned()),
-            role: serde_json::to_value(member.role)
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_owned))
-                .unwrap_or_default(),
-            rights: member.rights.into(),
+            you: member.you,
+            devices: member
+                .devices
+                .into_iter()
+                .map(|d| MemberDeviceView {
+                    id: d.id,
+                    device: d.device,
+                    name: d.name,
+                    permissions: permission_names(&d.permissions),
+                    server: d.server,
+                    this: d.this,
+                })
+                .collect(),
         }
     }
 }

@@ -6,7 +6,7 @@
 //! Fetching runs without the workspace ([`fetch_catalog`], [`fetch_template`]), so that a slow source never holds it;
 //! what was fetched is then planned and applied in the workspace ([`Workspace::plan`], [`Workspace::apply`]).
 
-use aktujo_store::Backend as _;
+use kernoid_spaces::store::Backend as _;
 use std::{collections::BTreeMap, io::Read, time::Duration};
 
 use aktujo_doc::{Conflict, Kind, TemplateRef, merge};
@@ -316,7 +316,7 @@ pub enum Standing {
 impl Workspace {
     /// The sources of this device: the official catalog first, then the others in the order they were added.
     pub fn sources(&self) -> Result<Vec<Source>, AppError> {
-        let stored: Vec<Source> = match self.replica.store().setting(None, SOURCES)? {
+        let stored: Vec<Source> = match self.streams.store().setting(None, SOURCES)? {
             Some(json) => serde_json::from_str(&json).map_err(|e| catalog_error(format!("the sources: {e}")))?,
             None => vec![],
         };
@@ -328,7 +328,7 @@ impl Workspace {
 
     fn keep_sources(&mut self, sources: &[Source]) -> Result<(), AppError> {
         let json = serde_json::to_string(sources).expect("sources are JSON");
-        Ok(self.replica.store().set_setting(None, SOURCES, &json)?)
+        Ok(self.streams.store().set_setting(None, SOURCES, &json)?)
     }
 
     /// Adds a source, switched on. Returns its address as it is kept.

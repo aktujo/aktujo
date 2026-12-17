@@ -42,7 +42,7 @@
     "/api/v1/join": {
       "post": {
         "tags": [],
-        "summary": "Asks to join a space with an invitation; its documents arrive once a device that may manage it added this one.",
+        "summary": "Asks to join a space with an invitation; its documents arrive once a device of the space took this one in.",
         "operationId": "join",
         "requestBody": {
           "content": {
@@ -2041,7 +2041,7 @@
     "/api/v1/spaces/{space}/invitations": {
       "post": {
         "tags": [],
-        "summary": "An invitation for another device – the person's own or someone else's – with what it may do, good for a day.",
+        "summary": "An invitation, good for a day: for another device of this person, or for another person; whoever joins writes.",
         "operationId": "invite",
         "parameters": [
           {
@@ -2431,7 +2431,7 @@
     "/api/v1/spaces/{space}/members": {
       "get": {
         "tags": [],
-        "summary": "The members of a synchronised space, as its relay lists them.",
+        "summary": "The persons of a space with their devices.",
         "operationId": "members",
         "parameters": [
           {
@@ -2481,7 +2481,7 @@
     "/api/v1/spaces/{space}/members/{member}": {
       "delete": {
         "tags": [],
-        "summary": "Removes a member by its identity; it gets nothing written after.",
+        "summary": "Removes a person or a single device, by identity or name; they get nothing written after.",
         "operationId": "remove_member",
         "parameters": [
           {
@@ -2496,7 +2496,7 @@
           {
             "name": "member",
             "in": "path",
-            "description": "the member's identity",
+            "description": "the identity of a person or a device's key",
             "required": true,
             "schema": {
               "type": "string"
@@ -2576,7 +2576,7 @@
     "/api/v1/spaces/{space}/sync/start": {
       "post": {
         "tags": [],
-        "summary": "Starts synchronising a space through a relay; answers with its recovery code, which is shown only now.",
+        "summary": "Brings a space founded on this device to a relay – what was written so far goes there; answers with its recovery\ncode, which is shown only now.",
         "operationId": "start_sync",
         "parameters": [
           {
@@ -3659,53 +3659,89 @@
           }
         }
       },
-      "MemberView": {
+      "MemberDeviceView": {
         "type": "object",
-        "description": "A member of a space.",
+        "description": "A device of a member.",
         "required": [
           "id",
-          "role",
-          "rights"
+          "device",
+          "permissions",
+          "server",
+          "this"
         ],
         "properties": {
           "device": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The device name it writes under; none for the recovery code."
+            "type": "string",
+            "description": "The device name it writes events under."
           },
           "id": {
             "type": "string",
-            "description": "Its identity."
+            "description": "The identity of its key."
           },
           "name": {
             "type": [
               "string",
               "null"
             ],
-            "description": "What people call it."
+            "description": "The name people read for it, if it has one."
           },
-          "rights": {
-            "$ref": "#/components/schemas/RightsView",
-            "description": "What it may do."
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it may do: `write`, `members`, `purge`."
           },
-          "role": {
+          "server": {
+            "type": "boolean",
+            "description": "Whether it is a server's node – its operator can read what it is shown."
+          },
+          "this": {
+            "type": "boolean",
+            "description": "Whether it is this device."
+          }
+        }
+      },
+      "MemberView": {
+        "type": "object",
+        "description": "A person of a space with their devices.",
+        "required": [
+          "person",
+          "you",
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberDeviceView"
+            },
+            "description": "The person's devices."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the person was given, if any."
+          },
+          "person": {
             "type": "string",
-            "description": "`device`, `backend` or `recovery`."
+            "description": "The person's identity."
+          },
+          "you": {
+            "type": "boolean",
+            "description": "Whether it is the person of this device."
           }
         }
       },
       "NewInvitation": {
         "type": "object",
         "description": "An invitation to make.",
-        "required": [
-          "rights"
-        ],
         "properties": {
-          "rights": {
-            "$ref": "#/components/schemas/RightsView",
-            "description": "What the invited device may do."
+          "another_person": {
+            "type": "boolean",
+            "description": "For another person – else for another device of this device's person. Whoever joins writes; roles come later\n(`docs/rfc/0009-streams.md`)."
           }
         }
       },
@@ -4043,15 +4079,6 @@
           }
         }
       },
-      "RightsView": {
-        "type": "string",
-        "description": "What may be done in a space.",
-        "enum": [
-          "read",
-          "write",
-          "manage"
-        ]
-      },
       "SearchRequest": {
         "type": "object",
         "description": "What to look for; every part may be left out.",
@@ -4217,7 +4244,8 @@
           "id",
           "documents",
           "trashed",
-          "waiting"
+          "waiting",
+          "queued"
         ],
         "properties": {
           "documents": {
@@ -4236,19 +4264,27 @@
             ],
             "description": "Its name, once one arrived."
           },
+          "permissions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "What this device may do: `write`, `members`, `purge`; none while it waits to be added."
+          },
+          "queued": {
+            "type": "integer",
+            "description": "What was written here and waits for the relay – all of it in a space not yet brought to one.",
+            "minimum": 0
+          },
           "relay": {
             "type": [
               "string",
               "null"
             ],
             "description": "The relay it is synchronised through, if it is."
-          },
-          "rights": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "What this device may do: `read`, `write` or `manage`; none for a space only on this device."
           },
           "sync_problem": {
             "type": [
@@ -4358,6 +4394,8 @@
         "required": [
           "received",
           "sent",
+          "queued",
+          "rejected",
           "added",
           "waiting"
         ],
@@ -4367,16 +4405,26 @@
             "items": {
               "type": "string"
             },
-            "description": "Devices added by invitation, by name."
+            "description": "Devices added by invitation, by the identity of their key."
+          },
+          "queued": {
+            "type": "integer",
+            "description": "Entries that still wait: the relay could not be reached.",
+            "minimum": 0
           },
           "received": {
             "type": "integer",
-            "description": "Events and originals received.",
+            "description": "Events received.",
+            "minimum": 0
+          },
+          "rejected": {
+            "type": "integer",
+            "description": "Entries the relay refused for good – they stay on this device.",
             "minimum": 0
           },
           "sent": {
             "type": "integer",
-            "description": "Events and originals sent.",
+            "description": "Entries of what waited here that were sent.",
             "minimum": 0
           },
           "waiting": {

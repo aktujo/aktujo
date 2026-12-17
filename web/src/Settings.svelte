@@ -205,7 +205,7 @@
   <h2>{t("settings.recover")}</h2>
   <p class="note">{t("settings.recoverHint")}</p>
   <form class="stack" onsubmit={recover}>
-    <input bind:value={relay} placeholder="http://192.168.1.10:8072" aria-label={t("sync.relay")} required />
+    <input bind:value={relay} placeholder="https://relay.example.org" aria-label={t("sync.relay")} required />
     <input bind:value={space} placeholder={t("settings.space")} aria-label={t("settings.space")} required />
     <input bind:value={code} placeholder={t("sync.code")} aria-label={t("sync.code")} required />
     <button type="submit" disabled={busy}>{t("sync.recover")}</button>

@@ -8,11 +8,11 @@
 //! or synchronisation – one document at a time, by a stamp of what was indexed; a change of [`FORMAT`] builds it
 //! anew. Nothing in it is needed to rebuild it: it is made from the events and the text kept by hash.
 
-use aktujo_store::Backend as _;
+use kernoid_spaces::store::Backend as _;
 use std::collections::BTreeMap;
 
 use aktujo_doc::{Document, Value};
-use aktujo_store::rusqlite::{self, Connection, params};
+use kernoid_spaces::store::rusqlite::{self, Connection, params};
 
 use crate::{AppError, DocumentId, Sha256Hash, SpaceId, Workspace};
 
@@ -199,7 +199,7 @@ impl Entry {
 
 /// Makes the tables of the index, anew when they are of another format.
 pub(crate) fn prepare(workspace: &Workspace) -> Result<(), AppError> {
-    let store = workspace.replica.store();
+    let store = workspace.streams.store();
     if store.setting(None, FORMAT_KEY)?.as_deref() == Some(FORMAT) {
         return Ok(());
     }
@@ -226,7 +226,7 @@ impl Workspace {
     /// Brings the index of a space up to date with its state.
     pub(crate) fn index(&self, space: &SpaceId) -> Result<(), AppError> {
         let view = self.view(space)?;
-        let connection = self.replica.store().connection();
+        let connection = self.streams.store().connection();
         let mut stamps = stamps(connection, space)?;
         let kinds = view.kinds.to_vec();
         let transaction = connection.unchecked_transaction()?;
@@ -318,7 +318,7 @@ impl Workspace {
                 .map(|(space, d)| Hit { space: space.clone(), document: d.id.clone(), excerpt: Vec::new() })
                 .collect());
         };
-        let connection = self.replica.store().connection();
+        let connection = self.streams.store().connection();
         let mut statement = connection.prepare(&format!(
             "SELECT s.space, s.document, snippet(search, -1, '{START}', '{END}', '…', 12)
              FROM search JOIN search_stamps s ON s.row = search.rowid
@@ -461,8 +461,8 @@ mod tests {
         let workspace = Workspace::open(&scratch.0, &keys).unwrap();
         assert_eq!(words(&workspace, "kaufvertrag"), vec![id.clone()]);
         // An index of another format is dropped and built again from the state.
-        workspace.replica.store().set_setting(None, FORMAT_KEY, "0").unwrap();
-        workspace.replica.store().connection().execute("DELETE FROM search", []).unwrap();
+        workspace.streams.store().set_setting(None, FORMAT_KEY, "0").unwrap();
+        workspace.streams.store().connection().execute("DELETE FROM search", []).unwrap();
         drop(workspace);
         let workspace = Workspace::open(&scratch.0, &keys).unwrap();
         assert_eq!(words(&workspace, "kaufvertrag"), [id]);

@@ -3,32 +3,39 @@
 //! through it only – never with the store or the domain on their own.
 //!
 //! A workspace is one data folder on one device (`docs/rfc/0004-archive-0.1.md`): its spaces with their documents,
-//! kept in a replica of the core (`aktujo-sync`) – the events in a database encrypted with SQLCipher, the originals
-//! encrypted in a folder beside it, the key in the key store of the operating system. A space can be synchronised
-//! through a relay and shared with other people's devices, with rights.
+//! kept as kernoid's spaces of streams (`docs/rfc/0012-on-kernoid.md`) – the space stream with its name and kinds, one
+//! stream per document – in a database encrypted with SQLCipher, the originals sealed with their stream's key in a
+//! folder beside it, the key in the key store of the operating system. A space lives on the device first; it can be
+//! brought to a relay later and shared with other people's devices, and what is written offline waits until then.
 //!
-//! The state of each space is folded from its log when the workspace opens and again after every change; how far
+//! The state of each space is folded from its streams when the workspace opens and again after every change; how far
 //! that carries is to be measured (OPEN); so is the full-text index ([`Workspace::search`]) kept beside the events,
 //! in the same database. Text is read in the background ([`Worker`]): with OCR and its models built
 //! in, with the feature `ocr`; without it, from text layers only (`aktujo-minimal`).
 
-use aktujo_store::Backend as _;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use aktujo_core::{DomainError, SPACE_KINDS, SpaceEvent, device_name, label, space_name, title, title_of_file};
+use aktujo_core::{
+    DomainError, ORIGINAL_KINDS, OriginalEvent, SPACE_KINDS, SpaceEvent, device_name, label, space_name, title,
+    title_of_file,
+};
 use aktujo_doc::{
     DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Origin, Original, Skipped, ValueError,
 };
-use aktujo_store::Store as EventStore;
-use aktujo_sync::{Replica, SyncError, now_ms};
-use kernoid_blob::{BlobError, Blobs, MemoryBlobs};
-use kernoid_crypt::RecoveryCode;
-use kernoid_log::DeviceId;
+use kernoid_blob::{BlobError, Blobs, FolderBlobs, MemoryBlobs};
+use kernoid_crypt::{RecoveryCode, stream::StreamId};
+use kernoid_log::{DeviceId, Log};
+use kernoid_spaces::{
+    SyncError, now_ms,
+    store::streams::Parent,
+    store::{Backend as _, Store as EventStore},
+    streams::Streams,
+};
 use serde::{Deserialize, Serialize};
 
 mod catalog;
@@ -40,7 +47,6 @@ mod keys;
 #[cfg(feature = "ocr")]
 mod models;
 mod reading;
-mod sealed;
 mod search;
 mod syncing;
 mod watching;
@@ -50,7 +56,6 @@ pub use aktujo_doc::{
     Conflict, Document, DocumentId, FieldDef, FieldType, Find, Kind, Reading, TemplateRef, Value, Version, Weighted,
 };
 pub use aktujo_extract::{Extraction, Line, Method, Page};
-pub use aktujo_sync::SyncReport;
 pub use catalog::{
     Catalog, Choice, DEFAULT_SOURCE, Entry, ListedKind, OFFICIAL_AUTHOR, Origin as TemplateOrigin, Plan, Planned,
     Source, SourceInfo, Standing, Step, Template, fetch_catalog, fetch_template, source_url, template_of_file,
@@ -63,12 +68,13 @@ pub use improving::{
     preview_png,
 };
 pub use kernoid_base::{Sha256Hash, SpaceId};
-pub use kernoid_crypt::{Member, MemberRole, Rights};
+pub use kernoid_crypt::stream::Permission;
+/// What a synchronisation did: events received, entries of the outbox sent or still waiting.
+pub use kernoid_spaces::streams::StreamsReport as SyncReport;
 #[cfg(feature = "system-keys")]
 pub use keys::SystemKeys;
 pub use keys::{FileKeys, KeyError, KeyStore, MemoryKeys};
 pub use reading::{Job, ReadState, Reader, Worker, read_all};
-pub use sealed::SealedBlobs;
 pub use search::{Bin, Hit, Part, Search, date_of};
 pub use syncing::Syncer;
 pub use watching::{ADDED, After, Looks, Watch, Watched, Watcher, look, media_type_of};
@@ -79,6 +85,11 @@ const DATABASE: &str = "aktujo.sqlite";
 const FOLDER: &str = "aktujo.json";
 /// The device setting that holds the name people read for this device.
 const DEVICE_NAME: &str = "device.name";
+/// The setting of a space founded here that holds its recovery code until it is brought to a relay and the code shown.
+const RECOVERY: &str = "space.recovery";
+/// The format of a data folder: 2 since aktujo 0.5 (kernoid's spaces of streams); aktujo 0.4 wrote 1, which is not
+/// read (`docs/rfc/0012-on-kernoid.md`, decision 8).
+const FORMAT: u32 = 2;
 /// The folder of the originals in a data folder.
 const ORIGINALS: &str = "originals";
 
@@ -123,11 +134,11 @@ pub enum AppError {
     Import(String),
     /// The database of the data folder.
     #[error(transparent)]
-    Database(#[from] aktujo_store::StoreError),
+    Database(#[from] kernoid_spaces::store::StoreError),
     /// The originals.
     #[error(transparent)]
     Originals(#[from] BlobError),
-    /// Synchronising, or the replica.
+    /// Synchronising through a relay, or the space of streams on this device.
     #[error(transparent)]
     Sync(#[from] SyncError),
     /// The key store.
@@ -200,10 +211,13 @@ pub struct SpaceInfo {
     pub trashed: usize,
     /// The relay it is synchronised through, if it is.
     pub relay: Option<String>,
-    /// What this device may do – `None` for a space only on this device, and for one still waiting to be added.
-    pub rights: Option<Rights>,
+    /// What this device may do – `None` for one still waiting to be added. The device that founds a space may do
+    /// everything; an invited one writes (`docs/rfc/0012-on-kernoid.md`; roles come with RFC 0009).
+    pub permissions: Option<BTreeSet<Permission>>,
     /// Whether this device asked to join and waits to be added.
     pub waiting: bool,
+    /// What was written here and waits for the relay – all of it in a space not yet brought to one.
+    pub queued: usize,
     /// How the last synchronisation since the program started went, if there was one.
     pub synced: Option<Synced>,
 }
@@ -217,7 +231,37 @@ pub struct Synced {
     pub problem: Option<String>,
 }
 
-/// The state of one space, folded from its log.
+/// A person of a space with their devices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    /// The person's identity.
+    pub person: String,
+    /// The name the person was given, if any.
+    pub name: Option<String>,
+    /// The devices of the person.
+    pub devices: Vec<MemberDevice>,
+    /// Whether it is the person of this device.
+    pub you: bool,
+}
+
+/// A device of a member.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberDevice {
+    /// The identity of its key.
+    pub id: String,
+    /// The device name it writes events under.
+    pub device: String,
+    /// The name people read for it, if it has one.
+    pub name: Option<String>,
+    /// What it may do.
+    pub permissions: BTreeSet<Permission>,
+    /// Whether it is a server's node – its operator can read what it is shown.
+    pub server: bool,
+    /// Whether it is this device.
+    pub this: bool,
+}
+
+/// The state of one space, folded from its streams.
 #[derive(Debug, Default)]
 struct View {
     name: Option<String>,
@@ -225,12 +269,18 @@ struct View {
     kinds: Kinds,
     skipped: Vec<Skipped>,
     kind_skipped: Vec<KindSkipped>,
+    /// The stream of each document.
+    streams: BTreeMap<DocumentId, StreamId>,
+    /// Where the bytes of each original are: the stream it was kept in and its parts there.
+    originals: BTreeMap<Sha256Hash, (StreamId, Vec<Sha256Hash>)>,
 }
 
 /// One workspace: the data and what can be done with it.
 #[derive(Debug)]
 pub struct Workspace {
-    replica: Replica,
+    streams: Streams,
+    /// The device name events are written under.
+    device: DeviceId,
     views: BTreeMap<SpaceId, View>,
     /// The document being read now, if any.
     reading: Option<(SpaceId, DocumentId)>,
@@ -254,13 +304,14 @@ impl Workspace {
 
     /// A workspace in memory, writing under the device name `device` – for tests and trials.
     pub fn in_memory(device: &str) -> Result<Self, AppError> {
-        let device = device.parse().map_err(|_| AppError::Folder(format!("{device:?} is not a device name")))?;
+        let device: DeviceId =
+            device.parse().map_err(|_| AppError::Folder(format!("{device:?} is not a device name")))?;
         let store = EventStore::in_memory()?;
-        Self::on(Replica::open(CRYPT_DOMAIN, device, store, Arc::new(MemoryBlobs::new()))?)
+        Self::on(Streams::open(CRYPT_DOMAIN, device.clone(), store).with_blobs(Arc::new(MemoryBlobs::new())), device)
     }
 
     /// The workspace in the data folder `folder`, made if it is not there: the database encrypted with SQLCipher,
-    /// the originals encrypted beside it, the secret of both in `keys`.
+    /// the originals sealed beside it, the secret of the database in `keys`. A data folder of aktujo 0.4 is not read.
     pub fn open(folder: &Path, keys: &dyn KeyStore) -> Result<Self, AppError> {
         fs::create_dir_all(folder)?;
         let info_path = folder.join(FOLDER);
@@ -274,7 +325,7 @@ impl Workspace {
                 let device: [u8; 4] = kernoid_base::random();
                 let key: [u8; 16] = kernoid_base::random();
                 let info = FolderInfo {
-                    format: 1,
+                    format: FORMAT,
                     device: format!("device-{}", hex::encode(device)).parse().expect("a valid device name"),
                     key: hex::encode(key),
                 };
@@ -283,7 +334,13 @@ impl Workspace {
             }
             Err(error) => return Err(error.into()),
         };
-        if info.format != 1 {
+        if info.format == 1 {
+            return Err(AppError::Folder(format!(
+                "{} was made by aktujo 0.4, which aktujo 0.5 does not read – keep using 0.4 for it",
+                folder.display()
+            )));
+        }
+        if info.format != FORMAT {
             return Err(AppError::Folder(format!("format {} of the data folder is not known", info.format)));
         }
         let name = format!("data-{}", info.key);
@@ -301,13 +358,15 @@ impl Workspace {
         };
         let derived = keys::FolderKeys::derive(&secret);
         let store = EventStore::open_encrypted(&folder.join(DATABASE), &derived.database)?;
-        let blobs: Arc<dyn Blobs> = Arc::new(SealedBlobs::open(&folder.join(ORIGINALS), derived.originals)?);
-        Self::on(Replica::open(CRYPT_DOMAIN, info.device, store, blobs)?)
+        // kernoid seals every original with its stream's key; the folder holds them as they are.
+        let blobs: Arc<dyn Blobs> = Arc::new(FolderBlobs::open(&folder.join(ORIGINALS))?);
+        Self::on(Streams::open(CRYPT_DOMAIN, info.device.clone(), store).with_blobs(blobs), info.device)
     }
 
-    fn on(replica: Replica) -> Result<Self, AppError> {
+    fn on(streams: Streams, device: DeviceId) -> Result<Self, AppError> {
         let mut workspace = Workspace {
-            replica,
+            streams,
+            device,
             views: BTreeMap::new(),
             reading: None,
             synced: BTreeMap::new(),
@@ -315,7 +374,7 @@ impl Workspace {
         };
         search::prepare(&workspace)?;
         watching::prepare(&workspace)?;
-        for space in workspace.replica.spaces()? {
+        for space in workspace.streams.spaces()? {
             workspace.refresh(&space)?;
         }
         Ok(workspace)
@@ -323,48 +382,147 @@ impl Workspace {
 
     /// The device name this workspace writes events under.
     pub fn device(&self) -> &str {
-        self.replica.device().as_str()
+        self.device.as_str()
     }
 
-    /// Folds the state of a space from its log again, and brings its search index up to date.
+    /// Folds the state of a space from its streams again, and brings its search index up to date: the name and the
+    /// kinds from the space stream, the documents from their own streams – of each, only the events about the
+    /// document it was made for.
     fn refresh(&mut self, space: &SpaceId) -> Result<(), AppError> {
-        let log = self.replica.log(space)?;
-        let (documents, skipped) = Documents::from_log(&log);
-        let (kinds, kind_skipped) = Kinds::from_log(&log);
+        let mut space_log = Log::new();
+        let mut documents_log = Log::new();
+        let mut streams = BTreeMap::new();
+        let mut originals = BTreeMap::new();
+        let mut skipped = Vec::new();
+        // A space this device waits to be added to has no roster here yet.
+        if let Ok(space_stream) = self.streams.space_stream(space) {
+            for state in self.streams.streams(space)? {
+                if state.inbox {
+                    continue;
+                }
+                let log = self.streams.log(space, &state.stream)?;
+                if state.stream == space_stream {
+                    space_log = log;
+                    continue;
+                }
+                let mut own: Option<DocumentId> = None;
+                for (hash, event) in log.ordered() {
+                    let kind = event.kind.as_str();
+                    if ORIGINAL_KINDS.contains(&kind) {
+                        if let Ok(OriginalEvent::OriginalKept { hash, parts }) = event.payload::<OriginalEvent>() {
+                            originals.entry(hash).or_insert_with(|| (state.stream.clone(), parts));
+                        }
+                        continue;
+                    }
+                    let Ok(payload) = event.payload::<DocumentEvent>() else { continue };
+                    let document = payload.document().clone();
+                    if own.is_none() && matches!(payload, DocumentEvent::DocumentAdded { .. }) {
+                        streams.insert(document.clone(), state.stream.clone());
+                        own = Some(document.clone());
+                    }
+                    if own.as_ref() == Some(&document) {
+                        if let Err(error) = documents_log.insert(event.clone()) {
+                            skipped.push(Skipped::Unreadable { event: hash, reason: error.to_string() });
+                        }
+                    } else {
+                        skipped.push(Skipped::Unreadable {
+                            event: hash,
+                            reason: format!("an event about {document} in the stream of another document"),
+                        });
+                    }
+                }
+            }
+        }
+        let (documents, more) = Documents::from_log(&documents_log);
+        skipped.extend(more);
+        let (kinds, kind_skipped) = Kinds::from_log(&space_log);
         let mut name = None;
-        for (_, event) in log.ordered() {
+        for (_, event) in space_log.ordered() {
             if SPACE_KINDS.contains(&event.kind.as_str())
                 && let Ok(SpaceEvent::SpaceNamed { name: named }) = event.payload::<SpaceEvent>()
             {
                 name = Some(named);
             }
         }
-        self.views.insert(space.clone(), View { name, documents, kinds, skipped, kind_skipped });
+        self.views.insert(space.clone(), View { name, documents, kinds, skipped, kind_skipped, streams, originals });
         self.index(space)
+    }
+
+    /// The events of a space – of the space stream and of every document's stream – as one log.
+    pub(crate) fn space_log(&self, space: &SpaceId) -> Result<Log, AppError> {
+        let mut all = Log::new();
+        if self.streams.space_stream(space).is_ok() {
+            for state in self.streams.streams(space)? {
+                if !state.inbox {
+                    all.merge(&self.streams.log(space, &state.stream)?);
+                }
+            }
+        }
+        Ok(all)
     }
 
     fn view(&self, space: &SpaceId) -> Result<&View, AppError> {
         self.views.get(space).ok_or_else(|| AppError::NotFound(format!("no space {space}")))
     }
 
-    /// Whether this device may write in the space: always in one only here; in a synchronised one with the right
-    /// to write, once it was added.
+    /// What this device may do in a space, as the roster says – `None` while it waits to be added.
+    fn permissions(&self, space: &SpaceId) -> Result<Option<BTreeSet<Permission>>, AppError> {
+        let me = self.streams.device_id(space)?;
+        Ok(self.streams.roster(space)?.device(&me).map(|device| device.permissions.clone()))
+    }
+
+    /// Whether this device may write in the space: once it was added, with `write`.
     fn may_write(&self, space: &SpaceId) -> Result<(), AppError> {
         self.view(space)?;
-        if self.replica.relay(space)?.is_none() {
-            return Ok(());
-        }
-        match self.replica.rights(space)? {
-            Some(rights) if rights >= Rights::Write => Ok(()),
+        match self.permissions(space)? {
+            Some(permissions) if permissions.contains(&Permission::Write) => Ok(()),
             Some(_) => Err(AppError::NotAllowed("this device may only read in this space".into())),
             None => Err(AppError::NotAllowed("this device waits to be added to this space".into())),
         }
     }
 
-    fn write(&mut self, space: &SpaceId, payload: &impl Serialize) -> Result<(), AppError> {
+    /// Writes an event about the space – its name, its kinds – into the space stream.
+    fn write_space(&mut self, space: &SpaceId, payload: &impl Serialize) -> Result<(), AppError> {
         self.may_write(space)?;
-        self.replica.write(space, payload)?;
+        let stream = self.streams.space_stream(space)?;
+        self.streams.write(space, &stream, payload)?;
         self.refresh(space)
+    }
+
+    /// The stream of a document.
+    fn stream_of(&self, space: &SpaceId, id: &DocumentId) -> Result<StreamId, AppError> {
+        self.view(space)?.streams.get(id).cloned().ok_or_else(|| AppError::NotFound(format!("no document {id}")))
+    }
+
+    /// Writes an event about a document into the document's stream.
+    pub(crate) fn write_document(&mut self, space: &SpaceId, event: &DocumentEvent) -> Result<(), AppError> {
+        self.may_write(space)?;
+        let stream = self.stream_of(space, event.document())?;
+        self.streams.write(space, &stream, event)?;
+        self.refresh(space)
+    }
+
+    /// Keeps bytes as an original in a stream – sealed, in parts – and notes where they are. Returns their SHA-256.
+    pub(crate) fn keep_original(
+        &mut self,
+        space: &SpaceId,
+        stream: &StreamId,
+        bytes: &[u8],
+    ) -> Result<Sha256Hash, AppError> {
+        let hash = Sha256Hash::of(bytes);
+        let parts = self.streams.put_original(space, stream, bytes)?;
+        self.streams.write(space, stream, &OriginalEvent::OriginalKept { hash, parts })?;
+        Ok(hash)
+    }
+
+    /// The bytes of an original, from this device or the relay – `None` for one no space here names.
+    pub(crate) fn original_bytes(&self, hash: &Sha256Hash) -> Result<Option<Vec<u8>>, AppError> {
+        for (space, view) in &self.views {
+            if let Some((stream, parts)) = view.originals.get(hash) {
+                return Ok(Some(self.streams.original(space, stream, parts)?));
+            }
+        }
+        Ok(None)
     }
 
     // Spaces
@@ -373,28 +531,31 @@ impl Workspace {
     pub fn spaces(&self) -> Result<Vec<SpaceInfo>, AppError> {
         let mut spaces = Vec::new();
         for (id, view) in &self.views {
-            let relay = self.replica.relay(id)?;
-            let rights = self.replica.rights(id)?;
+            let relay = self.streams.relay(id)?;
+            let permissions = self.permissions(id)?;
             spaces.push(SpaceInfo {
                 id: id.clone(),
                 name: view.name.clone(),
                 documents: view.documents.active().count(),
                 trashed: view.documents.trashed().count(),
-                waiting: relay.is_some() && rights.is_none(),
+                waiting: permissions.is_none(),
+                queued: self.streams.queued(id)?,
                 synced: self.synced.get(id).cloned(),
                 relay,
-                rights,
+                permissions,
             });
         }
         Ok(spaces)
     }
 
-    /// Founds a space with a name, on this device only until it is synchronised.
+    /// Founds a space with a name, on this device only until it is brought to a relay ([`Workspace::start_sync`]).
     pub fn found_space(&mut self, name: &str) -> Result<SpaceId, AppError> {
         let name = space_name(name)?;
-        let space = self.replica.new_space();
+        let device = self.device_name()?;
+        let (space, code) = self.streams.found_local(device.as_deref(), None)?;
+        self.streams.store().set_setting(Some(&space), RECOVERY, &code.to_string())?;
         self.views.insert(space.clone(), View::default());
-        self.write(&space, &SpaceEvent::SpaceNamed { name })?;
+        self.write_space(&space, &SpaceEvent::SpaceNamed { name })?;
         Ok(space)
     }
 
@@ -404,7 +565,7 @@ impl Workspace {
         if self.view(space)?.name.as_deref() == Some(name.as_str()) {
             return Ok(());
         }
-        self.write(space, &SpaceEvent::SpaceNamed { name })
+        self.write_space(space, &SpaceEvent::SpaceNamed { name })
     }
 
     /// Events about documents in a space that could not be applied – reported, never resolved silently.
@@ -463,13 +624,13 @@ impl Workspace {
 
     /// Writes a kind, with the template it was taken from, if it was.
     fn write_kind(&mut self, space: &SpaceId, kind: Kind, template: Option<TemplateRef>) -> Result<(), AppError> {
-        self.write(space, &KindEvent::KindDefined { definition: kind, template })
+        self.write_space(space, &KindEvent::KindDefined { definition: kind, template })
     }
 
     /// Removes a kind. Documents keep it as their kind; defining it again brings it back.
     pub fn remove_kind(&mut self, space: &SpaceId, id: &str) -> Result<(), AppError> {
         self.kind(space, id)?;
-        self.write(space, &KindEvent::KindRemoved { id: id.to_owned() })
+        self.write_space(space, &KindEvent::KindRemoved { id: id.to_owned() })
     }
 
     /// Takes over kinds – a template, or the kinds of another space: each is defined in the space, replacing one
@@ -510,18 +671,19 @@ impl Workspace {
         self.view(space)?.documents.get(id).ok_or_else(|| AppError::NotFound(format!("no document {id}")))
     }
 
-    /// The bytes of an original.
+    /// The bytes of an original – from this device, or fetched from the relay.
     pub fn original(&self, hash: &Sha256Hash) -> Result<Vec<u8>, AppError> {
-        self.replica.original(hash)?.ok_or_else(|| AppError::NotFound(format!("no original {hash}")))
+        self.original_bytes(hash)?.ok_or_else(|| AppError::NotFound(format!("no original {hash}")))
     }
 
-    fn original_of(&self, space: &SpaceId, file: &NewFile<'_>) -> Result<Original, AppError> {
+    /// Keeps a file as an original in a document's stream.
+    fn original_of(&mut self, space: &SpaceId, stream: &StreamId, file: &NewFile<'_>) -> Result<Original, AppError> {
         let name = file.name.trim();
         let media_type = file.media_type.trim();
         if name.is_empty() || media_type.is_empty() {
             return Err(AppError::Folder("a file needs a name and a media type".into()));
         }
-        let hash = self.replica.put_original(space, file.bytes)?;
+        let hash = self.keep_original(space, stream, file.bytes)?;
         Ok(Original { hash, name: name.to_owned(), media_type: media_type.to_owned(), size: file.bytes.len() as u64 })
     }
 
@@ -539,10 +701,15 @@ impl Workspace {
         {
             return Ok(Added { document: document.id.clone(), new: false });
         }
-        let original = self.original_of(space, &file)?;
+        // A stream of its own, below the space stream: whoever reads the space reads it.
+        let above = self.streams.space_stream(space)?;
+        let stream = self.streams.new_stream(space, &Parent::Stream(above))?;
+        let original = self.original_of(space, &stream, &file)?;
         let document = DocumentId::generate(now_ms());
         let title = title_of_file(file.name);
-        self.write(space, &DocumentEvent::DocumentAdded { document: document.clone(), title, original })?;
+        let event = DocumentEvent::DocumentAdded { document: document.clone(), title, original };
+        self.streams.write(space, &stream, &event)?;
+        self.refresh(space)?;
         Ok(Added { document, new: true })
     }
 
@@ -553,8 +720,9 @@ impl Workspace {
         if self.document(space, id)?.current().original.hash == hash {
             return Ok(());
         }
-        let original = self.original_of(space, &file)?;
-        self.write(space, &DocumentEvent::DocumentVersion { document: id.clone(), original })
+        let stream = self.stream_of(space, id)?;
+        let original = self.original_of(space, &stream, &file)?;
+        self.write_document(space, &DocumentEvent::DocumentVersion { document: id.clone(), original })
     }
 
     /// Gives a document a new title.
@@ -563,7 +731,7 @@ impl Workspace {
         if self.document(space, id)?.title == title {
             return Ok(());
         }
-        self.write(space, &DocumentEvent::DocumentTitle { document: id.clone(), title })
+        self.write_document(space, &DocumentEvent::DocumentTitle { document: id.clone(), title })
     }
 
     /// Confirms the kind of a document – or that it has none.
@@ -577,7 +745,7 @@ impl Workspace {
             kind: kind.map(str::to_owned),
             origin: Origin::Confirmed,
         };
-        self.write(space, &event)
+        self.write_document(space, &event)
     }
 
     /// Confirms the value of a field; it must fit the field of the document's kind, if it has one.
@@ -598,7 +766,7 @@ impl Workspace {
             value,
             origin: Origin::Confirmed,
         };
-        self.write(space, &event)
+        self.write_document(space, &event)
     }
 
     /// Empties a field: its confirmed value and its suggestion.
@@ -606,7 +774,7 @@ impl Workspace {
         if !self.document(space, id)?.fields.contains_key(key) {
             return Ok(());
         }
-        self.write(space, &DocumentEvent::DocumentFieldCleared { document: id.clone(), key: key.to_owned() })
+        self.write_document(space, &DocumentEvent::DocumentFieldCleared { document: id.clone(), key: key.to_owned() })
     }
 
     /// Adds a label to a document.
@@ -615,7 +783,7 @@ impl Workspace {
         if self.document(space, id)?.labels.contains(&label) {
             return Ok(());
         }
-        self.write(space, &DocumentEvent::DocumentLabel { document: id.clone(), label })
+        self.write_document(space, &DocumentEvent::DocumentLabel { document: id.clone(), label })
     }
 
     /// Takes a label off a document.
@@ -623,7 +791,7 @@ impl Workspace {
         if !self.document(space, id)?.labels.contains(label) {
             return Ok(());
         }
-        self.write(space, &DocumentEvent::DocumentUnlabel { document: id.clone(), label: label.to_owned() })
+        self.write_document(space, &DocumentEvent::DocumentUnlabel { document: id.clone(), label: label.to_owned() })
     }
 
     /// Puts a document in the bin – nothing is deleted.
@@ -631,7 +799,7 @@ impl Workspace {
         if self.document(space, id)?.trashed {
             return Ok(());
         }
-        self.write(space, &DocumentEvent::DocumentTrashed { document: id.clone() })
+        self.write_document(space, &DocumentEvent::DocumentTrashed { document: id.clone() })
     }
 
     /// Takes a document out of the bin.
@@ -639,21 +807,21 @@ impl Workspace {
         if !self.document(space, id)?.trashed {
             return Ok(());
         }
-        self.write(space, &DocumentEvent::DocumentRestored { document: id.clone() })
+        self.write_document(space, &DocumentEvent::DocumentRestored { document: id.clone() })
     }
 
     // Sync and sharing
 
     /// The name people read for this device, if it was given one.
     pub fn device_name(&self) -> Result<Option<String>, AppError> {
-        Ok(self.replica.store().setting(None, DEVICE_NAME)?)
+        Ok(self.streams.store().setting(None, DEVICE_NAME)?)
     }
 
     /// Gives this device a name people read – the other members of a space see it. It is used when this device
-    /// starts to synchronise a space, joins one or recovers one, not for spaces it is a member of already.
+    /// founds a space, joins one or recovers one, not for spaces it is a member of already.
     pub fn set_device_name(&mut self, name: &str) -> Result<(), AppError> {
         let name = device_name(name)?;
-        Ok(self.replica.store().set_setting(None, DEVICE_NAME, &name)?)
+        Ok(self.streams.store().set_setting(None, DEVICE_NAME, &name)?)
     }
 
     /// The name given, or else this device's.
@@ -664,28 +832,41 @@ impl Workspace {
         })
     }
 
-    /// Starts synchronising a space through a relay, as this device with a name people read (by default its own).
-    /// Returns the recovery code: the person keeps it on paper – without it and without a device, the space is lost.
-    pub fn start_sync(&mut self, space: &SpaceId, relay: &str, name: Option<&str>) -> Result<String, AppError> {
+    /// Brings a space founded on this device to a relay: everything written so far goes there, and from then on it
+    /// synchronises. Returns the recovery code made when the space was founded – shown this once: the person keeps it
+    /// on paper; without it and without a device, the space is lost.
+    pub fn start_sync(&mut self, space: &SpaceId, relay: &str) -> Result<String, AppError> {
         self.view(space)?;
-        let name = self.name_or_own(name)?;
-        let code = self.replica.start_sync(space, relay.trim(), name.as_deref())?;
-        self.note_synced(space, None);
-        self.refresh(space)?;
-        Ok(code.to_string())
+        let store = self.streams.store();
+        let code = store.setting(Some(space), RECOVERY)?.filter(|code| !code.is_empty()).ok_or_else(|| {
+            AppError::NotAllowed("a space is brought to a relay by the device that founded it, once".into())
+        })?;
+        match self.streams.publish(space, relay.trim(), None) {
+            Ok(_) => {
+                self.streams.store().set_setting(Some(space), RECOVERY, "")?;
+                self.note_synced(space, None);
+                self.refresh(space)?;
+                Ok(code)
+            }
+            Err(error) => {
+                self.note_synced(space, Some(error.to_string()));
+                Err(error.into())
+            }
+        }
     }
 
-    /// An invitation for another device – the person's own or someone else's – with what it may do, good for a day.
-    pub fn invite(&self, space: &SpaceId, rights: Rights) -> Result<String, AppError> {
+    /// An invitation, good for a day: for another device of this person, or for another person. Whoever joins
+    /// with it writes; only a device that may manage the members invites another person.
+    pub fn invite(&self, space: &SpaceId, another_person: bool) -> Result<String, AppError> {
         self.view(space)?;
-        Ok(self.replica.invite(space, rights)?)
+        Ok(self.streams.invite(space, another_person)?)
     }
 
-    /// Asks to join a space with an invitation; its documents arrive once a device that may manage it added this
-    /// one, at a later synchronisation.
+    /// Asks to join a space with an invitation; its documents arrive once a device of it took this one in, at a later
+    /// synchronisation.
     pub fn join(&mut self, invitation: &str, name: Option<&str>) -> Result<SpaceId, AppError> {
         let name = self.name_or_own(name)?;
-        let space = self.replica.join(invitation.trim(), name.as_deref())?;
+        let space = self.streams.join(invitation.trim(), name.as_deref(), None)?;
         self.refresh(&space)?;
         Ok(space)
     }
@@ -699,33 +880,82 @@ impl Workspace {
         name: Option<&str>,
     ) -> Result<SyncReport, AppError> {
         let name = self.name_or_own(name)?;
-        let code: RecoveryCode = code.trim().parse().map_err(SyncError::from)?;
-        let report = self.replica.recover(relay.trim(), space, &code, name.as_deref())?;
+        let code: RecoveryCode =
+            code.trim().parse().map_err(|_| AppError::NotFound("this is not a recovery code".into()))?;
+        let report = self.streams.recover(relay.trim(), space, &code, name.as_deref())?;
         self.note_synced(space, None);
         self.refresh(space)?;
         Ok(report)
     }
 
-    /// The members of a synchronised space, as its relay lists them.
+    /// The persons of a space with their devices, as the roster on this device says.
     pub fn members(&self, space: &SpaceId) -> Result<Vec<Member>, AppError> {
         self.view(space)?;
-        Ok(self.replica.members(space)?)
+        let roster = self.streams.roster(space)?;
+        let me = self.streams.device_id(space).ok();
+        let mut members: Vec<Member> = roster
+            .persons()
+            .map(|person| {
+                let devices: Vec<MemberDevice> = roster
+                    .devices_of(&person.id)
+                    .map(|device| MemberDevice {
+                        id: device.id.hex(),
+                        device: device.device.as_str().to_owned(),
+                        name: device.name.clone(),
+                        permissions: device.permissions.clone(),
+                        server: device.server,
+                        this: me.as_ref() == Some(&device.id),
+                    })
+                    .collect();
+                Member {
+                    person: person.id.to_string(),
+                    name: person.name.clone(),
+                    you: devices.iter().any(|device| device.this),
+                    devices,
+                }
+            })
+            .collect();
+        members.sort_by(|a, b| b.you.cmp(&a.you).then_with(|| a.name.cmp(&b.name)));
+        Ok(members)
     }
 
-    /// Removes a member – by its name, device name or identity; it gets nothing written after. Returns its name.
+    /// Removes a person – by name or identity – or a single device – by its name, device name or identity; they get
+    /// nothing written after. Returns the name of who was removed.
     pub fn remove_member(&mut self, space: &SpaceId, who: &str) -> Result<String, AppError> {
-        self.view(space)?;
-        Ok(self.replica.remove_member(space, who)?)
+        let who = who.trim();
+        let members = self.members(space)?;
+        let roster = self.streams.roster(space)?;
+        if let Some(member) = members.iter().find(|m| m.person == who || m.name.as_deref() == Some(who)) {
+            if member.you {
+                return Err(AppError::NotAllowed("a person does not remove themselves".into()));
+            }
+            let person = roster.persons().find(|p| p.id.to_string() == member.person).expect("listed").id.clone();
+            self.streams.remove_person(space, &person)?;
+            return Ok(member.name.clone().unwrap_or_else(|| member.person.clone()));
+        }
+        let device = members
+            .iter()
+            .flat_map(|m| &m.devices)
+            .find(|d| d.id == who || d.device == who || d.name.as_deref() == Some(who));
+        let Some(device) = device else {
+            return Err(AppError::NotFound(format!("no person or device {who:?} in this space")));
+        };
+        if device.this {
+            return Err(AppError::NotAllowed("a device does not remove itself".into()));
+        }
+        let id = roster.devices().find(|d| d.id.hex() == device.id).expect("listed").id;
+        self.streams.remove_device(space, &id)?;
+        Ok(device.name.clone().unwrap_or_else(|| device.device.clone()))
     }
 
     fn note_synced(&mut self, space: &SpaceId, problem: Option<String>) {
         self.synced.insert(space.clone(), Synced { at: now_ms(), problem });
     }
 
-    /// Synchronises a space with its relay; how it went is kept for [`Workspace::spaces`].
+    /// Synchronises a space with its relay – first what waits here; how it went is kept for [`Workspace::spaces`].
     pub fn sync(&mut self, space: &SpaceId) -> Result<SyncReport, AppError> {
         self.view(space)?;
-        match self.replica.sync(space) {
+        match self.streams.sync(space) {
             Ok(report) => {
                 self.note_synced(space, None);
                 self.refresh(space)?;
@@ -738,12 +968,12 @@ impl Workspace {
         }
     }
 
-    /// Synchronises every space that is synchronised, each on its own: one that fails does not stop the others.
+    /// Synchronises every space kept at a relay, each on its own: one that fails does not stop the others.
     pub fn sync_all(&mut self) -> Result<BTreeMap<SpaceId, Result<SyncReport, AppError>>, AppError> {
         let mut reports = BTreeMap::new();
         let spaces: Vec<SpaceId> = self.views.keys().cloned().collect();
         for space in spaces {
-            if self.replica.relay(&space)?.is_some() {
+            if self.streams.relay(&space)?.is_some() {
                 let report = self.sync(&space);
                 reports.insert(space, report);
             }
@@ -796,7 +1026,8 @@ pub(crate) mod tests {
         let mut names: Vec<&str> = spaces.iter().map(|s| s.name.as_deref().unwrap()).collect();
         names.sort();
         assert_eq!(names, ["Business Ltd", "Home"]);
-        assert!(spaces.iter().all(|s| s.relay.is_none() && s.rights.is_none() && !s.waiting));
+        assert!(spaces.iter().all(|s| s.relay.is_none() && !s.waiting && s.queued > 0));
+        assert!(spaces.iter().all(|s| s.permissions.as_ref().is_some_and(|p| p.contains(&Permission::Members))));
         assert!(matches!(workspace.found_space("  "), Err(AppError::Invalid(DomainError::EmptySpaceName))));
         assert!(workspace.documents(&home).unwrap().is_empty());
         let unknown: SpaceId = "0192f1e4-0000-7000-8000-0000000000b1".parse().unwrap();

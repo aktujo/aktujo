@@ -20,12 +20,9 @@ aktujo-api = { path = "crates/aktujo-api", version = "0.4.1" }
 aktujo-sdk = { path = "crates/aktujo-sdk", version = "0.4.1" }
 aktujo-doc = { path = "crates/aktujo-doc", version = "0.4.1" }
 aktujo-extract = { path = "crates/aktujo-extract", version = "0.4.1", default-features = false }
-aktujo-relay = { path = "crates/aktujo-relay", version = "0.4.1" }
 aktujo-rules = { path = "crates/aktujo-rules", version = "0.4.1" }
 aktujo-scan = { path = "crates/aktujo-scan", version = "0.4.1" }
 aktujo-core = { path = "crates/aktujo-core", version = "0.4.1" }
-aktujo-store = { path = "crates/aktujo-store", version = "0.4.1" }
-aktujo-sync = { path = "crates/aktujo-sync", version = "0.4.1" }
 aktujo-tui = { path = "crates/aktujo-tui", version = "0.4.1" }
 aktujo-web = { path = "crates/aktujo-web", version = "0.4.1" }
 aktujo-locales = { path = "crates/aktujo-locales", version = "0.4.1" }
@@ -34,12 +31,12 @@ kernoid-base = "0.8.0"
 kernoid-blob = "0.8.0"
 kernoid-crypt = "0.8.0"
 kernoid-log = "0.8.0"
+kernoid-spaces = { version = "0.8.0", default-features = false }
 # The OCR models, from aktujo/models – a version of their own.
 aktujo-extract-det = "1.0.0"
 aktujo-extract-latin = "1.0.0"
 anyhow = "1.0.104"
 axum = "0.8.9"
-chacha20poly1305 = "0.11.0"
 crc32fast = "1.5.3"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 futures-util = { version = "0.3.34", default-features = false }
@@ -50,14 +47,8 @@ http-body-util = "0.1.5"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "tiff"] }
 keyring = "4.2.0"
 miniz_oxide = "0.8.9"
-postgres = "0.19.14"
-# TLS to PostgreSQL: rustls with ring, the roots of the system.
-rustls = { version = "0.23.20", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-rustls-native-certs = "0.8.3"
-tokio-postgres-rustls = "0.14.0"
 ratatui = "0.30.2"
 regex = "1.13.1"
-rusqlite = { version = "0.42.0", features = ["bundled"] }
 rust-embed = { version = "8.13.0", features = ["mime-guess"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

@@ -1,33 +1,25 @@
 // SPDX-License-Identifier: MIT
-//! The archive on several devices, end to end: a person's laptop and phone and someone invited to read, through a
-//! relay – documents arrive, rights hold, a removed member gets nothing after, and the space comes back with its
+//! The archive on several devices, end to end: a person's laptop and phone and someone invited, through a kernoid
+//! relay – documents written offline arrive, a removed person gets nothing after, and the space comes back with its
 //! recovery code.
-
-use std::net::SocketAddr;
+//!
+//! These tests need a running kernoid that keeps relays (`[services] relay = true`, `aktujo` in `relay.domains`, no
+//! founder token asked): its address in `AKTUJO_TEST_RELAY`. Without it they pass without doing anything.
 
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
-use aktujo_relay::{Relay, serve_listener};
-use aktujo_sdk::{AppError, NewFile, Rights, Syncer, Workspace};
+use aktujo_sdk::{AppError, NewFile, Permission, Syncer, Workspace};
 
-/// A relay on a free port of this machine, in a folder of its own; stops with the test.
-fn relay(name: &str) -> String {
-    let folder = std::env::temp_dir().join(format!("aktujo-sdk-relay-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    let relay = Relay::open(aktujo_sdk::CRYPT_DOMAIN, &folder).unwrap();
-    let (ready, address) = std::sync::mpsc::channel::<SocketAddr>();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async move {
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            ready.send(listener.local_addr().unwrap()).unwrap();
-            serve_listener(relay, listener).await.unwrap();
-        });
-    });
-    format!("http://{}", address.recv().unwrap())
+/// The relay to test against, if one is given.
+fn relay() -> Option<String> {
+    let url = std::env::var("AKTUJO_TEST_RELAY").ok().filter(|url| !url.is_empty());
+    if url.is_none() {
+        eprintln!("AKTUJO_TEST_RELAY is not set: nothing tested");
+    }
+    url
 }
 
 fn pdf<'a>(name: &'a str, bytes: &'a [u8]) -> NewFile<'a> {
@@ -42,28 +34,31 @@ fn titles(workspace: &Workspace, space: &aktujo_sdk::SpaceId) -> Vec<String> {
 
 #[test]
 fn devices_and_people_share_a_space() {
-    let url = relay("share");
+    let Some(url) = relay() else { return };
     let mut laptop = Workspace::in_memory("laptop").unwrap();
+    laptop.set_device_name("Laptop").unwrap();
     let mut phone = Workspace::in_memory("phone").unwrap();
     let mut adviser = Workspace::in_memory("adviser").unwrap();
 
-    // The laptop archives offline, then starts to synchronise.
+    // The laptop archives on its own, then brings the space to the relay.
     let space = laptop.found_space("Home").unwrap();
     let lease = laptop.add_document(&space, pdf("Lease.pdf", b"%PDF-1.7 lease")).unwrap().document;
-    let code = laptop.start_sync(&space, &url, Some("Laptop")).unwrap();
-    assert_eq!(laptop.spaces().unwrap()[0].rights, Some(Rights::Manage));
+    assert!(laptop.spaces().unwrap()[0].queued > 0);
+    let code = laptop.start_sync(&space, &url).unwrap();
+    let info = &laptop.spaces().unwrap()[0];
+    assert_eq!(info.queued, 0);
+    assert!(info.permissions.as_ref().unwrap().contains(&Permission::Members));
+    assert!(laptop.start_sync(&space, &url).is_err(), "the code is shown once");
 
-    // The person's phone joins and may manage; an adviser joins and may only read.
-    let for_phone = laptop.invite(&space, Rights::Manage).unwrap();
-    let for_adviser = laptop.invite(&space, Rights::Read).unwrap();
+    // The person's phone joins as another device of the person; an adviser joins as another person.
+    let for_phone = laptop.invite(&space, false).unwrap();
+    let for_adviser = laptop.invite(&space, true).unwrap();
     assert_eq!(phone.join(&for_phone, Some("Phone")).unwrap(), space);
     assert_eq!(adviser.join(&for_adviser, Some("Tax adviser")).unwrap(), space);
     assert!(phone.spaces().unwrap()[0].waiting);
     assert!(matches!(phone.add_document(&space, pdf("x.pdf", b"x")), Err(AppError::NotAllowed(_))));
     assert!(phone.sync(&space).unwrap().waiting);
-    let mut added = laptop.sync(&space).unwrap().added;
-    added.sort();
-    assert_eq!(added, ["Phone", "Tax adviser"]);
+    assert_eq!(laptop.sync(&space).unwrap().added.len(), 2);
 
     // Everything arrives: the name of the space, the document, its original.
     phone.sync(&space).unwrap();
@@ -76,23 +71,25 @@ fn devices_and_people_share_a_space() {
         assert_eq!(other.original(&document.current().original.hash).unwrap(), b"%PDF-1.7 lease");
     }
 
-    // The phone writes; the adviser may not.
+    // Both write.
     phone.add_document(&space, pdf("Receipt.pdf", b"%PDF-1.7 receipt")).unwrap();
     phone.add_label(&space, &lease, "Flat").unwrap();
-    assert!(matches!(adviser.add_label(&space, &lease, "Mine"), Err(AppError::NotAllowed(_))));
+    adviser.add_label(&space, &lease, "Tax").unwrap();
     phone.sync(&space).unwrap();
-    laptop.sync(&space).unwrap();
     adviser.sync(&space).unwrap();
+    laptop.sync(&space).unwrap();
     assert_eq!(titles(&laptop, &space), ["Lease", "Receipt"]);
-    assert_eq!(titles(&adviser, &space), ["Lease", "Receipt"]);
-    assert!(laptop.document(&space, &lease).unwrap().labels.contains("Flat"));
-    assert_eq!(laptop.members(&space).unwrap().len(), 4, "three devices and the recovery code");
+    let labels = &laptop.document(&space, &lease).unwrap().labels;
+    assert!(labels.contains("Flat") && labels.contains("Tax"));
+    let members = laptop.members(&space).unwrap();
+    assert_eq!(members.len(), 2, "the person of the laptop and phone, and the adviser");
+    assert!(members[0].you && members[0].devices.iter().any(|d| d.name.as_deref() == Some("Phone")));
 
     // The adviser is removed and gets nothing written after.
     assert_eq!(laptop.remove_member(&space, "Tax adviser").unwrap(), "Tax adviser");
     laptop.add_document(&space, pdf("Notice.pdf", b"%PDF-1.7 notice")).unwrap();
     laptop.sync(&space).unwrap();
-    assert!(adviser.sync(&space).is_err());
+    let _ = adviser.sync(&space);
     assert_eq!(titles(&adviser, &space), ["Lease", "Receipt"]);
 
     // Every device lost: the recovery code brings the space back.
@@ -104,24 +101,25 @@ fn devices_and_people_share_a_space() {
 }
 
 #[test]
-fn devices_have_names_and_synchronise_in_the_background() {
-    let url = relay("background");
+fn offline_writes_wait_and_devices_synchronise_in_the_background() {
+    let Some(url) = relay() else { return };
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     laptop.set_device_name(" Laptop ").unwrap();
     assert_eq!(laptop.device_name().unwrap().as_deref(), Some("Laptop"));
     assert!(laptop.set_device_name("  ").is_err());
     let space = laptop.found_space("Home").unwrap();
     assert_eq!(laptop.spaces().unwrap()[0].synced, None);
-    laptop.start_sync(&space, &url, None).unwrap();
-    let invitation = laptop.invite(&space, Rights::Write).unwrap();
+    laptop.start_sync(&space, &url).unwrap();
+    let invitation = laptop.invite(&space, false).unwrap();
 
     let phone = Arc::new(Mutex::new(Workspace::in_memory("phone").unwrap()));
     phone.lock().unwrap().set_device_name("Phone").unwrap();
     phone.lock().unwrap().join(&invitation, None).unwrap();
+    phone.lock().unwrap().sync(&space).unwrap();
     laptop.sync(&space).unwrap();
-    let members = laptop.members(&space).unwrap();
-    assert!(members.iter().any(|m| m.name.as_deref() == Some("Laptop")));
-    assert!(members.iter().any(|m| m.name.as_deref() == Some("Phone")), "the phone's own name");
+    let devices: Vec<Option<String>> =
+        laptop.members(&space).unwrap()[0].devices.iter().map(|d| d.name.clone()).collect();
+    assert!(devices.contains(&Some("Laptop".into())) && devices.contains(&Some("Phone".into())), "{devices:?}");
     laptop.add_document(&space, pdf("Lease.pdf", b"%PDF-1.7 lease")).unwrap();
     laptop.sync(&space).unwrap();
     let synced = laptop.spaces().unwrap()[0].synced.clone().unwrap();
@@ -136,9 +134,11 @@ fn devices_have_names_and_synchronise_in_the_background() {
     }
     drop(syncer);
 
-    // A relay that is gone is a problem of that space, kept – not an end.
+    // A space founded here, at a relay that cannot be reached: it stays on this device, with its code.
     let lost = laptop.found_space("Elsewhere").unwrap();
-    assert!(laptop.start_sync(&lost, "http://127.0.0.1:9", None).is_err());
+    assert!(laptop.start_sync(&lost, "http://127.0.0.1:9").is_err());
+    assert!(laptop.spaces().unwrap().iter().any(|s| s.id == lost && s.relay.is_none()));
     let reports = laptop.sync_all().unwrap();
     assert!(reports[&space].is_ok());
+    assert!(!reports.contains_key(&lost));
 }

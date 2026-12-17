@@ -27,8 +27,9 @@ use ratatui::{
 };
 
 use aktujo_sdk::{
-    After, AppError, Bin, Document, DocumentId, Entry, FieldDef, FieldType, Kind, NewFile, ReadState, Reader, Rights,
-    Search, SpaceInfo, Standing, Syncer, TemplateOrigin, Value, Watcher, Weighted, Worker, Workspace, date_of, kind_id,
+    After, AppError, Bin, Document, DocumentId, Entry, FieldDef, FieldType, Kind, NewFile, Permission, ReadState,
+    Reader, Search, SpaceInfo, Standing, Syncer, TemplateOrigin, Value, Watcher, Weighted, Worker, Workspace, date_of,
+    kind_id,
 };
 
 mod texts;
@@ -47,6 +48,19 @@ pub enum TuiError {
 }
 
 /// The name of a field type as it is typed.
+/// What a device may do, in words: its permissions joined by commas.
+fn permission_texts(texts: &Texts, permissions: &std::collections::BTreeSet<Permission>) -> String {
+    let words: Vec<String> = permissions
+        .iter()
+        .map(|p| match p {
+            Permission::Write => texts.get("permissions.write"),
+            Permission::Members => texts.get("permissions.members"),
+            Permission::Purge => texts.get("permissions.purge"),
+        })
+        .collect();
+    if words.is_empty() { texts.get("sync.readOnly") } else { words.join(", ") }
+}
+
 fn type_name(field_type: FieldType) -> &'static str {
     match field_type {
         FieldType::Text => "text",
@@ -495,15 +509,14 @@ impl App {
             Prompt::StartSync => {
                 let texts = self.texts.clone();
                 self.on_space(|w, s| {
-                    let code = w.start_sync(&s.id, &text, None)?;
+                    let code = w.start_sync(&s.id, &text)?;
                     Ok(texts.fill("tui.codeShown", &[("code", &code)]))
                 });
             }
             Prompt::Invite => {
-                let rights = match text.trim() {
-                    "r" => Rights::Read,
-                    "w" => Rights::Write,
-                    "m" => Rights::Manage,
+                let another_person = match text.trim() {
+                    "d" => false,
+                    "p" => true,
                     _ => {
                         self.message = self.texts.get("tui.rights");
                         return;
@@ -511,7 +524,7 @@ impl App {
                 };
                 let texts = self.texts.clone();
                 self.on_space(|w, s| {
-                    let invitation = w.invite(&s.id, rights)?;
+                    let invitation = w.invite(&s.id, another_person)?;
                     Ok(texts.fill("tui.invitationShown", &[("invitation", &invitation)]))
                 });
             }
@@ -683,8 +696,12 @@ impl App {
                     let (received, sent) = (report.received.to_string(), report.sent.to_string());
                     let mut message = texts.fill("sync.report", &[("received", &received), ("sent", &sent)]);
                     if !report.added.is_empty() {
-                        message =
-                            format!("{message} – {}", texts.fill("sync.added", &[("names", &report.added.join(", "))]));
+                        let count = report.added.len().to_string();
+                        message = format!("{message} – {}", texts.fill("sync.added", &[("count", &count)]));
+                    }
+                    if report.queued > 0 {
+                        let count = report.queued.to_string();
+                        message = format!("{message} – {}", texts.fill("sync.queued", &[("count", &count)]));
                     }
                     if report.waiting {
                         message = texts.get("sync.waiting");
@@ -928,16 +945,17 @@ impl App {
         let mut lines = vec![Line::styled(texts.get("sync.title"), bold)];
         let Some(relay) = &space.relay else {
             lines.push(Line::from(texts.get("sync.notYet")));
+            if space.queued > 0 {
+                lines.push(Line::from(texts.fill("sync.queued", &[("count", &space.queued.to_string())])));
+            }
             return lines;
         };
         lines.push(Line::from(texts.fill("sync.via", &[("relay", relay)])));
-        if let Some(rights) = space.rights {
-            let key = match rights {
-                Rights::Read => "rights.read",
-                Rights::Write => "rights.write",
-                Rights::Manage => "rights.manage",
-            };
-            lines.push(Line::from(texts.get(key)));
+        if let Some(permissions) = &space.permissions {
+            lines.push(Line::from(permission_texts(texts, permissions)));
+        }
+        if space.queued > 0 {
+            lines.push(Line::from(texts.fill("sync.queued", &[("count", &space.queued.to_string())])));
         }
         if space.waiting {
             lines.push(Line::from(texts.get("sync.waiting")));
@@ -948,27 +966,18 @@ impl App {
         }
         lines.push(Line::default());
         lines.push(Line::styled(texts.get("sync.members"), bold));
-        let (members, device) = {
-            let workspace = self.lock();
-            (workspace.members(&space.id), workspace.device().to_owned())
-        };
+        let members = self.lock().members(&space.id);
         match members {
             Ok(members) => {
                 for member in members {
-                    let name = match (&member.name, &member.device) {
-                        _ if member.role == aktujo_sdk::MemberRole::Recovery => texts.get("sync.code"),
-                        (Some(name), _) => name.clone(),
-                        (None, Some(device)) => device.as_str().to_owned(),
-                        (None, None) => "…".to_owned(),
-                    };
-                    let mine = member.device.as_ref().is_some_and(|d| d.as_str() == device);
-                    let me = if mine { format!(" ({})", texts.get("sync.thisDevice")) } else { String::new() };
-                    let rights = match member.rights {
-                        Rights::Read => "rights.read",
-                        Rights::Write => "rights.write",
-                        Rights::Manage => "rights.manage",
-                    };
-                    lines.push(Line::from(format!("{name}{me} – {}", texts.get(rights))));
+                    lines.push(Line::from(member.name.clone().unwrap_or_else(|| member.person.clone())));
+                    for device in &member.devices {
+                        let name = device.name.clone().unwrap_or_else(|| device.device.clone());
+                        let me =
+                            if device.this { format!(" ({})", texts.get("sync.thisDevice")) } else { String::new() };
+                        let may = permission_texts(texts, &device.permissions);
+                        lines.push(Line::from(format!("  {name}{me} – {may}")));
+                    }
                 }
             }
             Err(error) => lines.push(Line::from(error.to_string())),
@@ -1308,25 +1317,18 @@ mod tests {
         assert!(app.input.is_none());
     }
 
-    /// A relay on a free port of this machine, in a folder of its own; stops with the test.
-    fn relay() -> String {
-        let folder = std::env::temp_dir().join(format!("aktujo-tui-relay-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        let relay = aktujo_relay::Relay::open(aktujo_sdk::CRYPT_DOMAIN, &folder).unwrap();
-        let (ready, address) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            tokio::runtime::Runtime::new().unwrap().block_on(async move {
-                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-                ready.send(listener.local_addr().unwrap()).unwrap();
-                aktujo_relay::serve_listener(relay, listener).await.unwrap();
-            });
-        });
-        format!("http://{}", address.recv().unwrap())
+    /// The kernoid relay to test against (`AKTUJO_TEST_RELAY`), if one is given.
+    fn relay() -> Option<String> {
+        let url = std::env::var("AKTUJO_TEST_RELAY").ok().filter(|url| !url.is_empty());
+        if url.is_none() {
+            eprintln!("AKTUJO_TEST_RELAY is not set: syncing in the terminal not tested");
+        }
+        url
     }
 
     #[test]
     fn a_space_is_synchronised_and_shared() {
-        let url = relay();
+        let Some(url) = relay() else { return };
         let workspace = Arc::new(Mutex::new(Workspace::in_memory("laptop").unwrap()));
         let mut app = App::new(workspace.clone(), None, None, Texts::of("en"));
         typed(&mut app, "Home");
@@ -1337,15 +1339,16 @@ mod tests {
         assert!(app.message.starts_with("Recovery code"), "{}", app.message);
         app.key(KeyCode::Char('i').into());
         typed(&mut app, "x");
-        assert_eq!(app.message, "Rights: r read, w write, m manage");
+        assert_eq!(app.message, "Invite: d another device of mine, p another person");
         app.key(KeyCode::Char('i').into());
-        typed(&mut app, "r");
-        assert!(app.message.starts_with(&format!("Invitation: {url}#join=")), "{}", app.message);
+        typed(&mut app, "p");
+        assert!(app.message.starts_with(&format!("Invitation: {url}#streams=")), "{}", app.message);
         app.key(KeyCode::Char('y').into());
         assert_eq!(app.message, "0 received, 0 sent");
         app.key(KeyCode::Char('M').into());
         let shown: Vec<String> = app.details().iter().map(|l| l.to_string()).collect();
-        assert!(shown.contains(&"Laptop (this device) – May manage".to_owned()), "{shown:?}");
+        let me = "  laptop (this device) – May write, May manage members, May delete for good";
+        assert!(shown.contains(&me.to_owned()), "{shown:?}");
         let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
         terminal.draw(|frame| draw(frame, &mut app)).unwrap();
         assert!(screen(&terminal).contains("Home ⇅"), "{}", screen(&terminal));

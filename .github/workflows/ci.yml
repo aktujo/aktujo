@@ -60,14 +60,45 @@ jobs:
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --all-features
-      # The store in PostgreSQL (aktujo-store, aktujo-sync): tested against the PostgreSQL the Linux runner brings.
+      # A kernoid relay for the tests of syncing (docs/rfc/0012-on-kernoid.md): kernoid with the relay alone, open for a
+      # tenant, PostgreSQL beside it with the roles of kernoid's deploy/compose. Elsewhere those tests do nothing.
       - if: runner.os == 'Linux'
-        name: PostgreSQL for the tests
+        name: A kernoid relay for the tests
+        env:
+          KERNOID_IMAGE: ghcr.io/kernoid/kernoid:0.8.0@sha256:702b9c4cc84f472d4a12b196527e0ed64df4c946e2d4ab2e5711f90a5647f00f
         run: |
-          sudo systemctl start postgresql.service
-          sudo -u postgres psql -c "CREATE USER aktujo PASSWORD 'aktujo'" -c "CREATE DATABASE aktujo_test OWNER aktujo"
-          # The runner's server has TLS with a certificate of its own, trusted by nothing: plain for these tests.
-          echo "AKTUJO_TEST_POSTGRES=postgres://aktujo:aktujo@localhost/aktujo_test?sslmode=disable" >> "$GITHUB_ENV"
+          docker network create relay
+          docker run -d --name postgres --network relay -e POSTGRES_PASSWORD=postgres docker.io/library/postgres:18.6-alpine3.24
+          until docker exec postgres pg_isready -U postgres -h 127.0.0.1; do sleep 1; done
+          docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE kernoid_owner LOGIN PASSWORD 'owner'" -c "CREATE ROLE kernoid_app LOGIN PASSWORD 'app'" \
+            -c "CREATE DATABASE kernoid OWNER kernoid_owner" -c "REVOKE ALL ON DATABASE kernoid FROM PUBLIC" \
+            -c "GRANT CONNECT ON DATABASE kernoid TO kernoid_app"
+          cat > relay.env <<EOF
+          KERNOID__DATABASE__URL=postgres://kernoid_app:app@postgres/kernoid
+          KERNOID__DATABASE__MIGRATE_URL=postgres://kernoid_owner:owner@postgres/kernoid
+          KERNOID__BLOB__KIND=memory
+          KERNOID__SERVICES__MAIL=false
+          KERNOID__SERVICES__CALENDARS=false
+          KERNOID__SERVICES__FILES=false
+          KERNOID__SERVICES__RELAY=true
+          KERNOID__RELAY__DOMAINS=["aktujo"]
+          KERNOID__ENCRYPTION__MAIN_KEY=$(openssl rand -hex 32)
+          KERNOID__HTTP__PUBLIC_SCHEME=http
+          KERNOID__HTTP__PUBLIC_PORT=8080
+          EOF
+          kernoid() { docker run --rm --network relay --env-file relay.env "$KERNOID_IMAGE" "$@"; }
+          kernoid migrate
+          # kernoid 0.8.0 forgets the runtime role's right to change relay_streams (reported to kernoid): until a
+          # release brings it, it is granted here.
+          docker exec postgres psql -U postgres -d kernoid -v ON_ERROR_STOP=1 \
+            -c "GRANT UPDATE (bytes) ON relay_streams TO kernoid_app"
+          instance=$(kernoid instance add --name test --domain relay.test | tail -n 1)
+          tenant=$(kernoid tenant add "$instance" --name test | tail -n 1)
+          docker run -d --name kernoid --network relay --env-file relay.env -e "KERNOID__RELAY__OPEN_FOR_TENANT=$tenant" \
+            -p 127.0.0.1:8080:8080 "$KERNOID_IMAGE" serve
+          until curl -fs http://127.0.0.1:8080/v1/services >/dev/null; do sleep 1; done
+          echo "AKTUJO_TEST_RELAY=http://127.0.0.1:8080/relay/aktujo" >> "$GITHUB_ENV"
       - run: cargo test --locked --all-features
       - name: aktujo-minimal – without scanning and OCR
         run: |
@@ -154,7 +185,7 @@ jobs:
           # aktujo-web is published with --allow-dirty – once nothing tracked has changed.
           git diff --quiet HEAD || { echo "::error::tracked files changed during the build"; exit 1; }
           version="${GITHUB_REF_NAME#v}"
-          for crate in store relay sync scan doc extract rules core sdk locales tui web api; do
+          for crate in scan doc extract rules core sdk locales tui web api; do
             name="aktujo-$crate"
             if curl -fsS -A "aktujo release (https://github.com/aktujo/aktujo)" \
                  "https://crates.io/api/v1/crates/$name/$version" >/dev/null 2>&1; then

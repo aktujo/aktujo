@@ -13,7 +13,7 @@
 //! where it is (the default) or moved into the folder `added` inside the watched one, in the subfolder it was in –
 //! nothing is deleted.
 
-use aktujo_store::Backend as _;
+use kernoid_spaces::store::Backend as _;
 use std::{
     collections::BTreeMap,
     fs,
@@ -23,7 +23,7 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-use aktujo_store::rusqlite::params;
+use kernoid_spaces::store::rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::{AppError, NewFile, SpaceId, Worker, Workspace};
@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS watch_taken (
 );";
 
 pub(crate) fn prepare(workspace: &Workspace) -> Result<(), AppError> {
-    workspace.replica.store().connection().execute_batch(SCHEMA)?;
+    workspace.streams.store().connection().execute_batch(SCHEMA)?;
     Ok(())
 }
 
@@ -128,7 +128,7 @@ fn seen(path: &Path) -> Option<Seen> {
 impl Workspace {
     /// The watched folders of this device, in the order they were added.
     pub fn watches(&self) -> Result<Vec<Watch>, AppError> {
-        match self.replica.store().setting(None, WATCHES)? {
+        match self.streams.store().setting(None, WATCHES)? {
             Some(json) => {
                 serde_json::from_str(&json).map_err(|e| AppError::Folder(format!("the watched folders: {e}")))
             }
@@ -138,7 +138,7 @@ impl Workspace {
 
     fn keep_watches(&mut self, watches: &[Watch]) -> Result<(), AppError> {
         let json = serde_json::to_string(watches).expect("watched folders are JSON");
-        Ok(self.replica.store().set_setting(None, WATCHES, &json)?)
+        Ok(self.streams.store().set_setting(None, WATCHES, &json)?)
     }
 
     /// Watches a folder for a space, switched on: it must be a folder of this device, given as an absolute path, and
@@ -202,7 +202,7 @@ impl Workspace {
         }
         self.keep_watches(&watches)?;
         self.watched.remove(&(space.clone(), folder.to_path_buf()));
-        let connection = self.replica.store().connection();
+        let connection = self.streams.store().connection();
         let folder = folder.to_string_lossy();
         connection
             .execute("DELETE FROM watch_taken WHERE space = ?1 AND folder = ?2", params![space.as_str(), folder])?;
@@ -215,7 +215,7 @@ impl Workspace {
     }
 
     fn taken(&self, watch: &Watch) -> Result<BTreeMap<String, Seen>, AppError> {
-        let connection = self.replica.store().connection();
+        let connection = self.streams.store().connection();
         let mut statement =
             connection.prepare("SELECT name, size, modified FROM watch_taken WHERE space = ?1 AND folder = ?2")?;
         let folder = watch.folder.to_string_lossy();
@@ -226,7 +226,7 @@ impl Workspace {
     }
 
     fn remember(&self, watch: &Watch, name: &str, seen: Option<Seen>) -> Result<(), AppError> {
-        let connection = self.replica.store().connection();
+        let connection = self.streams.store().connection();
         let folder = watch.folder.to_string_lossy();
         match seen {
             Some(seen) => connection.execute(
@@ -243,7 +243,7 @@ impl Workspace {
 
     fn report(&mut self, watch: &Watch, taken: usize, problem: Option<String>) {
         let entry = self.watched.entry((watch.space.clone(), watch.folder.clone())).or_default();
-        entry.at = aktujo_sync::now_ms();
+        entry.at = kernoid_spaces::now_ms();
         entry.taken += taken;
         entry.problem = problem;
     }

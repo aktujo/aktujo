@@ -144,7 +144,8 @@ impl Workspace {
         waiting.sort_by(|a, b| a.1.added.cmp(&b.1.added));
         for (space, document) in waiting {
             let original = &document.current().original;
-            if let Some(bytes) = self.replica.original(&original.hash)? {
+            // Not here and the relay out of reach: another time.
+            if let Some(bytes) = self.original_bytes(&original.hash).ok().flatten() {
                 let job = Job {
                     space: space.clone(),
                     document: document.id.clone(),
@@ -177,7 +178,8 @@ impl Workspace {
             Ok(extraction) => {
                 let stored = StoredText { format: TEXT_FORMAT, pages: extraction.pages.clone() };
                 let json = serde_json::to_vec(&stored).expect("text as JSON");
-                let text = self.replica.put_original(&job.space, &json)?;
+                let stream = self.stream_of(&job.space, &job.document)?;
+                let text = self.keep_original(&job.space, &stream, &json)?;
                 DocumentEvent::DocumentRead {
                     document: job.document.clone(),
                     version: job.version,
@@ -198,7 +200,7 @@ impl Workspace {
                 error: Some(error.clone()),
             },
         };
-        self.write(&job.space, &event)?;
+        self.write_document(&job.space, &event)?;
         let Ok(extraction) = result else { return Ok(()) };
         let document = self.document(&job.space, &job.document)?;
         if document.current().original.hash != job.version {
@@ -206,7 +208,7 @@ impl Workspace {
         }
         let suggestions = reader.recogniser.suggest(&self.kinds(&job.space)?, document, &extraction);
         for suggestion in suggestions {
-            self.write(&job.space, &suggestion)?;
+            self.write_document(&job.space, &suggestion)?;
         }
         Ok(())
     }
@@ -222,7 +224,7 @@ impl Workspace {
 
     /// The text kept under `hash`, if its bytes are on this device.
     pub(crate) fn stored_text(&self, hash: &Sha256Hash) -> Result<Option<Extraction>, AppError> {
-        let Some(bytes) = self.replica.original(hash)? else {
+        let Some(bytes) = self.original_bytes(hash)? else {
             return Ok(None);
         };
         let stored: StoredText =

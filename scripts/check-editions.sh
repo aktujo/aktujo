@@ -19,7 +19,7 @@ printf '%%PDF-1.4\n%% first\n' >"$export_root/documents/0001 Lease/v1 lease.pdf"
 printf '%%PDF-1.4\n%% signed\n' >"$export_root/documents/0001 Lease/v2 lease signed.pdf"
 cat >"$export_root/space.json" <<'JSON'
 {
-  "format": 1,
+  "format": 2,
   "space": {"id": "unused", "name": "Shared"},
   "kinds": [{"id": "contract", "name": "Contract", "fields": []}],
   "documents": [{

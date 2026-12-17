@@ -40,10 +40,9 @@
   let settings = $state(false);
   let sharing = $state(false);
   let editingKinds = $state(false);
-  let device = $state("");
 
   const current = $derived(spaces.find((s) => s.id === space) ?? null);
-  const readOnly = $derived(current?.rights === "read" || current?.waiting === true);
+  const readOnly = $derived(current != null && !current.permissions?.includes("write"));
   const synchronised = $derived(spaces.some((s) => s.relay));
   const busy = $derived(documents.some((d) => d.reading === "waiting" || d.reading === "reading"));
 
@@ -163,7 +162,6 @@
     const { data } = await api.GET("/api/v1/status");
     ocr = data?.ocr ?? true;
     canImprove = data?.improve ?? false;
-    device = data?.device ?? "";
     readingProblem = data?.reading_problem ?? null;
   }
 
@@ -401,7 +399,7 @@
       {#if error}<p class="error">{error}</p>{/if}
 
       {#if sharing && current}
-        <SpacePanel space={current} {device} onclose={() => (sharing = false)} onchange={refresh} />
+        <SpacePanel space={current} onclose={() => (sharing = false)} onchange={refresh} />
       {:else if editingKinds && current}
         <KindsPanel space={current} {kinds} {readOnly} onclose={() => (editingKinds = false)} onchange={refresh} />
       {:else if chosen && current}

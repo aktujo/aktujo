@@ -1022,7 +1022,8 @@ async fn set_device_name(State(shared): State<Shared>, Json(new): Json<DeviceNam
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Starts synchronising a space through a relay; answers with its recovery code, which is shown only now.
+/// Brings a space founded on this device to a relay – what was written so far goes there; answers with its recovery
+/// code, which is shown only now.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/sync/start", request_body = StartSync,
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = RecoveryCodeView), (status = 404, body = Problem), (status = 502, body = Problem)))]
@@ -1032,7 +1033,7 @@ async fn start_sync(
     Json(start): Json<StartSync>,
 ) -> Answer<RecoveryCodeView> {
     let space = space(&id)?;
-    let code = shared.blocking(move |w| w.start_sync(&space, &start.relay, None)).await?;
+    let code = shared.blocking(move |w| w.start_sync(&space, &start.relay)).await?;
     Ok(Json(RecoveryCodeView { recovery_code: code }))
 }
 
@@ -1044,7 +1045,7 @@ async fn sync(State(shared): State<Shared>, Path(id): Path<String>) -> Answer<Sy
     Ok(Json(shared.blocking(move |w| w.sync(&space)).await?.into()))
 }
 
-/// An invitation for another device – the person's own or someone else's – with what it may do, good for a day.
+/// An invitation, good for a day: for another device of this person, or for another person; whoever joins writes.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/invitations", request_body = NewInvitation,
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = InvitationView), (status = 404, body = Problem), (status = 502, body = Problem)))]
@@ -1054,11 +1055,11 @@ async fn invite(
     Json(new): Json<NewInvitation>,
 ) -> Answer<InvitationView> {
     let space = space(&id)?;
-    let invitation = shared.lock().invite(&space, new.rights.into())?;
+    let invitation = shared.lock().invite(&space, new.another_person)?;
     Ok(Json(InvitationView { invitation }))
 }
 
-/// Asks to join a space with an invitation; its documents arrive once a device that may manage it added this one.
+/// Asks to join a space with an invitation; its documents arrive once a device of the space took this one in.
 #[utoipa::path(post, path = "/api/v1/join", request_body = Join,
     responses((status = 200, body = SpaceView), (status = 422, body = Problem), (status = 502, body = Problem)))]
 async fn join(State(shared): State<Shared>, Json(request): Json<Join>) -> Answer<SpaceView> {
@@ -1085,7 +1086,7 @@ async fn recover(State(shared): State<Shared>, Json(request): Json<Recover>) -> 
     Ok(Json(space.into()))
 }
 
-/// The members of a synchronised space, as its relay lists them.
+/// The persons of a space with their devices.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/members", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Vec<MemberView>), (status = 404, body = Problem), (status = 502, body = Problem)))]
 async fn members(State(shared): State<Shared>, Path(id): Path<String>) -> Answer<Vec<MemberView>> {
@@ -1094,9 +1095,9 @@ async fn members(State(shared): State<Shared>, Path(id): Path<String>) -> Answer
     Ok(Json(members.into_iter().map(MemberView::from).collect()))
 }
 
-/// Removes a member by its identity; it gets nothing written after.
+/// Removes a person or a single device, by identity or name; they get nothing written after.
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/members/{member}",
-    params(("space" = String, Path, description = "the space"), ("member" = String, Path, description = "the member's identity")),
+    params(("space" = String, Path, description = "the space"), ("member" = String, Path, description = "the identity of a person or a device's key")),
     responses((status = 204), (status = 404, body = Problem), (status = 502, body = Problem)))]
 async fn remove_member(
     State(shared): State<Shared>,

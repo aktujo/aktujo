@@ -3,7 +3,8 @@
 //!
 //! A data folder has one secret of 32 random bytes, kept outside the folder – in the key store of the operating
 //! system (Keychain on macOS, Credential Manager on Windows, Secret Service on Linux). From it come the key of the
-//! database (SQLCipher) and the key of the originals, by HKDF-SHA256 with a label each. A copy of the folder alone
+//! database (SQLCipher), by HKDF-SHA256 with a label; the originals are sealed with their stream's key, kept in the
+//! database (`docs/rfc/0012-on-kernoid.md`). A copy of the folder alone
 //! reads as noise. Where there is no key store – a server, a container – the secret can be kept in a file of its own
 //! instead ([`FileKeys`]), outside the data folder. OPEN: that file protected by a passphrase.
 
@@ -122,10 +123,8 @@ impl KeyStore for MemoryKeys {
 
 /// The keys of a data folder, derived from its secret.
 pub(crate) struct FolderKeys {
-    /// The key of the database.
+    /// The key of the database. The originals need none of their own: kernoid seals each with its stream's key.
     pub database: [u8; 32],
-    /// The key of the originals.
-    pub originals: [u8; 32],
 }
 
 impl std::fmt::Debug for FolderKeys {
@@ -141,7 +140,7 @@ impl FolderKeys {
             Hkdf::<Sha256>::new(None, secret).expand(label.as_bytes(), &mut out).expect("32 bytes from HKDF-SHA256");
             out
         };
-        FolderKeys { database: key("aktujo/data database"), originals: key("aktujo/data originals") }
+        FolderKeys { database: key("aktujo/data database") }
     }
 }
 
@@ -154,7 +153,6 @@ mod tests {
         let a = FolderKeys::derive(&[1; 32]);
         let b = FolderKeys::derive(&[1; 32]);
         let c = FolderKeys::derive(&[2; 32]);
-        assert_ne!(a.database, a.originals);
         assert_eq!(a.database, b.database);
         assert_ne!(a.database, c.database);
     }

@@ -18,7 +18,7 @@ depends on. They are built on the foundation of [kernoid](https://kernoid.dev) (
 | [`aktujo-doc`](https://docs.rs/aktujo-doc) | documents as events: versions, kinds as data, fields suggested and confirmed, labels |
 | [`aktujo-core`](https://docs.rs/aktujo-core) | the domain of the archive: its types and rules, no I/O |
 | [`aktujo-sdk`](https://docs.rs/aktujo-sdk) | a whole archive on a device – what the program and the apps use: an encrypted data folder, spaces, documents, reading, search, sync, export ([RFC 0006](rfc/0006-apps-and-sdk.md)) |
-| [`kernoid-base`](https://docs.rs/kernoid-base), [`-log`](https://docs.rs/kernoid-log), [`-crypt`](https://docs.rs/kernoid-crypt) (kernoid's); [`aktujo-store`](https://docs.rs/aktujo-store), [`-sync`](https://docs.rs/aktujo-sync), [`-relay`](https://docs.rs/aktujo-relay) | the core: an event log with hybrid logical clocks, members and keys, end-to-end encryption, SQLite, sync through a relay |
+| [`kernoid-base`](https://docs.rs/kernoid-base), [`-blob`](https://docs.rs/kernoid-blob), [`-log`](https://docs.rs/kernoid-log), [`-crypt`](https://docs.rs/kernoid-crypt), [`-spaces`](https://docs.rs/kernoid-spaces) (kernoid's, [RFC 0012](rfc/0012-on-kernoid.md)) | the foundation: originals by hash, an event log with hybrid logical clocks, persons, devices and keys, end-to-end encryption, spaces of streams in SQLite, offline first, sync through a kernoid relay |
 
 The OCR models are crates of [aktujo/models](https://github.com/aktujo/models) (Apache-2.0):
 [`aktujo-extract-det`](https://docs.rs/aktujo-extract-det) finds where text stands,
@@ -178,26 +178,23 @@ aktujo does not reach into your database. A server keeps its tables (PostgreSQL 
 the hash of each original; the event log, sync and end-to-end encryption of the core come in when your program needs
 them.
 
-When they do, the core keeps what it needs – events, member records, settings – behind the trait
-`aktujo_store::Backend`: in SQLite on a device (`Store`), in PostgreSQL on a server (`PgStore`, feature `postgres`).
-In PostgreSQL its tables stand in a schema of their own (`aktujo`, or one you name), so they live in your database
-beside yours without meeting them:
+When they do, they come from kernoid: `kernoid_spaces::streams::Streams` keeps a space of streams – the space stream,
+one stream per document, each with its own keys – in a `kernoid_spaces::store::Store` (SQLite, SQLCipher with the
+feature `sqlcipher`), and `aktujo-sdk` writes aktujo's events into it with `aktujo_core::CRYPT_DOMAIN`. A space is
+founded on the device (`found_local`), brought to a relay later (`publish`), and what is written offline waits in the
+store until `sync` sends it:
 
 ```rust
-use aktujo_store::{Backend, PgStore};
-use aktujo_sync::Replica;
+use kernoid_spaces::{store::Store, streams::Streams};
 
-let store = PgStore::connect("postgres://music@db/music")?;          // tables in the schema `aktujo`
-let mut server = Replica::open(domain, "server".parse()?, store, blobs)?;
-server.join(&invitation, Some("Server"))?;                           // a member of the space, like a device
-server.sync(&space)?;
+let mut streams = Streams::open(aktujo_core::CRYPT_DOMAIN, "server".parse()?, Store::open(&path)?);
+let space = streams.join(&invitation, Some("Server"), None)?;     // a member of the space, like a device
+streams.sync(&space)?;
 ```
 
-The client is synchronous: from an async handler, call it in `tokio::task::spawn_blocking`. Several servers may share
-the database – the schema is set up under a lock, and member records are appended under a lock per space. The
-connection uses TLS as the URL's `sslmode` says (`disable`, `prefer`, `require`); whenever it does, the server's
-certificate is checked – against the system's roots, or a CA of your cluster with `PgStore::connect_with_ca(url,
-schema, ca_pem)`. A server whose certificate no one trusts is refused, also under `prefer`.
+The client is synchronous: from an async handler, call it in `tokio::task::spawn_blocking`. A server whose spaces
+live in PostgreSQL – kernoid's node (`kernoid-relay`, feature `node`) – comes with aktujo's server mode
+([RFC 0011](rfc/0011-servers-and-accounts.md); OPEN).
 
 ## Versions
 

@@ -27,8 +27,9 @@ use serde_json::{Value as Json, json};
 
 use crate::{AppError, SpaceId, Workspace, search::day_of};
 
-/// The form of `space.json`.
-pub const FORMAT: u32 = 1;
+/// The form of `space.json`: 2 since aktujo 0.5, whose `events.jsonl` holds the events of every stream of the space;
+/// an export of aktujo 0.4 (form 1) is not read (`docs/rfc/0012-on-kernoid.md`, decision 8).
+pub const FORMAT: u32 = 2;
 
 /// Where an export is written: file by file, by its path inside the export (`/` between folders).
 pub trait Sink {
@@ -299,7 +300,7 @@ impl Workspace {
         let state = json!({
             "format": FORMAT,
             "program": format!("aktujo {}", env!("CARGO_PKG_VERSION")),
-            "exported": aktujo_sync::now_ms(),
+            "exported": kernoid_spaces::now_ms(),
             "space": {"id": space.as_str(), "name": view.name},
             "kinds": view.kinds.to_vec(),
             "templates": view
@@ -311,7 +312,7 @@ impl Workspace {
             "documents": states,
         });
         files.push(("space.json".into(), serde_json::to_vec_pretty(&state).expect("JSON")));
-        let log = self.replica.log(space)?;
+        let log = self.space_log(space)?;
         let mut events = Vec::new();
         for (hash, _) in log.ordered() {
             if let Some(canonical) = log.canonical(&hash) {
@@ -342,7 +343,8 @@ pub fn export(workspace: &Mutex<Workspace>, space: &SpaceId, sink: &mut dyn Sink
     let mut written = 0;
     let mut missing = 0;
     for (path, hash) in &plan.originals {
-        let bytes = lock().replica.original(hash)?;
+        // Not on this device and the relay out of reach: named in `space.json`, its file missing.
+        let bytes = lock().original_bytes(hash).ok().flatten();
         match bytes {
             Some(bytes) => {
                 sink.file(path, &bytes)?;
@@ -394,12 +396,12 @@ mod tests {
         assert_eq!(fs::read(root.join("documents/0001 lease/v2 lease signed.pdf")).unwrap(), b"%PDF-1.7 signed");
         assert!(root.join("documents/0002 old_ bill_/v1 old_ bill_.pdf").exists(), "unsafe characters replaced");
         let state: Json = serde_json::from_slice(&fs::read(root.join("space.json")).unwrap()).unwrap();
-        assert_eq!((state["format"].as_u64(), &state["space"]["name"]), (Some(1), &json!("Home / Office")));
+        assert_eq!((state["format"].as_u64(), &state["space"]["name"]), (Some(2), &json!("Home / Office")));
         assert_eq!(state["documents"][0]["labels"], json!(["Flat"]));
         assert_eq!(state["documents"][1]["trashed"], true);
         assert_eq!(state["documents"][0]["versions"][1]["file"], "documents/0001 lease/v2 lease signed.pdf");
         let events = fs::read_to_string(root.join("events.jsonl")).unwrap();
-        assert_eq!(events.lines().count(), 6, "named, two added, a version, a label, the bin");
+        assert_eq!(events.lines().count(), 9, "named, two added, a version, a label, the bin, three originals kept");
         assert!(events.lines().all(|line| serde_json::from_str::<Json>(line).is_ok()));
         assert!(Folder::create(&root).is_err(), "nothing is overwritten");
         fs::remove_dir_all(&root).unwrap();

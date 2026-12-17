@@ -24,9 +24,7 @@ aktujo-extract-latin = { workspace = true, optional = true }
 kernoid-log.workspace = true
 aktujo-rules.workspace = true
 aktujo-scan = { workspace = true, optional = true }
-aktujo-store = { workspace = true, features = ["sqlcipher"] }
-aktujo-sync.workspace = true
-chacha20poly1305.workspace = true
+kernoid-spaces = { workspace = true, features = ["native", "sqlcipher"] }
 crc32fast.workspace = true
 miniz_oxide.workspace = true
 hex.workspace = true
@@ -48,10 +46,6 @@ system-keys = ["dep:keyring"]
 ocr = ["aktujo-extract/pure", "scan", "dep:aktujo-extract-det", "dep:aktujo-extract-latin"]
 # Improving scans and photos (aktujo-scan).
 scan = ["dep:aktujo-scan", "dep:image"]
-
-[dev-dependencies]
-aktujo-relay.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

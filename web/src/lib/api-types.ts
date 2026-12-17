@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Asks to join a space with an invitation; its documents arrive once a device that may manage it added this one. */
+        /** Asks to join a space with an invitation; its documents arrive once a device of the space took this one in. */
         post: operations["join"];
         delete?: never;
         options?: never;
@@ -550,7 +550,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** An invitation for another device – the person's own or someone else's – with what it may do, good for a day. */
+        /** An invitation, good for a day: for another device of this person, or for another person; whoever joins writes. */
         post: operations["invite"];
         delete?: never;
         options?: never;
@@ -640,7 +640,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The members of a synchronised space, as its relay lists them. */
+        /** The persons of a space with their devices. */
         get: operations["members"];
         put?: never;
         post?: never;
@@ -660,7 +660,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Removes a member by its identity; it gets nothing written after. */
+        /** Removes a person or a single device, by identity or name; they get nothing written after. */
         delete: operations["remove_member"];
         options?: never;
         head?: never;
@@ -693,7 +693,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Starts synchronising a space through a relay; answers with its recovery code, which is shown only now. */
+        /**
+         * Brings a space founded on this device to a relay – what was written so far goes there; answers with its recovery
+         *     code, which is shown only now.
+         */
         post: operations["start_sync"];
         delete?: never;
         options?: never;
@@ -1050,23 +1053,39 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @description A member of a space. */
-        MemberView: {
-            /** @description The device name it writes under; none for the recovery code. */
-            device?: string | null;
-            /** @description Its identity. */
+        /** @description A device of a member. */
+        MemberDeviceView: {
+            /** @description The device name it writes events under. */
+            device: string;
+            /** @description The identity of its key. */
             id: string;
-            /** @description What people call it. */
+            /** @description The name people read for it, if it has one. */
             name?: string | null;
-            /** @description What it may do. */
-            rights: components["schemas"]["RightsView"];
-            /** @description `device`, `backend` or `recovery`. */
-            role: string;
+            /** @description What it may do: `write`, `members`, `purge`. */
+            permissions: string[];
+            /** @description Whether it is a server's node – its operator can read what it is shown. */
+            server: boolean;
+            /** @description Whether it is this device. */
+            this: boolean;
+        };
+        /** @description A person of a space with their devices. */
+        MemberView: {
+            /** @description The person's devices. */
+            devices: components["schemas"]["MemberDeviceView"][];
+            /** @description The name the person was given, if any. */
+            name?: string | null;
+            /** @description The person's identity. */
+            person: string;
+            /** @description Whether it is the person of this device. */
+            you: boolean;
         };
         /** @description An invitation to make. */
         NewInvitation: {
-            /** @description What the invited device may do. */
-            rights: components["schemas"]["RightsView"];
+            /**
+             * @description For another person – else for another device of this device's person. Whoever joins writes; roles come later
+             *     (`docs/rfc/0009-streams.md`).
+             */
+            another_person?: boolean;
         };
         /** @description A new kind: only its name; fields and rules are added by changing it. */
         NewKind: {
@@ -1189,11 +1208,6 @@ export interface components {
             /** @description The code. */
             recovery_code: string;
         };
-        /**
-         * @description What may be done in a space.
-         * @enum {string}
-         */
-        RightsView: "read" | "write" | "manage";
         /** @description What to look for; every part may be left out. */
         SearchRequest: {
             /**
@@ -1279,10 +1293,12 @@ export interface components {
             id: string;
             /** @description Its name, once one arrived. */
             name?: string | null;
+            /** @description What this device may do: `write`, `members`, `purge`; none while it waits to be added. */
+            permissions?: string[] | null;
+            /** @description What was written here and waits for the relay – all of it in a space not yet brought to one. */
+            queued: number;
             /** @description The relay it is synchronised through, if it is. */
             relay?: string | null;
-            /** @description What this device may do: `read`, `write` or `manage`; none for a space only on this device. */
-            rights?: string | null;
             /** @description Why it failed, if it did. */
             sync_problem?: string | null;
             /**
@@ -1327,11 +1343,15 @@ export interface components {
         StepView: "new" | "same" | "replace" | "merge" | "gone";
         /** @description What a synchronisation did. */
         SyncReportView: {
-            /** @description Devices added by invitation, by name. */
+            /** @description Devices added by invitation, by the identity of their key. */
             added: string[];
-            /** @description Events and originals received. */
+            /** @description Entries that still wait: the relay could not be reached. */
+            queued: number;
+            /** @description Events received. */
             received: number;
-            /** @description Events and originals sent. */
+            /** @description Entries the relay refused for good – they stay on this device. */
+            rejected: number;
+            /** @description Entries of what waited here that were sent. */
             sent: number;
             /** @description Whether this device still waits to be added. */
             waiting: boolean;
@@ -3232,7 +3252,7 @@ export interface operations {
             path: {
                 /** @description the space */
                 space: string;
-                /** @description the member's identity */
+                /** @description the identity of a person or a device's key */
                 member: string;
             };
             cookie?: never;

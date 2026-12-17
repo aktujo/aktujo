@@ -191,6 +191,17 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
    kernoid with the relay (as `kit/spaces/tests/server.rs` does), in CI on Linux.
 4. **The relay:** `aktujo relay` and `aktujo-relay` go;
    `aktujo-api` and the TUI name a relay's URL instead; docs for a kernoid as relay.
+
+   Steps 3 and 4 done together on kernoid 0.8.0 (2026-12-17), since the relay of protocol 1 cannot carry streams: a
+   space is founded on the device and brought to a relay later; the space stream holds its name and kinds, each
+   document has a stream of its own below it, and the event `original_kept` names the parts kernoid keeps of an
+   original by the hash of its plaintext. The data folder is in format 2 (one of 0.4, format 1, is refused) and an
+   export in form 2. An invitation is for another device of the same person or for another person; whoever joins may
+   write – choosing permissions when inviting, and changing them later, is asked of kernoid (2026-12-17). Purging is
+   not in it: aktujo 0.4 had none, it comes with step 5 ([0007](0007-erasure-and-locks.md)). Tests against a kernoid
+   with the relay alone, open for a tenant (`AKTUJO_TEST_RELAY`), in CI on Linux. kernoid 0.8.0 leaves out the
+   runtime role's right to update `relay_streams` (`bytes`), which writing to a stream needs; CI and the install docs
+   grant it until kernoid brings it (reported 2026-12-17).
 5. **Folders, persons, roles and permissions** of [0007](0007-erasure-and-locks.md)–[0009](0009-streams.md) as
    aktujo's data in its streams – labels become folders.
 6. **Version 0.5.0** of aktujo's crates and the program; the core's crates as section 6 decides.

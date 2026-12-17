@@ -39,7 +39,6 @@ asks once: *More info → Run anyway*.
 ```sh
 aktujo serve                   # the archive in the browser, on http://127.0.0.1:8071
 aktujo tui                     # the same archive in the terminal
-aktujo relay --data <folder>   # a relay for syncing devices, on 127.0.0.1:8072 – you run it yourself
 aktujo --help                  # every command
 ```
 
@@ -51,6 +50,20 @@ an export.
 On a server or in a container, where there is no key store, keep the key in a file of its own:
 `--key-file <file>` or `AKTUJO_KEY_FILE=<file>` – made with a new key at the first start. Keep that file apart from
 the data folder and its backups: whoever has both can read everything. OPEN: the file protected by a passphrase.
+
+## A relay
+
+A space lives on the device first. To synchronise it between devices and share it with other people, bring it to a
+relay: a [kernoid](https://kernoid.org) that keeps relays, run by yourself on a small server or in your home network.
+The relay keeps sealed records and originals only – never a key. kernoid's `deploy/compose/relay.yaml` runs one with
+PostgreSQL and nothing else (large originals in PostgreSQL too, no object storage), keeping the spaces of the programs
+named in `relay.domains` – `aktujo` among them. Put it behind TLS when it is reached from outside. Spaces are founded
+there by accounts of the installation; to let any device found one, open the relay for a tenant
+(`KERNOID__RELAY__OPEN_FOR_TENANT`, see the comments in `relay.yaml`).
+kernoid 0.8.0 forgets one right of its runtime role, which syncing needs; until a release brings it, grant it once
+after the first start:
+`docker compose -f relay.yaml exec postgres psql -U postgres -d kernoid -c "GRANT UPDATE (bytes) ON relay_streams TO kernoid_app"`
+(OPEN: reported to kernoid).
 
 More:
 

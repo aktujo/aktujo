@@ -2,6 +2,7 @@
 //! The domain of aktujo: its types and rules, without I/O – what a title, a label and the name of a space may be,
 //! and the events of the program that are not about documents (`aktujo-doc` holds those).
 
+use kernoid_base::Sha256Hash;
 use kernoid_crypt::Domain;
 use serde::{Deserialize, Serialize};
 
@@ -134,6 +135,24 @@ pub enum SpaceEvent {
 /// The kinds of event of [`SpaceEvent`].
 pub const SPACE_KINDS: [&str; 1] = ["space_named"];
 
+/// Where the bytes of an original are: the event that follows keeping one in a document's stream
+/// (`docs/rfc/0012-on-kernoid.md`, section 2). kernoid seals an original with the stream's key and keeps it in parts;
+/// documents name an original by the SHA-256 of its bytes, and this event says which parts hold them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OriginalEvent {
+    /// An original was kept in the stream.
+    OriginalKept {
+        /// The SHA-256 of its bytes – what documents name it by.
+        hash: Sha256Hash,
+        /// The parts kernoid keeps it in, sealed, in order.
+        parts: Vec<Sha256Hash>,
+    },
+}
+
+/// The kinds of [`OriginalEvent`]s.
+pub const ORIGINAL_KINDS: [&str; 1] = ["original_kept"];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,5 +196,14 @@ mod tests {
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json, serde_json::json!({"kind": "space_named", "name": "Home"}));
         assert_eq!(json["kind"], SPACE_KINDS[0]);
+    }
+
+    #[test]
+    fn an_original_event_reads_as_written() {
+        let hash = Sha256Hash::of(b"bytes");
+        let event = OriginalEvent::OriginalKept { hash, parts: vec![Sha256Hash::of(b"sealed")] };
+        let json = serde_json::to_value(&event).unwrap();
+        assert_eq!(json["kind"], ORIGINAL_KINDS[0]);
+        assert_eq!(serde_json::from_value::<OriginalEvent>(json).unwrap(), event);
     }
 }
