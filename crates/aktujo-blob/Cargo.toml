@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "aktujo-blob"
-description = "Originals stored by their hash, in memory, in a folder or in S3 – part of the aktujo core"
+description = "Deprecated – use kernoid-blob instead. Originals stored by their hash, in memory, in a folder or in S3 – part of the aktujo core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -30,6 +30,9 @@ tokio = { workspace = true, optional = true }
 object = ["dep:object_store", "dep:futures-util", "dep:tokio", "dep:bytes"]
 # Originals in S3 and S3-compatible storage (MinIO, Garage, Ceph).
 s3 = ["object", "object_store/aws"]
+
+[badges]
+maintenance = { status = "deprecated" }
 
 [lints]
 workspace = true

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+//! **Deprecated:** replaced by [`kernoid-spaces`](https://docs.rs/kernoid-spaces) since aktujo 0.5.0; 0.4.2 is the last version
+//! ([RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md)).
+//!
 //! Synchronisation of spaces between the devices of their members through a relay, end-to-end encrypted.
 //!
 //! A [`Replica`] is what one device holds: the events and member records of its spaces (`aktujo-store`), their

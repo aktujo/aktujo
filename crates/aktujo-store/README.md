@@ -1,5 +1,8 @@
 # aktujo-store
 
+> **Deprecated.** aktujo moved onto kernoid's foundation with aktujo 0.5.0. This crate is replaced by [`kernoid-spaces`](https://crates.io/crates/kernoid-spaces) (`store`; the PostgreSQL store was not taken over)
+> and gets no further versions; 0.4.2 is its last. Nothing is yanked. Why and how: [RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md).
+
 Storage of the aktujo core – in SQLite on a device, in PostgreSQL on a server: the events and member records of every space a device holds, which
 originals belong to it, its settings, and what it has sent to a relay. One database holds all spaces of a device, so
 that spaces that belong together can be written in one transaction. With the feature `sqlcipher` the database is

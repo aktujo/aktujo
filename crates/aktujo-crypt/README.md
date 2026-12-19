@@ -1,5 +1,8 @@
 # aktujo-crypt
 
+> **Deprecated.** aktujo moved onto kernoid's foundation with aktujo 0.5.0. This crate is replaced by [`kernoid-crypt`](https://crates.io/crates/kernoid-crypt)
+> and gets no further versions; 0.4.2 is its last. Nothing is yanked. Why and how: [RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md).
+
 End-to-end encryption of a space: members and their keys from a seed, the chain of space keys, the strictly ordered
 member list, envelopes for events and originals, signed requests to a relay, invitations and recovery codes.
 

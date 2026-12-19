@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+//! **Deprecated:** replaced by [`kernoid-relay`](https://docs.rs/kernoid-relay) since aktujo 0.5.0; 0.4.2 is the last version
+//! ([RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md)).
+//!
 //! The relay of the aktujo core: it holds, per space, the ordered member list and the envelopes of events and
 //! originals, and passes them on to the members. It cannot read them: it checks signatures, the rules of the member
 //! list and who may write, never content.

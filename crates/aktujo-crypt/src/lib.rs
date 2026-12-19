@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+//! **Deprecated:** replaced by [`kernoid-crypt`](https://docs.rs/kernoid-crypt) since aktujo 0.5.0; 0.4.2 is the last version
+//! ([RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md)).
+//!
 //! End-to-end encryption of a space: members and their keys from a seed, the chain of space keys, the strictly ordered member list beside the unordered events, envelopes
 //! for events and originals, signed requests to a relay, invitations and recovery codes.
 //!

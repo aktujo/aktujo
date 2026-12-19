@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "aktujo-relay"
-description = "The relay of the aktujo core: member lists and envelopes of spaces over HTTP, without reading them"
+description = "Deprecated – use a kernoid relay (kernoid-relay) instead. The relay of the aktujo core: member lists and envelopes of spaces over HTTP, without reading them"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -25,6 +25,9 @@ tokio.workspace = true
 aktujo-log.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
+
+[badges]
+maintenance = { status = "deprecated" }
 
 [lints]
 workspace = true

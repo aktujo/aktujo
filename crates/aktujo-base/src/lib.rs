@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+//! **Deprecated:** replaced by [`kernoid-base`](https://docs.rs/kernoid-base) since aktujo 0.5.0; 0.4.2 is the last version
+//! ([RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md)).
+//!
 //! The base of the aktujo core: the canonical encoding of JSON, hashes, identities of spaces, bytes as text and root
 //! objects with their type. No I/O. The design is in `docs/rfc/0001-architecture.md`.
 

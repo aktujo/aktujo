@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+//! **Deprecated:** replaced by [`kernoid-spaces`](https://docs.rs/kernoid-spaces) since aktujo 0.5.0; 0.4.2 is the last version
+//! ([RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md)).
+//!
 //! Storage of the aktujo core, in SQLite or PostgreSQL: the events and member records of every space a device holds, which
 //! originals belong to it, its settings, and what it has sent to a relay. The bytes of originals are not here but in `aktujo-blob`.
 //!

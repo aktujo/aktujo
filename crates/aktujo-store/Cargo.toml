@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "aktujo-store"
-description = "Storage of the aktujo core in SQLite or PostgreSQL: events, member records, settings"
+description = "Deprecated – use kernoid-spaces instead. Storage of the aktujo core in SQLite or PostgreSQL: events, member records, settings"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -32,6 +32,9 @@ postgres = ["dep:postgres", "dep:rustls", "dep:rustls-native-certs", "dep:tokio-
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[badges]
+maintenance = { status = "deprecated" }
 
 [lints]
 workspace = true

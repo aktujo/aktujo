@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+//! **Deprecated:** replaced by [`kernoid-blob`](https://docs.rs/kernoid-blob) since aktujo 0.5.0; 0.4.2 is the last version
+//! ([RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md)).
+//!
 //! Originals stored by their SHA-256 hash, on any storage: in memory, in a folder, and – with the feature `object`
 //! or `s3` – in an object store such as S3. OPEN: kernoid.
 //!
