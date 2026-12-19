@@ -181,7 +181,7 @@ jobs:
           # aktujo-web is published with --allow-dirty – once nothing tracked has changed.
           git diff --quiet HEAD || { echo "::error::tracked files changed during the build"; exit 1; }
           version="${GITHUB_REF_NAME#v}"
-          for crate in scan doc extract rules core sdk locales tui web api; do
+          for crate in scan core doc extract rules sdk locales tui web api; do
             name="aktujo-$crate"
             if curl -fsS -A "aktujo release (https://github.com/aktujo/aktujo)" \
                  "https://crates.io/api/v1/crates/$name/$version" >/dev/null 2>&1; then
