@@ -4,7 +4,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
 license = "AGPL-3.0-or-later"
@@ -16,16 +16,16 @@ homepage = "https://aktujo.dev"
 # (scripts/check-age.py; aktujo's own crates from aktujo/models excepted). Ranges, not exact versions, so that programs building the core in can resolve them with
 # their own dependencies.
 [workspace.dependencies]
-aktujo-api = { path = "crates/aktujo-api", version = "0.4.1" }
-aktujo-sdk = { path = "crates/aktujo-sdk", version = "0.4.1" }
-aktujo-doc = { path = "crates/aktujo-doc", version = "0.4.1" }
-aktujo-extract = { path = "crates/aktujo-extract", version = "0.4.1", default-features = false }
-aktujo-rules = { path = "crates/aktujo-rules", version = "0.4.1" }
-aktujo-scan = { path = "crates/aktujo-scan", version = "0.4.1" }
-aktujo-core = { path = "crates/aktujo-core", version = "0.4.1" }
-aktujo-tui = { path = "crates/aktujo-tui", version = "0.4.1" }
-aktujo-web = { path = "crates/aktujo-web", version = "0.4.1" }
-aktujo-locales = { path = "crates/aktujo-locales", version = "0.4.1" }
+aktujo-api = { path = "crates/aktujo-api", version = "0.5.0" }
+aktujo-sdk = { path = "crates/aktujo-sdk", version = "0.5.0" }
+aktujo-doc = { path = "crates/aktujo-doc", version = "0.5.0" }
+aktujo-extract = { path = "crates/aktujo-extract", version = "0.5.0", default-features = false }
+aktujo-rules = { path = "crates/aktujo-rules", version = "0.5.0" }
+aktujo-scan = { path = "crates/aktujo-scan", version = "0.5.0" }
+aktujo-core = { path = "crates/aktujo-core", version = "0.5.0" }
+aktujo-tui = { path = "crates/aktujo-tui", version = "0.5.0" }
+aktujo-web = { path = "crates/aktujo-web", version = "0.5.0" }
+aktujo-locales = { path = "crates/aktujo-locales", version = "0.5.0" }
 # kernoid's foundation (docs/rfc/0012-on-kernoid.md): releases of the same maintainer, like the models.
 kernoid-base = "0.8.2"
 kernoid-blob = "0.8.2"

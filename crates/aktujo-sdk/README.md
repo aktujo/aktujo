@@ -2,16 +2,19 @@
 
 A person's archive on a device – the workspace every interface of aktujo uses, and the apps: a data folder with an
 encrypted database (SQLCipher) and sealed originals, the key in the key store of the system or in a file; spaces,
-documents with versions, kinds and fields, labels, the bin; reading in the background and search; sync and sharing
-through a relay, invitations and recovery; catalogs of templates, watched folders, export and import.
+documents with versions, kinds and fields, folders, the bin; owners, audiences, groups, roles and rights; locks, lock
+and retention rules, purging; guest links; reading in the background and search; sync and sharing through a relay
+(a [kernoid](https://kernoid.org)), invitations and recovery; catalogs of templates, watched folders, export and
+import.
 
 ```rust
-use aktujo_sdk::{NewFile, SystemKeys, Workspace};
+use aktujo_sdk::{NewFile, Owner, SystemKeys, Workspace};
 
 let mut workspace = Workspace::open(&folder, &SystemKeys)?;
 let space = workspace.found_space("Home")?;
 let added = workspace.add_document(&space, NewFile { name: "lease.pdf", media_type: "application/pdf", bytes: &pdf })?;
-workspace.add_label(&space, &added.document, "Flat")?;
+let flat = workspace.make_folder(&space, "Flat", Owner::Space, None)?;
+workspace.file(&space, &added.document, &flat)?;
 ```
 
 | Feature | What |
@@ -23,8 +26,9 @@ workspace.add_label(&space, &added.document, "Flat")?;
 Without features it reads the text layer of PDFs. Every crate it depends on is under a permissive licence.
 
 Part of [aktujo](https://github.com/aktujo/aktujo). The design is in
-[RFC 0004](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0004-archive-0.1.md) and
-[RFC 0006](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0006-apps-and-sdk.md); the documentation is on
+[RFC 0004](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0004-archive-0.1.md),
+[RFC 0006](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0006-apps-and-sdk.md) and
+[RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md); the documentation is on
 [docs.rs](https://docs.rs/aktujo-sdk) and [aktujo.dev](https://aktujo.dev).
 
 Licence: MIT ([LICENSE](LICENSE)). The program aktujo – its API, web app, terminal interface and command line – is

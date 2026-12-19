@@ -386,7 +386,7 @@ struct ImportName {
 }
 
 /// Reads an export of aktujo – a ZIP as `GET /spaces/{space}/export` writes it – back in, as a new space: the kinds,
-/// the documents with their versions, titles, confirmed kinds and fields, labels and the bin. The history starts
+/// the documents with their versions, titles, confirmed kinds and fields, folders and the bin. The history starts
 /// anew; the text is read again. No limit of size: the ZIP is written to a file first.
 #[utoipa::path(post, path = "/api/v1/space-import", params(ImportName),
     request_body(content = Vec<u8>, content_type = "application/zip"),

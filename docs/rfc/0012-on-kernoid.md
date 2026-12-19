@@ -224,7 +224,8 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
    permissions later (purging needs kernoid's `purge` even for one's own documents), rights checked by the relay's
    order instead of a device's clock, a document's reach narrower than its folder's, groups changed by anyone but
    their key holders; OPEN here: a relay that serves guest links without reading them.
-6. **Version 0.5.0** of aktujo's crates and the program; the core's crates as section 6 decides.
+6. **Version 0.5.0** of aktujo's crates and the program; the core's crates as section 6 decides. Prepared
+   2026-12-19, before step 8: the server mode comes in a later version.
 7. **The apps:** the bridge spike, then `aktujo_documents` on kernoid's shell (needs the start without an account).
 8. **The server mode** ([0011](0011-servers-and-accounts.md)), kernoid's identity built in, once kernoid has a server
    node (section 3) and `kernoid-server` is on crates.io.

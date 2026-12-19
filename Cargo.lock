@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "aktujo"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "aktujo-api",
  "aktujo-sdk",
@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "aktujo-api"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "aktujo-core",
  "aktujo-sdk",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "aktujo-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "kernoid-base",
  "kernoid-crypt",
@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "aktujo-doc"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "aktujo-core",
  "kernoid-base",
@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "aktujo-extract"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "aktujo-extract-det",
  "aktujo-extract-latin",
@@ -134,14 +134,14 @@ checksum = "2365996ebe6b8d57ab8b988b1bc26bebf0c67c53cd3e12628e302a39f0459b0e"
 
 [[package]]
 name = "aktujo-locales"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "aktujo-rules"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "aktujo-doc",
  "aktujo-extract",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "aktujo-scan"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "hayro",
  "image",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "aktujo-sdk"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "aktujo-core",
  "aktujo-doc",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "aktujo-tui"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "aktujo-locales",
  "aktujo-sdk",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "aktujo-web"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "axum",
  "http-body-util",

@@ -30,7 +30,7 @@ To try it on a file (with `aktujo-extract`'s backend `pure`; the folder of OCR m
 cargo run --release -p aktujo-rules --example recognise -- <kinds.json> <file> [<folder with det.onnx, rec.onnx, dict.txt>]
 ```
 
-Part of [aktujo](https://github.com/aktujo/aktujo): a library others build in, on the aktujo core. The design is in
+Part of [aktujo](https://github.com/aktujo/aktujo): a library others build in, on kernoid's foundation. The design is in
 [RFC 0003](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0003-recognition.md); the documentation is on
 [docs.rs](https://docs.rs/aktujo-rules) and [aktujo.dev](https://aktujo.dev).
 

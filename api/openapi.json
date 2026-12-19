@@ -7,7 +7,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.4.1"
+    "version": "0.5.0"
   },
   "paths": {
     "/api/v1/device": {
@@ -337,7 +337,7 @@
     "/api/v1/space-import": {
       "post": {
         "tags": [],
-        "summary": "Reads an export of aktujo – a ZIP as `GET /spaces/{space}/export` writes it – back in, as a new space: the kinds,\nthe documents with their versions, titles, confirmed kinds and fields, labels and the bin. The history starts\nanew; the text is read again. No limit of size: the ZIP is written to a file first.",
+        "summary": "Reads an export of aktujo – a ZIP as `GET /spaces/{space}/export` writes it – back in, as a new space: the kinds,\nthe documents with their versions, titles, confirmed kinds and fields, folders and the bin. The history starts\nanew; the text is read again. No limit of size: the ZIP is written to a file first.",
         "operationId": "import_space",
         "parameters": [
           {
