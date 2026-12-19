@@ -214,7 +214,7 @@ const README: &str = "aktujo – an export of one space
 ================================
 
 space.json      the space, its kinds (with the templates they came from) and the state of every document: title, kind, fields (confirmed and
-                suggested), labels, whether it is in the bin, and its versions with their files
+                suggested), the names of its folders, whether it is in the bin, and its versions with their files
 documents/      every version of every document as it was added (v1, v2 …), and what was read from it (vN text.txt,
                 pages split by a form feed)
 events.jsonl    the events of the space as they are, one per line, in their order – everything above follows from them
@@ -290,7 +290,7 @@ impl Workspace {
                 "kind": document.kind,
                 "kind_suggested": document.kind_suggestion.as_ref().map(|s| &s.kind),
                 "fields": fields,
-                "labels": document.labels,
+                "folders": self.folders_of(space, &document.id)?.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
                 "trashed": document.trashed,
                 "added": document.added.wall_ms,
                 "changed": document.changed.wall_ms,
@@ -373,7 +373,8 @@ mod tests {
             w.add_document(&space, NewFile { name, media_type: "application/pdf", bytes }).unwrap().document
         };
         let lease = add(&mut w, "lease.pdf", b"%PDF-1.7 lease");
-        w.add_label(&space, &lease, "Flat").unwrap();
+        let flat = w.make_folder(&space, "Flat", crate::Owner::Space, None).unwrap();
+        w.file(&space, &lease, &flat).unwrap();
         w.add_version(
             &space,
             &lease,
@@ -397,11 +398,15 @@ mod tests {
         assert!(root.join("documents/0002 old_ bill_/v1 old_ bill_.pdf").exists(), "unsafe characters replaced");
         let state: Json = serde_json::from_slice(&fs::read(root.join("space.json")).unwrap()).unwrap();
         assert_eq!((state["format"].as_u64(), &state["space"]["name"]), (Some(2), &json!("Home / Office")));
-        assert_eq!(state["documents"][0]["labels"], json!(["Flat"]));
+        assert_eq!(state["documents"][0]["folders"], json!(["Flat"]));
         assert_eq!(state["documents"][1]["trashed"], true);
         assert_eq!(state["documents"][0]["versions"][1]["file"], "documents/0001 lease/v2 lease signed.pdf");
         let events = fs::read_to_string(root.join("events.jsonl")).unwrap();
-        assert_eq!(events.lines().count(), 9, "named, two added, a version, a label, the bin, three originals kept");
+        assert_eq!(
+            events.lines().count(),
+            12,
+            "named, two added, a version, a folder made, named, set and filed into, the bin, three originals kept"
+        );
         assert!(events.lines().all(|line| serde_json::from_str::<Json>(line).is_ok()));
         assert!(Folder::create(&root).is_err(), "nothing is overwritten");
         fs::remove_dir_all(&root).unwrap();

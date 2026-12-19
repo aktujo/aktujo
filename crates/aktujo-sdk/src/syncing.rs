@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Synchronising in the background (`docs/rfc/0004-archive-0.1.md`, decision 12): every space that is synchronised,
 //! at a regular interval and whenever an interface asks – after a change, for example. What arrives is read by the
-//! [`Worker`], if there is one. How it went is kept per space ([`crate::SpaceInfo::synced`]).
+//! [`Worker`], if there is one. How it went is kept per space ([`crate::SpaceInfo::synced`]). After each round, the
+//! rules of every space are applied ([`Workspace::apply_all_rules`]): what is due is locked or put into the bin.
 //!
 //! A synchronisation holds the workspace's lock while it talks to the relay, so commands wait for it meanwhile.
 //! OPEN: splitting it, so that the network is used outside the lock.
@@ -32,7 +33,9 @@ impl Syncer {
                 loop {
                     let reports = {
                         let mut workspace = workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                        workspace.sync_all()
+                        let reports = workspace.sync_all();
+                        let _ = workspace.apply_all_rules();
+                        reports
                     };
                     let received = reports
                         .map(|reports| reports.values().any(|r| r.as_ref().is_ok_and(|r| r.received > 0)))

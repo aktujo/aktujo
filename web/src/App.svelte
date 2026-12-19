@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { api, upload, type Kind, type Space, type Summary } from "./lib/api";
+  import { api, upload, type Folder, type Kind, type Space, type Summary } from "./lib/api";
   import { byName, i18n, kindName, nameOf, t } from "./lib/i18n.svelte";
   import { setTheme, theme, type Theme } from "./lib/theme.svelte";
   import DocumentPanel from "./DocumentPanel.svelte";
@@ -15,7 +15,7 @@
   let spaces = $state<Space[]>([]);
   let space = $state<string | null>(null);
   let kinds = $state<Kind[]>([]);
-  let labels = $state<{ label: string; documents: number }[]>([]);
+  let folders = $state<Folder[]>([]);
   let documents = $state<Summary[]>([]);
   let chosen = $state<string | null>(null);
   let loaded = $state(false);
@@ -53,11 +53,11 @@
     loaded = true;
   }
 
-  async function loadLabels() {
+  async function loadFolders() {
     if (!space) return;
-    const { data } = await api.GET("/api/v1/spaces/{space}/labels", { params: { path: { space } } });
-    labels = data ?? [];
-    wanted = wanted.filter((w) => labels.some((l) => l.label === w));
+    const { data } = await api.GET("/api/v1/spaces/{space}/folders", { params: { path: { space } } });
+    folders = (data ?? []).sort((a, b) => a.name.localeCompare(b.name));
+    wanted = wanted.filter((w) => folders.some((f) => f.id === w));
   }
 
   async function loadKinds() {
@@ -80,7 +80,7 @@
         words,
         spaces: [space],
         kind: kind || null,
-        labels: wanted,
+        folders: wanted,
         from: from || null,
         to: to || null,
         bin,
@@ -93,7 +93,7 @@
 
   async function refresh() {
     await loadSpaces();
-    await Promise.all([loadLabels(), loadKinds(), search()]);
+    await Promise.all([loadFolders(), loadKinds(), search()]);
   }
 
   async function foundSpace(event: SubmitEvent) {
@@ -200,7 +200,7 @@
   $effect(() => {
     void space;
     chosen = null;
-    loadLabels();
+    loadFolders();
     loadKinds();
   });
   $effect(() => {
@@ -354,13 +354,13 @@
         <label>{t("filter.from")} <input type="date" bind:value={from} /></label>
         <label>{t("filter.to")} <input type="date" bind:value={to} /></label>
       </div>
-      {#if labels.length}
+      {#if folders.length}
         <fieldset>
-          <legend>{t("filter.labels")}</legend>
-          {#each labels as l (l.label)}
+          <legend>{t("filter.folders")}</legend>
+          {#each folders as f (f.id)}
             <label class="check">
-              <input type="checkbox" value={l.label} bind:group={wanted} />
-              {l.label} <span class="count">{l.documents}</span>
+              <input type="checkbox" value={f.id} bind:group={wanted} />
+              {f.name} <span class="count">{f.documents.length}</span>
             </label>
           {/each}
         </fieldset>
@@ -444,7 +444,8 @@
                   {d.date}
                   {#if d.kind}· {kindName(kinds, d.kind)}{#if !d.kind_confirmed}&nbsp;({t("doc.suggested")}){/if}{/if}
                   {#if d.reading !== "done"}· <span class="reading {d.reading}">{t(`reading.${d.reading}`)}</span>{/if}
-                  {#each d.labels as label (label)}<span class="label">{label}</span>{/each}
+                  {#if d.private}<span class="label">{t("doc.privateShort")}</span>{/if}
+                  {#if d.locked}<span class="label">{t("doc.lockedShort")}</span>{/if}
                 </span>
                 {#if d.excerpt.length}
                   <span class="excerpt">

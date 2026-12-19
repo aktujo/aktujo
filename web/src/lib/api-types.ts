@@ -228,6 +228,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space}/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What was written but refused – by a lock or for want of a right – for people to look at. */
+        get: operations["conflicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/documents": {
         parameters: {
             query?: never;
@@ -265,6 +282,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space}/documents/{document}/audience": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sets whom a document is shown to besides its owner; no grants – private. */
+        put: operations["set_audience"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/documents/{document}/fields/{key}": {
         parameters: {
             query?: never;
@@ -278,6 +312,40 @@ export interface paths {
         post?: never;
         /** Empties a field: its confirmed value and its suggestion. */
         delete: operations["clear_field"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/documents/{document}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Files a document into a folder; it suggests the folder's kind. */
+        post: operations["file_document"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/documents/{document}/folders/{folder}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Takes a document out of a folder. */
+        delete: operations["unfile_document"];
         options?: never;
         head?: never;
         patch?: never;
@@ -334,7 +402,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/spaces/{space}/documents/{document}/labels": {
+    "/api/v1/spaces/{space}/documents/{document}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The guest links of a document. */
+        get: operations["document_links"];
+        put?: never;
+        /** Makes a guest link to a document. */
+        post: operations["make_document_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/documents/{document}/locks": {
         parameters: {
             query?: never;
             header?: never;
@@ -343,15 +429,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Adds a label to a document. */
-        post: operations["add_label"];
+        /** Locks the current revision of a document. */
+        post: operations["lock"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/spaces/{space}/documents/{document}/labels/{label}": {
+    "/api/v1/spaces/{space}/documents/{document}/locks/{lock}": {
         parameters: {
             query?: never;
             header?: never;
@@ -361,8 +447,42 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Takes a label off a document. */
-        delete: operations["remove_label"];
+        /** Lifts a lock. */
+        delete: operations["unlock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/documents/{document}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Gives a document to the space or to a person. */
+        put: operations["set_owner"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/documents/{document}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Purges a document from the bin, for good – on every device that synchronises. */
+        post: operations["purge"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -379,6 +499,23 @@ export interface paths {
         put?: never;
         /** Takes a document out of the bin. */
         post: operations["restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/documents/{document}/revisions/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A revision of a document – the one a lock fixed, for example. */
+        get: operations["revision"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -521,6 +658,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space}/due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What is due today under the rules of a space. */
+        get: operations["due"];
+        put?: never;
+        /** Writes what is due and this device may write. */
+        post: operations["apply_rules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/export": {
         parameters: {
             query?: never;
@@ -536,6 +691,181 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The folders of a space this device can read. */
+        get: operations["folders"];
+        put?: never;
+        /** Makes a folder. */
+        post: operations["make_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/folders/{folder}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Gives a folder a new name. */
+        put: operations["change_folder"];
+        post?: never;
+        /** Removes a folder; its documents stay. */
+        delete: operations["remove_folder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/folders/{folder}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Places a folder into another one – a folder can be in several. */
+        post: operations["place_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/folders/{folder}/folders/{inner}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Takes a folder out of another one. */
+        delete: operations["unplace_folder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/folders/{folder}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The guest links of a folder. */
+        get: operations["folder_links"];
+        put?: never;
+        /** Makes a guest link to a folder. */
+        post: operations["make_folder_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/folders/{folder}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sets a folder's settings: whom it is shown to, the kind and owner it offers, its retention rules. */
+        put: operations["set_folder_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The groups of a space this device sees. */
+        get: operations["groups"];
+        put?: never;
+        /** Makes a group. */
+        post: operations["make_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/groups/{group}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Renames a group, or lists it or not. */
+        put: operations["change_group"];
+        post?: never;
+        /** Removes a group; what was shown to it is no longer shown to its persons. */
+        delete: operations["remove_group"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/groups/{group}/persons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds a person to a group. */
+        post: operations["add_to_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/groups/{group}/persons/{person}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Takes a person out of a group. */
+        delete: operations["remove_from_group"];
         options?: never;
         head?: never;
         patch?: never;
@@ -619,18 +949,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/spaces/{space}/labels": {
+    "/api/v1/spaces/{space}/links/{link}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** The labels used in a space, with how many documents outside the bin have each. */
-        get: operations["labels"];
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revokes a guest link. */
+        delete: operations["revoke_link"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/lock-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The lock rules of a space. */
+        get: operations["lock_rules"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/lock-rules/{rule}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Defines a lock rule, or defines it anew. */
+        put: operations["define_lock_rule"];
+        post?: never;
+        /** Removes a lock rule; the locks it wrote stay. */
+        delete: operations["remove_lock_rule"];
         options?: never;
         head?: never;
         patch?: never;
@@ -663,8 +1028,115 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Removes a person or a single device, by identity or name; they get nothing written after. */
+        /**
+         * Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go
+         *     to the space, to another person, or – `erase` – are purged with their name.
+         */
         delete: operations["remove_member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/members/{person}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Erases a person's name for good: their own, or – with `members` – anyone's. */
+        delete: operations["erase_name"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/members/{person}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Gives a person a role. */
+        put: operations["give_role"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Gives the person of this device a name the others read – erasable later. */
+        put: operations["name_me"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The roles of a space and what this device's person may do. */
+        get: operations["roles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/roles/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Defines a role, or defines it anew. */
+        put: operations["define_role"];
+        post?: never;
+        /** Removes a role; who had it is a user, or as their devices may. */
+        delete: operations["remove_role"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The settings of a space. */
+        get: operations["settings"];
+        /** Sets the settings of a space. */
+        put: operations["set_settings"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -763,6 +1235,13 @@ export interface components {
          * @enum {string}
          */
         AfterView: "leave" | "move";
+        /** @description What applying the rules did. */
+        AppliedView: {
+            /** @description Documents put into the bin. */
+            binned: string[];
+            /** @description Documents locked. */
+            locked: string[];
+        };
         /** @description A part of a page in thousandths of its width and height (0 to 1000, y from the top). */
         AreaView: {
             /**
@@ -785,6 +1264,11 @@ export interface components {
              * @description The top edge.
              */
             top: number;
+        };
+        /** @description Whom something is shown to besides its owner: no grants – private. */
+        AudienceView: {
+            /** @description The grants. */
+            grants: components["schemas"]["GrantView"][];
         };
         /**
          * @description Where in the bin to look.
@@ -876,8 +1360,12 @@ export interface components {
             kind?: string | null;
             /** @description Whether a person confirmed the kind. */
             kind_confirmed: boolean;
-            /** @description The labels, in order. */
-            labels: string[];
+            /** @description Whether a lock holds on it. */
+            locked: boolean;
+            /** @description Whose it is: `space` or a person's identity. */
+            owner: string;
+            /** @description Whether it is shown to nobody but its owner. */
+            private: boolean;
             /** @description Where it is in reading. */
             reading: components["schemas"]["ReadStateView"];
             /** @description Its space. */
@@ -891,14 +1379,33 @@ export interface components {
         };
         /** @description A document with everything about it. */
         DocumentView: components["schemas"]["DocumentSummary"] & {
+            /** @description Whom it is shown to besides its owner. */
+            audience: components["schemas"]["AudienceView"];
             /** @description The fields, in the order of their keys. */
             fields: components["schemas"]["FieldView"][];
+            /** @description The folders it is in that this device can read. */
+            folders: components["schemas"]["FolderRef"][];
             /** @description The kind suggested, while one is not confirmed. */
             kind_suggestion?: string | null;
+            /** @description The locks that hold, the oldest first. */
+            locks: components["schemas"]["LockView"][];
             /** @description A better title, offered while the title is still the file's. */
             title_suggestion?: string | null;
             /** @description The versions, the first one first. */
             versions: components["schemas"]["VersionView"][];
+        };
+        /** @description What is due under a rule. */
+        DueView: {
+            /** @description The document. */
+            document: string;
+            /** @description The folder. */
+            folder?: string | null;
+            /** @description Why. */
+            reason?: string | null;
+            /** @description The lock rule. */
+            rule?: string | null;
+            /** @description `lock` by a lock rule, or `bin` by a folder's retention rule. */
+            what: string;
         };
         /** @description A value a person confirms. */
         FieldChange: {
@@ -968,6 +1475,97 @@ export interface components {
             /** @enum {string} */
             way: "within";
         };
+        /** @description A folder. */
+        FolderApiView: {
+            /** @description The documents filed into it that this device can read. */
+            documents: string[];
+            /** @description The folders placed into it. */
+            folders: string[];
+            /** @description Its identity. */
+            id: string;
+            /** @description Its name. */
+            name: string;
+            /** @description Whose it is: `space` or a person's identity. */
+            owner: string;
+            /** @description Its settings. */
+            settings: components["schemas"]["FolderSettingsView"];
+        };
+        /** @description A folder to file into or place into. */
+        FolderChoice: {
+            /** @description The folder. */
+            folder: string;
+        };
+        /** @description A folder's new name. */
+        FolderName: {
+            /** @description The name. */
+            name: string;
+        };
+        /** @description A folder by its identity and name. */
+        FolderRef: {
+            /** @description Its identity. */
+            id: string;
+            /** @description Its name. */
+            name: string;
+        };
+        /** @description The settings of a folder, which its documents inherit. */
+        FolderSettingsView: {
+            /**
+             * @description Whom the folder and what is filed into it are shown to.
+             * @default {
+             *       "grants": []
+             *     }
+             */
+            audience: components["schemas"]["AudienceView"];
+            /**
+             * @description The kind suggested for documents filed into it.
+             * @default null
+             */
+            default_kind: string | null;
+            /** @default null */
+            default_owner: components["schemas"]["OfferName"] | null;
+            /**
+             * @description When its documents go into the bin.
+             * @default []
+             */
+            retention: components["schemas"]["RetentionView"][];
+        };
+        /** @description Showing something to the space, a person or a group, maybe until a day. */
+        GrantView: {
+            /** @description The group, with `to: group`. */
+            group?: string | null;
+            /** @description The person, with `to: person`. */
+            person?: string | null;
+            /** @description Whom. */
+            to: components["schemas"]["ToName"];
+            /** @description The last day, `YYYY-MM-DD`. */
+            until?: string | null;
+        };
+        /** @description A group of persons. */
+        GroupApiView: {
+            /** @description Its identity. */
+            id: string;
+            /** @description Whether it is listed for everyone in the space. */
+            listed: boolean;
+            /** @description Its name. */
+            name: string;
+            /** @description Whether this device holds its key – it can change it. */
+            open: boolean;
+            /** @description Its persons, as far as this device can see. */
+            persons: string[];
+        };
+        /** @description A change of a group: a new name, being listed or not. */
+        GroupChange: {
+            /**
+             * @description Whether it is listed.
+             * @default null
+             */
+            listed: boolean | null;
+            /**
+             * @description A new name.
+             * @default null
+             */
+            name: string | null;
+        };
         /** @description How many kinds an import changed. */
         Imported: {
             /** @description The kinds new or different from before. */
@@ -1033,17 +1631,27 @@ export interface components {
             /** @description Words and phrases that speak for the kind; none, and it is only ever chosen. */
             words?: components["schemas"]["WeightedView"][];
         };
-        /** @description A label to add. */
-        LabelChange: {
-            /** @description Not empty, at most 100 characters. */
-            label: string;
-        };
-        /** @description A label and how many documents outside the bin have it. */
-        LabelCount: {
-            /** @description How many documents have it. */
-            documents: number;
-            /** @description The label. */
-            label: string;
+        /** @description A guest link. */
+        LinkApiView: {
+            /** @description Whether the guest may download the files. */
+            download: boolean;
+            /** @description The last day it can be opened. */
+            expires?: string | null;
+            /** @description Its identity. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When it was made, in milliseconds since 1970.
+             */
+            made: number;
+            /** @description The person who made it. */
+            made_by?: string | null;
+            /** @description Whether it has a password. */
+            password: boolean;
+            /** @description Its address on a server of the space that serves guests (`aktujo serve --guests`): `/g/<id>/<secret>`. */
+            path: string;
+            /** @description The revision it shows, `sha256:…`; none: always the current one. */
+            revision?: string | null;
         };
         /** @description A kind as a catalog lists it. */
         ListedKindView: {
@@ -1055,6 +1663,48 @@ export interface components {
             names: {
                 [key: string]: string;
             };
+        };
+        /** @description A lock rule: documents are locked a number of days after a date. */
+        LockRuleView: {
+            /**
+             * Format: int32
+             * @description After how many days.
+             */
+            days: number;
+            /** @description With `scope: folder`, the folder. */
+            folder?: string | null;
+            /** @description From when. */
+            from: components["schemas"]["SinceName"];
+            /** @description Its identity. */
+            id: string;
+            /** @description With `from: field`, the field. */
+            key?: string | null;
+            /** @description With `scope: kind`, the kind. */
+            kind?: string | null;
+            /** @description Whether a locked document may get new revisions. */
+            new_revisions: boolean;
+            /** @description Why, for people. */
+            reason: string;
+            /** @description What it applies to. */
+            scope: components["schemas"]["ScopeName"];
+        };
+        /** @description A lock on a document. */
+        LockView: {
+            /**
+             * Format: int64
+             * @description When it was written, in milliseconds since 1970.
+             */
+            at: number;
+            /** @description Its identity. */
+            id: string;
+            /** @description Whether the document may get new revisions while it holds. */
+            new_revisions: boolean;
+            /** @description Why. */
+            reason: string;
+            /** @description The revision it fixes, `sha256:…`. */
+            revision: string;
+            /** @description The lock rule that wrote it. */
+            rule?: string | null;
         };
         /** @description A device of a member. */
         MemberDeviceView: {
@@ -1077,10 +1727,34 @@ export interface components {
             devices: components["schemas"]["MemberDeviceView"][];
             /** @description The name the person was given, if any. */
             name?: string | null;
+            /** @description Whether the name can be erased: the person gave it themselves. */
+            named: boolean;
             /** @description The person's identity. */
             person: string;
+            /** @description What the role allows, as far as the person's devices may too. */
+            rights: components["schemas"]["RightName"][];
+            /** @description The person's role. */
+            role: string;
             /** @description Whether it is the person of this device. */
             you: boolean;
+        };
+        /** @description A new folder. */
+        NewFolder: {
+            /** @description The folder to place it into. */
+            inside?: string | null;
+            /** @description Its name. */
+            name: string;
+            /** @description Whose it is: `space` (default) or this person's identity. */
+            owner?: string | null;
+        };
+        /** @description A new group. */
+        NewGroup: {
+            /** @description Whether to list it for everyone in the space. */
+            listed?: boolean;
+            /** @description Its name. */
+            name: string;
+            /** @description Its persons. */
+            persons?: string[];
         };
         /** @description An invitation to make. */
         NewInvitation: {
@@ -1096,6 +1770,36 @@ export interface components {
         NewKind: {
             /** @description The name people read. */
             name: string;
+        };
+        /** @description A new guest link. */
+        NewLink: {
+            /**
+             * @description Whether the guest may download the files.
+             * @default false
+             */
+            download: boolean;
+            /**
+             * @description Show exactly what it is now, not always the current revision.
+             * @default false
+             */
+            exactly_this: boolean;
+            /**
+             * @description The last day it can be opened, `YYYY-MM-DD`.
+             * @default null
+             */
+            expires: string | null;
+            /**
+             * @description A password the guest must give.
+             * @default null
+             */
+            password: string | null;
+        };
+        /** @description A new lock. */
+        NewLock: {
+            /** @description Whether the document may get new revisions; none: as the space says. */
+            new_revisions?: boolean | null;
+            /** @description Why, for people. */
+            reason: string;
         };
         /** @description A source to add. */
         NewSource: {
@@ -1113,6 +1817,21 @@ export interface components {
             /** @description Whether its subfolders are looked at too; by default not. */
             subfolders?: boolean;
         };
+        /**
+         * @description Whose new documents are.
+         * @enum {string}
+         */
+        OfferName: "adder" | "space";
+        /** @description A new owner. */
+        OwnerChange: {
+            /** @description `space` or a person's identity. */
+            owner: string;
+        };
+        /**
+         * @description Whether persons choose whose a new document is, or every document is the space's.
+         * @enum {string}
+         */
+        OwnersName: "chosen" | "space";
         /** @description A page of the text that was read. */
         PageText: {
             /** @description How it was read: `text_layer`, `ocr` or `none`. */
@@ -1137,6 +1856,16 @@ export interface components {
          * @enum {string}
          */
         PermissionName: "write" | "members" | "purge";
+        /** @description A person to add. */
+        PersonChoice: {
+            /** @description The person's identity. */
+            person: string;
+        };
+        /** @description The name of the person of this device. */
+        PersonName: {
+            /** @description The name. */
+            name: string;
+        };
         /** @description What taking a template over would do. */
         PlanView: {
             /** @description Every kind of the template, then those gone from it. */
@@ -1218,6 +1947,85 @@ export interface components {
             /** @description The code. */
             recovery_code: string;
         };
+        /** @description A retention rule of a folder: its documents go into the bin a number of days after a date. */
+        RetentionView: {
+            /**
+             * Format: int32
+             * @description After how many days.
+             */
+            days: number;
+            /** @description From when. */
+            from: components["schemas"]["SinceName"];
+            /** @description With `from: field`, the field. */
+            key?: string | null;
+            /** @description Why, for people. */
+            reason: string;
+        };
+        /** @description A confirmed field of a revision. */
+        RevisionField: {
+            /** @description The key. */
+            key: string;
+            /** @description The value. */
+            value: components["schemas"]["ValueView"];
+        };
+        /** @description A file of a revision. */
+        RevisionFile: {
+            /** @description Its media type. */
+            media_type: string;
+            /** @description Its name. */
+            name: string;
+            /** @description Its hash, `sha256:…`. */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes.
+             */
+            size: number;
+        };
+        /** @description A revision as its snapshot holds it. */
+        RevisionView: {
+            /** @description The document. */
+            document: string;
+            /** @description Its fields with a confirmed value. */
+            fields: components["schemas"]["RevisionField"][];
+            /** @description Its files, in order. */
+            files: components["schemas"]["RevisionFile"][];
+            /** @description Its confirmed kind. */
+            kind?: string | null;
+            /** @description Its title. */
+            title: string;
+        };
+        /**
+         * @description A right in a space.
+         * @enum {string}
+         */
+        RightName: "read" | "write" | "members" | "roles" | "groups" | "share" | "link" | "lock" | "unlock" | "purge";
+        /** @description A role to give a person. */
+        RoleChoice: {
+            /** @description The role's identity. */
+            role: string;
+        };
+        /** @description A role: a name for a set of rights. */
+        RoleView: {
+            /** @description Its identity: lower case letters, digits and `-`. */
+            id: string;
+            /** @description The name people read. */
+            name: string;
+            /** @description What it allows. */
+            rights: components["schemas"]["RightName"][];
+        };
+        /** @description The roles of a space, and what the person of this device may do. */
+        RolesView: {
+            /** @description What the person of this device may do here; none while the device waits to be taken in. */
+            mine?: components["schemas"]["RightName"][] | null;
+            /** @description The roles: `admin`, `user` and `guest` unless defined anew, and any defined. */
+            roles: components["schemas"]["RoleView"][];
+        };
+        /**
+         * @description What a lock rule applies to.
+         * @enum {string}
+         */
+        ScopeName: "all" | "kind" | "folder";
         /** @description What to look for; every part may be left out. */
         SearchRequest: {
             /**
@@ -1225,6 +2033,11 @@ export interface components {
              * @default outside
              */
             bin: components["schemas"]["BinView"];
+            /**
+             * @description Folders a document must all be in, directly or below.
+             * @default []
+             */
+            folders: string[];
             /**
              * @description The first day of the document's date, `YYYY-MM-DD`.
              * @default null
@@ -1235,11 +2048,6 @@ export interface components {
              * @default null
              */
             kind: string | null;
-            /**
-             * @description Labels a document must all have.
-             * @default []
-             */
-            labels: string[];
             /**
              * @description At most this many documents.
              * @default null
@@ -1261,6 +2069,23 @@ export interface components {
              */
             words: string;
         };
+        /** @description The settings of a space. */
+        SettingsView: {
+            /** @description Whom new documents are shown to. */
+            audience: components["schemas"]["AudienceView"];
+            /** @description Whether a locked document may get new revisions, unless a lock says otherwise. */
+            new_revisions: boolean;
+            offer?: components["schemas"]["OfferName"] | null;
+            /** @description Whose new documents are. */
+            owners: components["schemas"]["OwnersName"];
+            /** @description Whether a person may keep documents nobody else is shown. */
+            private_documents: boolean;
+        };
+        /**
+         * @description When a rule counts from.
+         * @enum {string}
+         */
+        SinceName: "added" | "field";
         /** @description A source switched on or off. */
         SourceSwitch: {
             /** @description Whether it is read. */
@@ -1413,6 +2238,11 @@ export interface components {
             /** @description Not empty, at most 200 characters. */
             title: string;
         };
+        /**
+         * @description Whom a grant shows something to.
+         * @enum {string}
+         */
+        ToName: "space" | "person" | "group";
         /** @description The value of a field – the same JSON as in the events. */
         ValueView: {
             /** @enum {string} */
@@ -2090,11 +2920,47 @@ export interface operations {
             };
         };
     };
+    conflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     add_document: {
         parameters: {
             query: {
                 /** @description The name the file came with. */
                 name: string;
+                /** @description Whose it is: `space` or this person's identity; none: as the space offers. */
+                owner?: string | null;
+                /** @description Show it to nobody but its owner. */
+                private?: boolean;
+                /** @description A folder to file it into. */
+                folder?: string | null;
             };
             header?: never;
             path: {
@@ -2177,6 +3043,58 @@ export interface operations {
             };
         };
     };
+    set_audience: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the document */
+                document: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudienceView"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     set_field: {
         parameters: {
             query?: never;
@@ -2242,6 +3160,92 @@ export interface operations {
                 document: string;
                 /** @description the field */
                 key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    file_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the document */
+                document: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderChoice"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unfile_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the document */
+                document: string;
+                /** @description the folder */
+                folder: string;
             };
             cookie?: never;
         };
@@ -2418,7 +3422,39 @@ export interface operations {
             };
         };
     };
-    add_label: {
+    document_links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the document */
+                document: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkApiView"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    make_document_link: {
         parameters: {
             query?: never;
             header?: never;
@@ -2432,7 +3468,145 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LabelChange"];
+                "application/json": components["schemas"]["NewLink"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkApiView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the document */
+                document: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLock"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the document */
+                document: string;
+                /** @description the lock */
+                lock: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_owner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the document */
+                document: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerChange"];
             };
         };
         responses: {
@@ -2470,7 +3644,7 @@ export interface operations {
             };
         };
     };
-    remove_label: {
+    purge: {
         parameters: {
             query?: never;
             header?: never;
@@ -2479,20 +3653,16 @@ export interface operations {
                 space: string;
                 /** @description the document */
                 document: string;
-                /** @description the label */
-                label: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["DocumentView"];
-                };
+                content?: never;
             };
             403: {
                 headers: {
@@ -2540,6 +3710,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the document */
+                document: string;
+                /** @description the hash of the revision, `sha256:…` */
+                revision: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionView"];
                 };
             };
             404: {
@@ -2682,6 +3886,12 @@ export interface operations {
             query: {
                 /** @description The name the file came with. */
                 name: string;
+                /** @description Whose it is: `space` or this person's identity; none: as the space offers. */
+                owner?: string | null;
+                /** @description Show it to nobody but its owner. */
+                private?: boolean;
+                /** @description A folder to file it into. */
+                folder?: string | null;
             };
             header?: never;
             path: {
@@ -2895,6 +4105,66 @@ export interface operations {
             };
         };
     };
+    due: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DueView"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    apply_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppliedView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     export_space: {
         parameters: {
             query?: never;
@@ -2913,6 +4183,648 @@ export interface operations {
                 };
                 content: {
                     "application/zip": number[];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    folders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderApiView"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    make_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFolder"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderApiView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the folder */
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderName"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the folder */
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    place_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the folder to place into */
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderChoice"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unplace_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the outer folder */
+                folder: string;
+                /** @description the folder to take out */
+                inner: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    folder_links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the folder */
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkApiView"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    make_folder_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the folder */
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLink"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkApiView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_folder_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the folder */
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderSettingsView"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    groups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupApiView"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    make_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewGroup"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupApiView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the group */
+                group: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupChange"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the group */
+                group: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_to_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the group */
+                group: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonChoice"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_from_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the group */
+                group: string;
+                /** @description the person */
+                person: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             404: {
@@ -3195,7 +5107,45 @@ export interface operations {
             };
         };
     };
-    labels: {
+    revoke_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the link */
+                link: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lock_rules: {
         parameters: {
             query?: never;
             header?: never;
@@ -3212,7 +5162,95 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LabelCount"][];
+                    "application/json": components["schemas"]["LockRuleView"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    define_lock_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the rule */
+                rule: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockRuleView"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_lock_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the rule */
+                rule: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             404: {
@@ -3265,7 +5303,10 @@ export interface operations {
     };
     remove_member: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `space` (default), `erase` – purge them and erase the name –, or another person's identity. */
+                leaving?: string | null;
+            };
             header?: never;
             path: {
                 /** @description the space */
@@ -3283,6 +5324,14 @@ export interface operations {
                 };
                 content?: never;
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3292,6 +5341,322 @@ export interface operations {
                 };
             };
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    erase_name: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the person */
+                person: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    give_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the person */
+                person: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleChoice"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    name_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonName"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    roles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolesView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    define_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the role */
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleView"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+                /** @description the role */
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsView"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

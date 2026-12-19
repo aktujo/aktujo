@@ -221,6 +221,10 @@ enum Command {
         /// The port on 127.0.0.1.
         #[arg(long, default_value_t = 8071)]
         port: u16,
+        /// Also serves the pages of guest links – and nothing else – at this address, e.g. `0.0.0.0:8073`; put a
+        /// proxy with TLS in front of it.
+        #[arg(long)]
+        guests: Option<std::net::SocketAddr>,
         #[command(flatten)]
         data: Data,
     },
@@ -276,11 +280,22 @@ fn main() -> anyhow::Result<()> {
             let (workspace, background) = data.open()?;
             aktujo_tui::run(workspace, background.worker, background.syncer, background.watcher)?;
         }
-        Command::Serve { port, data } => {
+        Command::Serve { port, guests, data } => {
             let (workspace, background) = data.open()?;
             let ready = |address: std::net::SocketAddr| println!("aktujo at http://{address} – Ctrl-C ends");
+            let guest_pages = aktujo_api::guest_routes(workspace.clone());
             let app = aktujo_web::around(aktujo_api::routes(workspace, background));
-            tokio::runtime::Runtime::new()?.block_on(aktujo_api::serve(app, port, ready))?;
+            tokio::runtime::Runtime::new()?.block_on(async {
+                let api = aktujo_api::serve(app, port, ready);
+                match guests {
+                    None => api.await,
+                    Some(address) => {
+                        let ready = |address: std::net::SocketAddr| println!("guest links at http://{address}");
+                        let (api, guests) = tokio::join!(api, aktujo_api::serve_guests(guest_pages, address, ready));
+                        api.and(guests)
+                    }
+                }
+            })?;
         }
         Command::Openapi => println!("{}", aktujo_api::openapi()),
         Command::Templates { source, take: None } => list_templates(&source)?,

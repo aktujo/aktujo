@@ -206,6 +206,24 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
    permissions of persons remain OPEN at kernoid.
 5. **Folders, persons, roles and permissions** of [0007](0007-erasure-and-locks.md)–[0009](0009-streams.md) as
    aktujo's data in its streams – labels become folders.
+
+   Done 2026-12-19 on kernoid 0.8.2: folders are streams of their own (`folder_made`, filed documents, folders in
+   folders, settings inherited – an audience, a kind and an owner offered, retention rules); a document has an owner
+   (the space or a person) and an audience (the space, persons, groups, until a day; none: private), and both are
+   carried out with kernoid's links and shares – narrowing takes a stream's parent away and renews its key when
+   due: what was written before stays readable to whom it was shown, also if it was not yet synchronised; a document
+   meant for few is added with its audience. Roles (`admin`, `user`, `guest`, and any defined) with rights (`read`, `write`, `members`, `roles`,
+   `groups`, `share`, `link`, `lock`, `unlock`, `purge`) are data of the space stream; every event is checked against
+   the rights its author had at its time, on every device alike, and refused ones are listed as conflicts. Locks fix a
+   revision (its snapshot kept as an original) with the frontier its device had seen; lock rules lock documents a
+   number of days after a date, folders' retention rules put them into the bin – applied by a device with the right
+   after every round of synchronising. Purging deletes a document's stream at the relay and everywhere; a person who
+   leaves hands their documents to the space or another person, or – asked to be forgotten – has them purged and
+   their name (kept in a stream of its own) erased. Guest links are made in the stream of what they show and served
+   by `aktujo serve --guests`. Branches and merging (RFC 0008) are not in it. OPEN at kernoid: changing a device's
+   permissions later (purging needs kernoid's `purge` even for one's own documents), rights checked by the relay's
+   order instead of a device's clock, a document's reach narrower than its folder's, groups changed by anyone but
+   their key holders; OPEN here: a relay that serves guest links without reading them.
 6. **Version 0.5.0** of aktujo's crates and the program; the core's crates as section 6 decides.
 7. **The apps:** the bridge spike, then `aktujo_documents` on kernoid's shell (needs the start without an account).
 8. **The server mode** ([0011](0011-servers-and-accounts.md)), kernoid's identity built in, once kernoid has a server

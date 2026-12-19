@@ -722,6 +722,47 @@
         }
       }
     },
+    "/api/v1/spaces/{space}/conflicts": {
+      "get": {
+        "tags": [],
+        "summary": "What was written but refused – by a lock or for want of a right – for people to look at.",
+        "operationId": "conflicts",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/spaces/{space}/documents": {
       "post": {
         "tags": [],
@@ -744,6 +785,39 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "description": "Whose it is: `space` or this person's identity; none: as the space offers.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "private",
+            "in": "query",
+            "description": "Show it to nobody but its owner.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "A folder to file it into.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
@@ -840,6 +914,81 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/documents/{document}/audience": {
+      "put": {
+        "tags": [],
+        "summary": "Sets whom a document is shown to besides its owner; no grants – private.",
+        "operationId": "set_audience",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "document",
+            "in": "path",
+            "description": "the document",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudienceView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -961,6 +1110,137 @@
             "name": "key",
             "in": "path",
             "description": "the field",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/documents/{document}/folders": {
+      "post": {
+        "tags": [],
+        "summary": "Files a document into a folder; it suggests the folder's kind.",
+        "operationId": "file_document",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "document",
+            "in": "path",
+            "description": "the document",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/documents/{document}/folders/{folder}": {
+      "delete": {
+        "tags": [],
+        "summary": "Takes a document out of a folder.",
+        "operationId": "unfile_document",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "document",
+            "in": "path",
+            "description": "the document",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "path",
+            "description": "the folder",
             "required": true,
             "schema": {
               "type": "string"
@@ -1231,11 +1511,59 @@
         }
       }
     },
-    "/api/v1/spaces/{space}/documents/{document}/labels": {
+    "/api/v1/spaces/{space}/documents/{document}/links": {
+      "get": {
+        "tags": [],
+        "summary": "The guest links of a document.",
+        "operationId": "document_links",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "document",
+            "in": "path",
+            "description": "the document",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LinkApiView"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [],
-        "summary": "Adds a label to a document.",
-        "operationId": "add_label",
+        "summary": "Makes a guest link to a document.",
+        "operationId": "make_document_link",
         "parameters": [
           {
             "name": "space",
@@ -1260,7 +1588,213 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LabelChange"
+                "$ref": "#/components/schemas/NewLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkApiView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/documents/{document}/locks": {
+      "post": {
+        "tags": [],
+        "summary": "Locks the current revision of a document.",
+        "operationId": "lock",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "document",
+            "in": "path",
+            "description": "the document",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLock"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/documents/{document}/locks/{lock}": {
+      "delete": {
+        "tags": [],
+        "summary": "Lifts a lock.",
+        "operationId": "unlock",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "document",
+            "in": "path",
+            "description": "the document",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lock",
+            "in": "path",
+            "description": "the lock",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/documents/{document}/owner": {
+      "put": {
+        "tags": [],
+        "summary": "Gives a document to the space or to a person.",
+        "operationId": "set_owner",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "document",
+            "in": "path",
+            "description": "the document",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerChange"
               }
             }
           },
@@ -1306,11 +1840,11 @@
         }
       }
     },
-    "/api/v1/spaces/{space}/documents/{document}/labels/{label}": {
-      "delete": {
+    "/api/v1/spaces/{space}/documents/{document}/purge": {
+      "post": {
         "tags": [],
-        "summary": "Takes a label off a document.",
-        "operationId": "remove_label",
+        "summary": "Purges a document from the bin, for good – on every device that synchronises.",
+        "operationId": "purge",
         "parameters": [
           {
             "name": "space",
@@ -1329,27 +1863,10 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "label",
-            "in": "path",
-            "description": "the label",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DocumentView"
-                }
-              }
-            }
-          },
+          "204": {},
           "403": {
             "content": {
               "application/json": {
@@ -1411,6 +1928,62 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/documents/{document}/revisions/{revision}": {
+      "get": {
+        "tags": [],
+        "summary": "A revision of a document – the one a lock fixed, for example.",
+        "operationId": "revision",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "document",
+            "in": "path",
+            "description": "the document",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "description": "the hash of the revision, `sha256:…`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionView"
                 }
               }
             }
@@ -1640,6 +2213,39 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "description": "Whose it is: `space` or this person's identity; none: as the space offers.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "private",
+            "in": "query",
+            "description": "Show it to nobody but its owner.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "A folder to file it into.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
@@ -1995,6 +2601,83 @@
         }
       }
     },
+    "/api/v1/spaces/{space}/due": {
+      "get": {
+        "tags": [],
+        "summary": "What is due today under the rules of a space.",
+        "operationId": "due",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DueView"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [],
+        "summary": "Writes what is due and this device may write.",
+        "operationId": "apply_rules",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppliedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/spaces/{space}/export": {
       "get": {
         "tags": [],
@@ -2022,6 +2705,871 @@
                     "format": "int32",
                     "minimum": 0
                   }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/folders": {
+      "get": {
+        "tags": [],
+        "summary": "The folders of a space this device can read.",
+        "operationId": "folders",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FolderApiView"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [],
+        "summary": "Makes a folder.",
+        "operationId": "make_folder",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderApiView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/folders/{folder}": {
+      "put": {
+        "tags": [],
+        "summary": "Gives a folder a new name.",
+        "operationId": "change_folder",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "path",
+            "description": "the folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [],
+        "summary": "Removes a folder; its documents stay.",
+        "operationId": "remove_folder",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "path",
+            "description": "the folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/folders/{folder}/folders": {
+      "post": {
+        "tags": [],
+        "summary": "Places a folder into another one – a folder can be in several.",
+        "operationId": "place_folder",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "path",
+            "description": "the folder to place into",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/folders/{folder}/folders/{inner}": {
+      "delete": {
+        "tags": [],
+        "summary": "Takes a folder out of another one.",
+        "operationId": "unplace_folder",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "path",
+            "description": "the outer folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "inner",
+            "in": "path",
+            "description": "the folder to take out",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/folders/{folder}/links": {
+      "get": {
+        "tags": [],
+        "summary": "The guest links of a folder.",
+        "operationId": "folder_links",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "path",
+            "description": "the folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LinkApiView"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [],
+        "summary": "Makes a guest link to a folder.",
+        "operationId": "make_folder_link",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "path",
+            "description": "the folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkApiView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/folders/{folder}/settings": {
+      "put": {
+        "tags": [],
+        "summary": "Sets a folder's settings: whom it is shown to, the kind and owner it offers, its retention rules.",
+        "operationId": "set_folder_settings",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "path",
+            "description": "the folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderSettingsView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/groups": {
+      "get": {
+        "tags": [],
+        "summary": "The groups of a space this device sees.",
+        "operationId": "groups",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GroupApiView"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [],
+        "summary": "Makes a group.",
+        "operationId": "make_group",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGroup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupApiView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/groups/{group}": {
+      "put": {
+        "tags": [],
+        "summary": "Renames a group, or lists it or not.",
+        "operationId": "change_group",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "path",
+            "description": "the group",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [],
+        "summary": "Removes a group; what was shown to it is no longer shown to its persons.",
+        "operationId": "remove_group",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "path",
+            "description": "the group",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/groups/{group}/persons": {
+      "post": {
+        "tags": [],
+        "summary": "Adds a person to a group.",
+        "operationId": "add_to_group",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "path",
+            "description": "the group",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/groups/{group}/persons/{person}": {
+      "delete": {
+        "tags": [],
+        "summary": "Takes a person out of a group.",
+        "operationId": "remove_from_group",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "path",
+            "description": "the group",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "person",
+            "in": "path",
+            "description": "the person",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2396,11 +3944,59 @@
         }
       }
     },
-    "/api/v1/spaces/{space}/labels": {
+    "/api/v1/spaces/{space}/links/{link}": {
+      "delete": {
+        "tags": [],
+        "summary": "Revokes a guest link.",
+        "operationId": "revoke_link",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "link",
+            "in": "path",
+            "description": "the link",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/lock-rules": {
       "get": {
         "tags": [],
-        "summary": "The labels used in a space, with how many documents outside the bin have each.",
-        "operationId": "labels",
+        "summary": "The lock rules of a space.",
+        "operationId": "lock_rules",
         "parameters": [
           {
             "name": "space",
@@ -2419,8 +4015,121 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/LabelCount"
+                    "$ref": "#/components/schemas/LockRuleView"
                   }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/lock-rules/{rule}": {
+      "put": {
+        "tags": [],
+        "summary": "Defines a lock rule, or defines it anew.",
+        "operationId": "define_lock_rule",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rule",
+            "in": "path",
+            "description": "the rule",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LockRuleView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [],
+        "summary": "Removes a lock rule; the locks it wrote stay.",
+        "operationId": "remove_lock_rule",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rule",
+            "in": "path",
+            "description": "the rule",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2490,7 +4199,7 @@
     "/api/v1/spaces/{space}/members/{member}": {
       "delete": {
         "tags": [],
-        "summary": "Removes a person or a single device, by identity or name; they get nothing written after.",
+        "summary": "Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go\nto the space, to another person, or – `erase` – are purged with their name.",
         "operationId": "remove_member",
         "parameters": [
           {
@@ -2510,8 +4219,184 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "leaving",
+            "in": "query",
+            "description": "`space` (default), `erase` – purge them and erase the name –, or another person's identity.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/members/{person}/name": {
+      "delete": {
+        "tags": [],
+        "summary": "Erases a person's name for good: their own, or – with `members` – anyone's.",
+        "operationId": "erase_name",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "person",
+            "in": "path",
+            "description": "the person",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/members/{person}/role": {
+      "put": {
+        "tags": [],
+        "summary": "Gives a person a role.",
+        "operationId": "give_role",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "person",
+            "in": "path",
+            "description": "the person",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/name": {
+      "put": {
+        "tags": [],
+        "summary": "Gives the person of this device a name the others read – erasable later.",
+        "operationId": "name_me",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonName"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {},
           "404": {
@@ -2523,7 +4408,252 @@
               }
             }
           },
-          "502": {
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/roles": {
+      "get": {
+        "tags": [],
+        "summary": "The roles of a space and what this device's person may do.",
+        "operationId": "roles",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolesView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/roles/{role}": {
+      "put": {
+        "tags": [],
+        "summary": "Defines a role, or defines it anew.",
+        "operationId": "define_role",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "description": "the role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [],
+        "summary": "Removes a role; who had it is a user, or as their devices may.",
+        "operationId": "remove_role",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "description": "the role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/settings": {
+      "get": {
+        "tags": [],
+        "summary": "The settings of a space.",
+        "operationId": "settings",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [],
+        "summary": "Sets the settings of a space.",
+        "operationId": "set_settings",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2849,6 +4979,30 @@
           "move"
         ]
       },
+      "AppliedView": {
+        "type": "object",
+        "description": "What applying the rules did.",
+        "required": [
+          "locked",
+          "binned"
+        ],
+        "properties": {
+          "binned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Documents put into the bin."
+          },
+          "locked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Documents locked."
+          }
+        }
+      },
       "AreaView": {
         "type": "object",
         "description": "A part of a page in thousandths of its width and height (0 to 1000, y from the top).",
@@ -2882,6 +5036,22 @@
             "format": "int32",
             "description": "The top edge.",
             "minimum": 0
+          }
+        }
+      },
+      "AudienceView": {
+        "type": "object",
+        "description": "Whom something is shown to besides its owner: no grants – private.",
+        "required": [
+          "grants"
+        ],
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantView"
+            },
+            "description": "The grants."
           }
         }
       },
@@ -3044,7 +5214,9 @@
           "id",
           "title",
           "kind_confirmed",
-          "labels",
+          "owner",
+          "private",
+          "locked",
           "date",
           "added",
           "trashed",
@@ -3085,12 +5257,17 @@
             "type": "boolean",
             "description": "Whether a person confirmed the kind."
           },
-          "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The labels, in order."
+          "locked": {
+            "type": "boolean",
+            "description": "Whether a lock holds on it."
+          },
+          "owner": {
+            "type": "string",
+            "description": "Whose it is: `space` or a person's identity."
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Whether it is shown to nobody but its owner."
           },
           "reading": {
             "$ref": "#/components/schemas/ReadStateView",
@@ -3125,9 +5302,16 @@
             "type": "object",
             "required": [
               "fields",
-              "versions"
+              "versions",
+              "folders",
+              "audience",
+              "locks"
             ],
             "properties": {
+              "audience": {
+                "$ref": "#/components/schemas/AudienceView",
+                "description": "Whom it is shown to besides its owner."
+              },
               "fields": {
                 "type": "array",
                 "items": {
@@ -3135,12 +5319,26 @@
                 },
                 "description": "The fields, in the order of their keys."
               },
+              "folders": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FolderRef"
+                },
+                "description": "The folders it is in that this device can read."
+              },
               "kind_suggestion": {
                 "type": [
                   "string",
                   "null"
                 ],
                 "description": "The kind suggested, while one is not confirmed."
+              },
+              "locks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LockView"
+                },
+                "description": "The locks that hold, the oldest first."
               },
               "title_suggestion": {
                 "type": [
@@ -3160,6 +5358,45 @@
           }
         ],
         "description": "A document with everything about it."
+      },
+      "DueView": {
+        "type": "object",
+        "description": "What is due under a rule.",
+        "required": [
+          "document",
+          "what"
+        ],
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "The document."
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why."
+          },
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The lock rule."
+          },
+          "what": {
+            "type": "string",
+            "description": "`lock` by a lock rule, or `bin` by a folder's retention rule."
+          }
+        }
       },
       "FieldChange": {
         "type": "object",
@@ -3422,6 +5659,227 @@
         ],
         "description": "A way to find the value of a field in the text of a document."
       },
+      "FolderApiView": {
+        "type": "object",
+        "description": "A folder.",
+        "required": [
+          "id",
+          "name",
+          "owner",
+          "settings",
+          "documents",
+          "folders"
+        ],
+        "properties": {
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The documents filed into it that this device can read."
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The folders placed into it."
+          },
+          "id": {
+            "type": "string",
+            "description": "Its identity."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "owner": {
+            "type": "string",
+            "description": "Whose it is: `space` or a person's identity."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FolderSettingsView",
+            "description": "Its settings."
+          }
+        }
+      },
+      "FolderChoice": {
+        "type": "object",
+        "description": "A folder to file into or place into.",
+        "required": [
+          "folder"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "The folder."
+          }
+        }
+      },
+      "FolderName": {
+        "type": "object",
+        "description": "A folder's new name.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name."
+          }
+        }
+      },
+      "FolderRef": {
+        "type": "object",
+        "description": "A folder by its identity and name.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its identity."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          }
+        }
+      },
+      "FolderSettingsView": {
+        "type": "object",
+        "description": "The settings of a folder, which its documents inherit.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/AudienceView",
+            "description": "Whom the folder and what is filed into it are shown to.",
+            "default": {
+              "grants": []
+            }
+          },
+          "default_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The kind suggested for documents filed into it.",
+            "default": null
+          },
+          "default_owner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfferName",
+                "description": "Whose documents added into it are."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "retention": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionView"
+            },
+            "description": "When its documents go into the bin.",
+            "default": []
+          }
+        }
+      },
+      "GrantView": {
+        "type": "object",
+        "description": "Showing something to the space, a person or a group, maybe until a day.",
+        "required": [
+          "to"
+        ],
+        "properties": {
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group, with `to: group`."
+          },
+          "person": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person, with `to: person`."
+          },
+          "to": {
+            "$ref": "#/components/schemas/ToName",
+            "description": "Whom."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last day, `YYYY-MM-DD`."
+          }
+        }
+      },
+      "GroupApiView": {
+        "type": "object",
+        "description": "A group of persons.",
+        "required": [
+          "id",
+          "name",
+          "persons",
+          "open",
+          "listed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its identity."
+          },
+          "listed": {
+            "type": "boolean",
+            "description": "Whether it is listed for everyone in the space."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Whether this device holds its key – it can change it."
+          },
+          "persons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its persons, as far as this device can see."
+          }
+        }
+      },
+      "GroupChange": {
+        "type": "object",
+        "description": "A change of a group: a new name, being listed or not.",
+        "properties": {
+          "listed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it is listed.",
+            "default": null
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new name.",
+            "default": null
+          }
+        }
+      },
       "Imported": {
         "type": "object",
         "description": "How many kinds an import changed.",
@@ -3607,35 +6065,59 @@
           }
         }
       },
-      "LabelChange": {
+      "LinkApiView": {
         "type": "object",
-        "description": "A label to add.",
+        "description": "A guest link.",
         "required": [
-          "label"
+          "id",
+          "path",
+          "password",
+          "download",
+          "made"
         ],
         "properties": {
-          "label": {
+          "download": {
+            "type": "boolean",
+            "description": "Whether the guest may download the files."
+          },
+          "expires": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last day it can be opened."
+          },
+          "id": {
             "type": "string",
-            "description": "Not empty, at most 100 characters."
-          }
-        }
-      },
-      "LabelCount": {
-        "type": "object",
-        "description": "A label and how many documents outside the bin have it.",
-        "required": [
-          "label",
-          "documents"
-        ],
-        "properties": {
-          "documents": {
+            "description": "Its identity."
+          },
+          "made": {
             "type": "integer",
-            "description": "How many documents have it.",
+            "format": "int64",
+            "description": "When it was made, in milliseconds since 1970.",
             "minimum": 0
           },
-          "label": {
+          "made_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person who made it."
+          },
+          "password": {
+            "type": "boolean",
+            "description": "Whether it has a password."
+          },
+          "path": {
             "type": "string",
-            "description": "The label."
+            "description": "Its address on a server of the space that serves guests (`aktujo serve --guests`): `/g/<id>/<secret>`."
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The revision it shows, `sha256:…`; none: always the current one."
           }
         }
       },
@@ -3665,6 +6147,109 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "LockRuleView": {
+        "type": "object",
+        "description": "A lock rule: documents are locked a number of days after a date.",
+        "required": [
+          "id",
+          "scope",
+          "days",
+          "from",
+          "reason",
+          "new_revisions"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "After how many days.",
+            "minimum": 0
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `scope: folder`, the folder."
+          },
+          "from": {
+            "$ref": "#/components/schemas/SinceName",
+            "description": "From when."
+          },
+          "id": {
+            "type": "string",
+            "description": "Its identity."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `from: field`, the field."
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `scope: kind`, the kind."
+          },
+          "new_revisions": {
+            "type": "boolean",
+            "description": "Whether a locked document may get new revisions."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, for people."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeName",
+            "description": "What it applies to."
+          }
+        }
+      },
+      "LockView": {
+        "type": "object",
+        "description": "A lock on a document.",
+        "required": [
+          "id",
+          "revision",
+          "reason",
+          "new_revisions",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was written, in milliseconds since 1970.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Its identity."
+          },
+          "new_revisions": {
+            "type": "boolean",
+            "description": "Whether the document may get new revisions while it holds."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why."
+          },
+          "revision": {
+            "type": "string",
+            "description": "The revision it fixes, `sha256:…`."
+          },
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The lock rule that wrote it."
           }
         }
       },
@@ -3716,6 +6301,9 @@
         "description": "A person of a space with their devices.",
         "required": [
           "person",
+          "named",
+          "role",
+          "rights",
           "you",
           "devices"
         ],
@@ -3734,13 +6322,79 @@
             ],
             "description": "The name the person was given, if any."
           },
+          "named": {
+            "type": "boolean",
+            "description": "Whether the name can be erased: the person gave it themselves."
+          },
           "person": {
             "type": "string",
             "description": "The person's identity."
           },
+          "rights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RightName"
+            },
+            "description": "What the role allows, as far as the person's devices may too."
+          },
+          "role": {
+            "type": "string",
+            "description": "The person's role."
+          },
           "you": {
             "type": "boolean",
             "description": "Whether it is the person of this device."
+          }
+        }
+      },
+      "NewFolder": {
+        "type": "object",
+        "description": "A new folder.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "inside": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder to place it into."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whose it is: `space` (default) or this person's identity."
+          }
+        }
+      },
+      "NewGroup": {
+        "type": "object",
+        "description": "A new group.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "listed": {
+            "type": "boolean",
+            "description": "Whether to list it for everyone in the space."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "persons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its persons."
           }
         }
       },
@@ -3771,6 +6425,58 @@
           "name": {
             "type": "string",
             "description": "The name people read."
+          }
+        }
+      },
+      "NewLink": {
+        "type": "object",
+        "description": "A new guest link.",
+        "properties": {
+          "download": {
+            "type": "boolean",
+            "description": "Whether the guest may download the files.",
+            "default": false
+          },
+          "exactly_this": {
+            "type": "boolean",
+            "description": "Show exactly what it is now, not always the current revision.",
+            "default": false
+          },
+          "expires": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last day it can be opened, `YYYY-MM-DD`.",
+            "default": null
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A password the guest must give.",
+            "default": null
+          }
+        }
+      },
+      "NewLock": {
+        "type": "object",
+        "description": "A new lock.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "new_revisions": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the document may get new revisions; none: as the space says."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, for people."
           }
         }
       },
@@ -3812,6 +6518,35 @@
             "description": "Whether its subfolders are looked at too; by default not."
           }
         }
+      },
+      "OfferName": {
+        "type": "string",
+        "description": "Whose new documents are.",
+        "enum": [
+          "adder",
+          "space"
+        ]
+      },
+      "OwnerChange": {
+        "type": "object",
+        "description": "A new owner.",
+        "required": [
+          "owner"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "`space` or a person's identity."
+          }
+        }
+      },
+      "OwnersName": {
+        "type": "string",
+        "description": "Whether persons choose whose a new document is, or every document is the space's.",
+        "enum": [
+          "chosen",
+          "space"
+        ]
       },
       "PageText": {
         "type": "object",
@@ -3871,6 +6606,32 @@
           "members",
           "purge"
         ]
+      },
+      "PersonChoice": {
+        "type": "object",
+        "description": "A person to add.",
+        "required": [
+          "person"
+        ],
+        "properties": {
+          "person": {
+            "type": "string",
+            "description": "The person's identity."
+          }
+        }
+      },
+      "PersonName": {
+        "type": "object",
+        "description": "The name of the person of this device.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name."
+          }
+        }
       },
       "PlanView": {
         "type": "object",
@@ -4104,6 +6865,217 @@
           }
         }
       },
+      "RetentionView": {
+        "type": "object",
+        "description": "A retention rule of a folder: its documents go into the bin a number of days after a date.",
+        "required": [
+          "days",
+          "from",
+          "reason"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "After how many days.",
+            "minimum": 0
+          },
+          "from": {
+            "$ref": "#/components/schemas/SinceName",
+            "description": "From when."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `from: field`, the field."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, for people."
+          }
+        }
+      },
+      "RevisionField": {
+        "type": "object",
+        "description": "A confirmed field of a revision.",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key."
+          },
+          "value": {
+            "$ref": "#/components/schemas/ValueView",
+            "description": "The value."
+          }
+        }
+      },
+      "RevisionFile": {
+        "type": "object",
+        "description": "A file of a revision.",
+        "required": [
+          "name",
+          "media_type",
+          "size",
+          "sha256"
+        ],
+        "properties": {
+          "media_type": {
+            "type": "string",
+            "description": "Its media type."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Its hash, `sha256:…`."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its size in bytes.",
+            "minimum": 0
+          }
+        }
+      },
+      "RevisionView": {
+        "type": "object",
+        "description": "A revision as its snapshot holds it.",
+        "required": [
+          "document",
+          "title",
+          "fields",
+          "files"
+        ],
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "The document."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevisionField"
+            },
+            "description": "Its fields with a confirmed value."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevisionFile"
+            },
+            "description": "Its files, in order."
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its confirmed kind."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          }
+        }
+      },
+      "RightName": {
+        "type": "string",
+        "description": "A right in a space.",
+        "enum": [
+          "read",
+          "write",
+          "members",
+          "roles",
+          "groups",
+          "share",
+          "link",
+          "lock",
+          "unlock",
+          "purge"
+        ]
+      },
+      "RoleChoice": {
+        "type": "object",
+        "description": "A role to give a person.",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "description": "The role's identity."
+          }
+        }
+      },
+      "RoleView": {
+        "type": "object",
+        "description": "A role: a name for a set of rights.",
+        "required": [
+          "id",
+          "name",
+          "rights"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its identity: lower case letters, digits and `-`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name people read."
+          },
+          "rights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RightName"
+            },
+            "description": "What it allows."
+          }
+        }
+      },
+      "RolesView": {
+        "type": "object",
+        "description": "The roles of a space, and what the person of this device may do.",
+        "required": [
+          "roles"
+        ],
+        "properties": {
+          "mine": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RightName"
+            },
+            "description": "What the person of this device may do here; none while the device waits to be taken in."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleView"
+            },
+            "description": "The roles: `admin`, `user` and `guest` unless defined anew, and any defined."
+          }
+        }
+      },
+      "ScopeName": {
+        "type": "string",
+        "description": "What a lock rule applies to.",
+        "enum": [
+          "all",
+          "kind",
+          "folder"
+        ]
+      },
       "SearchRequest": {
         "type": "object",
         "description": "What to look for; every part may be left out.",
@@ -4112,6 +7084,14 @@
             "$ref": "#/components/schemas/BinView",
             "description": "Where in the bin to look.",
             "default": "outside"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Folders a document must all be in, directly or below.",
+            "default": []
           },
           "from": {
             "type": [
@@ -4128,14 +7108,6 @@
             ],
             "description": "The kind – confirmed, or else suggested.",
             "default": null
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Labels a document must all have.",
-            "default": []
           },
           "limit": {
             "type": [
@@ -4168,6 +7140,53 @@
             "default": ""
           }
         }
+      },
+      "SettingsView": {
+        "type": "object",
+        "description": "The settings of a space.",
+        "required": [
+          "owners",
+          "private_documents",
+          "audience",
+          "new_revisions"
+        ],
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/AudienceView",
+            "description": "Whom new documents are shown to."
+          },
+          "new_revisions": {
+            "type": "boolean",
+            "description": "Whether a locked document may get new revisions, unless a lock says otherwise."
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfferName",
+                "description": "With `owners: chosen`, what is offered."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owners": {
+            "$ref": "#/components/schemas/OwnersName",
+            "description": "Whose new documents are."
+          },
+          "private_documents": {
+            "type": "boolean",
+            "description": "Whether a person may keep documents nobody else is shown."
+          }
+        }
+      },
+      "SinceName": {
+        "type": "string",
+        "description": "When a rule counts from.",
+        "enum": [
+          "added",
+          "field"
+        ]
       },
       "SourceSwitch": {
         "type": "object",
@@ -4586,6 +7605,15 @@
             "description": "Not empty, at most 200 characters."
           }
         }
+      },
+      "ToName": {
+        "type": "string",
+        "description": "Whom a grant shows something to.",
+        "enum": [
+          "space",
+          "person",
+          "group"
+        ]
       },
       "ValueView": {
         "oneOf": [

@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: MIT
-//! The domain of aktujo: its types and rules, without I/O – what a title, a label and the name of a space may be,
-//! and the events of the program that are not about documents (`aktujo-doc` holds those).
+//! The domain of aktujo: its types and rules, without I/O – what a title and the name of a space may be, who may do
+//! what ([`access`]), and the events of the program that are not about documents (`aktujo-doc` holds those): of the
+//! space stream, of folders, groups, persons' names and guest links.
 
 use kernoid_base::Sha256Hash;
-use kernoid_crypt::Domain;
+use kernoid_crypt::{
+    Domain,
+    stream::{PersonId, StreamId},
+};
 use serde::{Deserialize, Serialize};
+
+pub mod access;
+
+pub use access::{
+    ADMIN, AccessError, Audience, FolderSettings, GUEST, Grant, LockRule, Offer, Owner, Owners, RetentionRule, Right,
+    Role, Scope, Since, SpaceSettings, To, USER, builtin_roles, day_of, days_of, is_day, role_id,
+};
 
 /// aktujo's labels of key derivation, wrapping and signed requests (`docs/rfc/0012-on-kernoid.md`): keys of aktujo open
 /// nothing of kernoid's or another program's. The only place aktujo names them.
@@ -12,8 +23,6 @@ pub const CRYPT_DOMAIN: Domain = Domain { label: "aktujo/crypt", scheme: "aktujo
 
 /// The longest title, in characters.
 pub const TITLE_MAX: usize = 200;
-/// The longest label, in characters.
-pub const LABEL_MAX: usize = 100;
 /// The longest name of a space, in characters.
 pub const SPACE_NAME_MAX: usize = 100;
 
@@ -26,12 +35,6 @@ pub enum DomainError {
     /// A title longer than [`TITLE_MAX`].
     #[error("the title is longer than {TITLE_MAX} characters")]
     LongTitle,
-    /// A label with nothing in it.
-    #[error("the label is empty")]
-    EmptyLabel,
-    /// A label longer than [`LABEL_MAX`].
-    #[error("the label is longer than {LABEL_MAX} characters")]
-    LongLabel,
     /// A name of a space with nothing in it.
     #[error("the name of the space is empty")]
     EmptySpaceName,
@@ -59,11 +62,6 @@ fn checked(text: &str, max: usize, empty: DomainError, long: DomainError) -> Res
 /// A title as it is kept: trimmed, one space between words, and checked.
 pub fn title(text: &str) -> Result<String, DomainError> {
     checked(text, TITLE_MAX, DomainError::EmptyTitle, DomainError::LongTitle)
-}
-
-/// A label as it is kept: trimmed, one space between words, and checked. Labels differ in case: `Tax` is not `tax`.
-pub fn label(text: &str) -> Result<String, DomainError> {
-    checked(text, LABEL_MAX, DomainError::EmptyLabel, DomainError::LongLabel)
 }
 
 /// The name of a space as it is kept: trimmed, one space between words, and checked.
@@ -121,7 +119,8 @@ pub fn title_of_file(name: &str) -> String {
     title(stem).or_else(|_| title(name)).unwrap_or_else(|_| "Document".to_owned())
 }
 
-/// What happens to a space itself – the payload of an event in its log, beside the events about documents.
+/// What happens to a space itself – the payload of an event in its space stream, beside the events about kinds.
+/// Every device checks each against the rights its author's person had when it was written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpaceEvent {
@@ -130,10 +129,222 @@ pub enum SpaceEvent {
         /// The name.
         name: String,
     },
+    /// The settings of the space, all of them; the latest holds. Needs `roles`.
+    SpaceSettings {
+        /// The settings.
+        settings: SpaceSettings,
+    },
+    /// A role defined, or defined anew – also one aktujo comes with. Needs `roles`.
+    RoleDefined {
+        /// The role.
+        role: Role,
+    },
+    /// A role removed; persons who had it get the role `user` – or `guest` if their devices may not write. Needs
+    /// `roles`.
+    RoleRemoved {
+        /// The role's identity.
+        role: String,
+    },
+    /// A role given to a person. Needs `roles`; the founder's person is an admin until given another.
+    RoleGiven {
+        /// The person.
+        person: PersonId,
+        /// The role's identity.
+        role: String,
+    },
+    /// A lock rule defined, or defined anew. Needs `lock`.
+    LockRuleDefined {
+        /// The rule.
+        rule: LockRule,
+    },
+    /// A lock rule removed; the locks it wrote stay. Needs `lock`.
+    LockRuleRemoved {
+        /// The rule's identity.
+        rule: String,
+    },
+    /// A group listed in the space with its name: every member sees that it is there and what it is called; who is in
+    /// it, only its persons see. A group not listed is hidden. Needs `groups`.
+    GroupListed {
+        /// The group's stream.
+        group: StreamId,
+        /// Its name.
+        name: String,
+    },
+    /// A group no longer listed – hidden, or removed. Needs `groups`.
+    GroupUnlisted {
+        /// The group's stream.
+        group: StreamId,
+    },
+    /// Where a person's name is: a stream of its own, so that the name can be erased by purging it. Written by a
+    /// device of the person, or with `members`.
+    PersonNameKept {
+        /// The person.
+        person: PersonId,
+        /// The stream that holds the name.
+        stream: StreamId,
+    },
+    /// A stream purged – a document, a folder, a person's name: what stays of it is that it was, by whom and when.
+    Purged {
+        /// The stream.
+        stream: StreamId,
+    },
 }
 
 /// The kinds of event of [`SpaceEvent`].
-pub const SPACE_KINDS: [&str; 1] = ["space_named"];
+pub const SPACE_KINDS: [&str; 11] = [
+    "space_named",
+    "space_settings",
+    "role_defined",
+    "role_removed",
+    "role_given",
+    "lock_rule_defined",
+    "lock_rule_removed",
+    "group_listed",
+    "group_unlisted",
+    "person_name_kept",
+    "purged",
+];
+
+/// What happens to a folder – the payload of an event in the folder's own stream (`docs/rfc/0008-visibility.md`,
+/// section 3). A folder is known by its stream; documents and folders in it are linked below it, so that whoever opens
+/// the folder opens them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FolderEvent {
+    /// The folder was made – the first event of its stream.
+    FolderMade {
+        /// Whom it belongs to.
+        owner: Owner,
+    },
+    /// It got a name; the latest holds.
+    FolderNamed {
+        /// The name.
+        name: String,
+    },
+    /// Its settings, all of them; the latest holds.
+    FolderSettings {
+        /// The settings.
+        settings: FolderSettings,
+    },
+    /// A document filed into it.
+    DocumentFiled {
+        /// The document's stream.
+        document: StreamId,
+    },
+    /// A document taken out of it.
+    DocumentUnfiled {
+        /// The document's stream.
+        document: StreamId,
+    },
+    /// A folder placed into it.
+    FolderPlaced {
+        /// The folder placed – its stream.
+        folder: StreamId,
+    },
+    /// A folder taken out of it.
+    FolderUnplaced {
+        /// The folder – its stream.
+        folder: StreamId,
+    },
+    /// The folder removed: what it held stays, only no longer in it.
+    FolderRemoved,
+}
+
+/// The kinds of event of [`FolderEvent`].
+pub const FOLDER_KINDS: [&str; 8] = [
+    "folder_made",
+    "folder_named",
+    "folder_settings",
+    "document_filed",
+    "document_unfiled",
+    "folder_placed",
+    "folder_unplaced",
+    "folder_removed",
+];
+
+/// What happens to a group besides its persons (kernoid's audience event): its name, in its own stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GroupEvent {
+    /// The group got a name; the latest holds.
+    GroupNamed {
+        /// The name.
+        name: String,
+    },
+    /// The group removed: nothing is shown to it any more.
+    GroupRemoved,
+}
+
+/// The kinds of event of [`GroupEvent`].
+pub const GROUP_KINDS: [&str; 2] = ["group_named", "group_removed"];
+
+/// A person's name, in a stream of its own ([`SpaceEvent::PersonNameKept`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PersonEvent {
+    /// The name people call the person by; the latest holds.
+    PersonNamed {
+        /// The person.
+        person: PersonId,
+        /// The name.
+        name: String,
+    },
+}
+
+/// The kinds of event of [`PersonEvent`].
+pub const PERSON_KINDS: [&str; 1] = ["person_named"];
+
+/// What a guest link shows (`docs/rfc/0008-visibility.md`, section 8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "shows", rename_all = "snake_case")]
+pub enum Shows {
+    /// Always the current revision – of the document, or of every document in the folder.
+    Current,
+    /// One revision, exactly: of a document, its snapshot; of a folder, a snapshot of what it held then.
+    Revision {
+        /// The hash of the snapshot.
+        revision: Sha256Hash,
+    },
+}
+
+/// A guest link: shows a document or a folder to someone who is not a person of the space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    /// Its identity – part of its address.
+    pub id: String,
+    /// The secret of its address, hexadecimal: whoever sees the document sees it, nobody else.
+    pub secret: String,
+    /// What it shows.
+    #[serde(flatten)]
+    pub shows: Shows,
+    /// The last day it can be opened, `YYYY-MM-DD`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<String>,
+    /// The password, as an Argon2id hash in the PHC format; none: no password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    /// Whether the guest may download the files, not only view them.
+    pub download: bool,
+}
+
+/// A guest link made or revoked – in the stream of the document or folder it shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LinkEvent {
+    /// A link made. Needs `link`, or the owner.
+    LinkMade {
+        /// The link.
+        link: Link,
+    },
+    /// A link revoked. Its maker, the owner, or `share`.
+    LinkRevoked {
+        /// Its identity.
+        link: String,
+    },
+}
+
+/// The kinds of event of [`LinkEvent`].
+pub const LINK_KINDS: [&str; 2] = ["link_made", "link_revoked"];
 
 /// Where the bytes of an original are: the event that follows keeping one in a document's stream
 /// (`docs/rfc/0012-on-kernoid.md`, section 2). kernoid seals an original with the stream's key and keeps it in parts;
@@ -175,9 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn labels_and_names_are_checked() {
-        assert_eq!(label(" Tax "), Ok("Tax".to_owned()));
-        assert_eq!(label(""), Err(DomainError::EmptyLabel));
+    fn names_are_checked() {
         assert_eq!(space_name(&"y".repeat(SPACE_NAME_MAX + 1)), Err(DomainError::LongSpaceName));
     }
 
@@ -196,6 +405,33 @@ mod tests {
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json, serde_json::json!({"kind": "space_named", "name": "Home"}));
         assert_eq!(json["kind"], SPACE_KINDS[0]);
+        let given = SpaceEvent::RoleGiven { person: PersonId::generate(), role: ADMIN.into() };
+        let json = serde_json::to_value(&given).unwrap();
+        assert_eq!(json["kind"], "role_given");
+        assert_eq!(serde_json::from_value::<SpaceEvent>(json).unwrap(), given);
+    }
+
+    #[test]
+    fn folder_and_link_events_read_as_written() {
+        let filed = FolderEvent::DocumentFiled { document: StreamId::generate() };
+        let json = serde_json::to_value(&filed).unwrap();
+        assert!(FOLDER_KINDS.contains(&json["kind"].as_str().unwrap()));
+        assert_eq!(serde_json::from_value::<FolderEvent>(json).unwrap(), filed);
+        let made = FolderEvent::FolderMade { owner: Owner::Space };
+        assert_eq!(serde_json::to_value(&made).unwrap(), serde_json::json!({"kind": "folder_made", "owner": "space"}));
+        let link = LinkEvent::LinkMade {
+            link: Link {
+                id: "l1".into(),
+                secret: "00".into(),
+                shows: Shows::Current,
+                expires: None,
+                password: None,
+                download: false,
+            },
+        };
+        let json = serde_json::to_value(&link).unwrap();
+        assert_eq!((json["kind"].as_str(), json["link"]["shows"].as_str()), (Some("link_made"), Some("current")));
+        assert_eq!(serde_json::from_value::<LinkEvent>(json).unwrap(), link);
     }
 
     #[test]

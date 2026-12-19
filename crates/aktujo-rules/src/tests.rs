@@ -159,7 +159,7 @@ fn reads_the_fields_of_a_kind_given() {
 
 #[test]
 fn writes_suggestions_only_where_they_add_something() {
-    use aktujo_doc::{Documents, Original};
+    use aktujo_doc::{Audience, Documents, Original, Owner};
     use kernoid_base::Sha256Hash;
     use kernoid_log::{Clock, DeviceId, Log};
 
@@ -179,7 +179,16 @@ fn writes_suggestions_only_where_they_add_something() {
         origin,
     };
     for (ms, event) in [
-        (1, DocumentEvent::DocumentAdded { document: id.clone(), title: "Strom".into(), original }),
+        (
+            1,
+            DocumentEvent::DocumentAdded {
+                document: id.clone(),
+                title: "Strom".into(),
+                original,
+                owner: Owner::Space,
+                audience: Audience::space(),
+            },
+        ),
         // A person gave the total; OCR suggested the same number the rules find.
         (2, field("total", money("120.00"), Origin::Confirmed)),
         (3, field("number", text("2026-0042"), Origin::Suggested { source: Source::Ocr })),

@@ -38,6 +38,7 @@ asks once: *More info → Run anyway*.
 
 ```sh
 aktujo serve                   # the archive in the browser, on http://127.0.0.1:8071
+aktujo serve --guests 0.0.0.0:8073   # and the pages of guest links, for people outside the space
 aktujo tui                     # the same archive in the terminal
 aktujo --help                  # every command
 ```

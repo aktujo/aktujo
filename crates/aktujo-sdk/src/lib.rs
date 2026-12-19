@@ -21,15 +21,16 @@ use std::{
 };
 
 use aktujo_core::{
-    DomainError, ORIGINAL_KINDS, OriginalEvent, SPACE_KINDS, SpaceEvent, device_name, label, space_name, title,
-    title_of_file,
+    AccessError, DomainError, GROUP_KINDS, LINK_KINDS, ORIGINAL_KINDS, OriginalEvent, PERSON_KINDS, PersonEvent,
+    SPACE_KINDS, SpaceEvent, device_name, space_name, title, title_of_file,
 };
 use aktujo_doc::{
     DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Origin, Original, Skipped, ValueError,
 };
 use kernoid_blob::{BlobError, Blobs, FolderBlobs, MemoryBlobs};
-use kernoid_crypt::{RecoveryCode, stream::StreamId};
-use kernoid_log::{DeviceId, Log};
+use kernoid_crypt::RecoveryCode;
+pub use kernoid_crypt::stream::{PersonId, StreamId};
+use kernoid_log::{DeviceId, Hlc, Log};
 use kernoid_spaces::{
     SyncError, now_ms,
     store::streams::Parent,
@@ -38,22 +39,31 @@ use kernoid_spaces::{
 };
 use serde::{Deserialize, Serialize};
 
+mod access;
 mod catalog;
 mod exporting;
+mod folders;
+mod guests;
 mod importing;
 #[cfg(feature = "scan")]
 mod improving;
 mod keys;
+mod locks;
 #[cfg(feature = "ocr")]
 mod models;
 mod reading;
 mod search;
+mod sharing;
 mod syncing;
 mod watching;
 
-pub use aktujo_core::{CRYPT_DOMAIN, kind_id};
+pub use aktujo_core::{
+    ADMIN, Audience, CRYPT_DOMAIN, FolderSettings, GUEST, Grant, LockRule, Offer, Owner, Owners, RetentionRule, Right,
+    Role, Scope, Shows, Since, SpaceSettings, To, USER, kind_id,
+};
 pub use aktujo_doc::{
-    Conflict, Document, DocumentId, FieldDef, FieldType, Find, Kind, Reading, TemplateRef, Value, Version, Weighted,
+    Conflict, Document, DocumentId, FieldDef, FieldType, Find, Held, Kind, Lock, Reading, Revision, TemplateRef, Value,
+    Version, Weighted,
 };
 pub use aktujo_extract::{Extraction, Line, Method, Page};
 pub use catalog::{
@@ -61,6 +71,8 @@ pub use catalog::{
     Source, SourceInfo, Standing, Step, Template, fetch_catalog, fetch_template, source_url, template_of_file,
 };
 pub use exporting::{Exported, Folder, Sink, Zip, export, export_name};
+pub use folders::FolderView;
+pub use guests::{GuestDocument, GuestError, GuestFile, GuestView};
 pub use importing::{Files, FolderFiles, Imported, ZipFiles, import, import_error};
 #[cfg(feature = "scan")]
 pub use improving::{
@@ -74,8 +86,10 @@ pub use kernoid_spaces::streams::StreamsReport as SyncReport;
 #[cfg(feature = "system-keys")]
 pub use keys::SystemKeys;
 pub use keys::{FileKeys, KeyError, KeyStore, MemoryKeys};
+pub use locks::{Due, Leaving, RuleApplied};
 pub use reading::{Job, ReadState, Reader, Worker, read_all};
 pub use search::{Bin, Hit, Part, Search, date_of};
+pub use sharing::{GroupView, LinkView, Target};
 pub use syncing::Syncer;
 pub use watching::{ADDED, After, Looks, Watch, Watched, Watcher, look, media_type_of};
 
@@ -126,6 +140,9 @@ pub enum AppError {
     /// A folder to watch that is not one of this device.
     #[error("{0}")]
     Watch(String),
+    /// A role, an audience, a name or a rule that is not valid.
+    #[error(transparent)]
+    Access(#[from] AccessError),
     /// A file that cannot be improved, or a page it does not have.
     #[error("improving: {0}")]
     Scan(String),
@@ -169,7 +186,7 @@ impl From<io::Error> for AppError {
 
 /// What a data folder says about itself; not secret – the secret is in the key store.
 #[derive(Debug, Serialize, Deserialize)]
-struct FolderInfo {
+struct DataFolder {
     /// The version of this description.
     format: u32,
     /// The device name this folder writes events under.
@@ -187,6 +204,18 @@ pub struct NewFile<'a> {
     pub media_type: &'a str,
     /// The bytes.
     pub bytes: &'a [u8],
+}
+
+/// How a new document is added: whose it is, whom it is shown to, into which folder. Left out: as the space and the
+/// folder say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Adding {
+    /// Whose it is: the space, or the person of this device.
+    pub owner: Option<Owner>,
+    /// Whom it is shown to besides its owner.
+    pub audience: Option<Audience>,
+    /// A folder to file it into.
+    pub folder: Option<StreamId>,
 }
 
 /// What adding a file did.
@@ -236,8 +265,14 @@ pub struct Synced {
 pub struct Member {
     /// The person's identity.
     pub person: String,
-    /// The name the person was given, if any.
+    /// The name the person was given, if any: their own name, erasable – or else what their first device was called.
     pub name: Option<String>,
+    /// Whether the person's name can be erased: it is in a stream of its own.
+    pub named: bool,
+    /// The person's role.
+    pub role: String,
+    /// What the role allows.
+    pub rights: BTreeSet<Right>,
     /// The devices of the person.
     pub devices: Vec<MemberDevice>,
     /// Whether it is the person of this device.
@@ -271,14 +306,29 @@ struct View {
     kind_skipped: Vec<KindSkipped>,
     /// The stream of each document.
     streams: BTreeMap<DocumentId, StreamId>,
+    /// The document of each document stream.
+    by_stream: BTreeMap<StreamId, DocumentId>,
     /// Where the bytes of each original are: the stream it was kept in and its parts there.
     originals: BTreeMap<Sha256Hash, (StreamId, Vec<Sha256Hash>)>,
+    /// Rights, roles, settings and rules.
+    access: access::Access,
+    /// The folders this device can open.
+    folders: BTreeMap<StreamId, FolderView>,
+    /// The groups this device can open.
+    groups: BTreeMap<StreamId, GroupView>,
+    /// The names of persons, from their streams.
+    names: BTreeMap<PersonId, String>,
+    /// The guest links of documents and folders.
+    links: BTreeMap<String, LinkView>,
+    /// Events about folders, groups and links that were not allowed.
+    refused: Vec<(kernoid_log::EventHash, String)>,
 }
 
 /// One workspace: the data and what can be done with it.
-#[derive(Debug)]
 pub struct Workspace {
     streams: Streams,
+    /// The originals, sealed – to remove those of a purged stream.
+    blobs: Arc<dyn Blobs>,
     /// The device name events are written under.
     device: DeviceId,
     views: BTreeMap<SpaceId, View>,
@@ -288,6 +338,15 @@ pub struct Workspace {
     synced: BTreeMap<SpaceId, Synced>,
     /// How the last look at each watched folder went.
     watched: BTreeMap<(SpaceId, std::path::PathBuf), Watched>,
+}
+
+impl std::fmt::Debug for Workspace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Workspace")
+            .field("device", &self.device)
+            .field("spaces", &self.views.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for Workspace {
@@ -307,7 +366,8 @@ impl Workspace {
         let device: DeviceId =
             device.parse().map_err(|_| AppError::Folder(format!("{device:?} is not a device name")))?;
         let store = EventStore::in_memory()?;
-        Self::on(Streams::open(CRYPT_DOMAIN, device.clone(), store).with_blobs(Arc::new(MemoryBlobs::new())), device)
+        let blobs: Arc<dyn Blobs> = Arc::new(MemoryBlobs::new());
+        Self::on(Streams::open(CRYPT_DOMAIN, device.clone(), store).with_blobs(blobs.clone()), blobs, device)
     }
 
     /// The workspace in the data folder `folder`, made if it is not there: the database encrypted with SQLCipher,
@@ -315,7 +375,7 @@ impl Workspace {
     pub fn open(folder: &Path, keys: &dyn KeyStore) -> Result<Self, AppError> {
         fs::create_dir_all(folder)?;
         let info_path = folder.join(FOLDER);
-        let info: FolderInfo = match fs::read(&info_path) {
+        let info: DataFolder = match fs::read(&info_path) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map_err(|e| AppError::Folder(format!("{} cannot be read: {e}", info_path.display())))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -324,7 +384,7 @@ impl Workspace {
                 }
                 let device: [u8; 4] = kernoid_base::random();
                 let key: [u8; 16] = kernoid_base::random();
-                let info = FolderInfo {
+                let info = DataFolder {
                     format: FORMAT,
                     device: format!("device-{}", hex::encode(device)).parse().expect("a valid device name"),
                     key: hex::encode(key),
@@ -360,12 +420,13 @@ impl Workspace {
         let store = EventStore::open_encrypted(&folder.join(DATABASE), &derived.database)?;
         // kernoid seals every original with its stream's key; the folder holds them as they are.
         let blobs: Arc<dyn Blobs> = Arc::new(FolderBlobs::open(&folder.join(ORIGINALS))?);
-        Self::on(Streams::open(CRYPT_DOMAIN, info.device.clone(), store).with_blobs(blobs), info.device)
+        Self::on(Streams::open(CRYPT_DOMAIN, info.device.clone(), store).with_blobs(blobs.clone()), blobs, info.device)
     }
 
-    fn on(streams: Streams, device: DeviceId) -> Result<Self, AppError> {
+    fn on(streams: Streams, blobs: Arc<dyn Blobs>, device: DeviceId) -> Result<Self, AppError> {
         let mut workspace = Workspace {
             streams,
+            blobs,
             device,
             views: BTreeMap::new(),
             reading: None,
@@ -385,33 +446,74 @@ impl Workspace {
         self.device.as_str()
     }
 
-    /// Folds the state of a space from its streams again, and brings its search index up to date: the name and the
-    /// kinds from the space stream, the documents from their own streams – of each, only the events about the
-    /// document it was made for.
+    /// Folds the state of a space from its streams again, and brings its search index up to date: the name, the
+    /// kinds and the rights from the space stream, the documents, folders, groups and names from their own streams –
+    /// each kind of stream told by its first event –, every event checked against the rights its author had.
     fn refresh(&mut self, space: &SpaceId) -> Result<(), AppError> {
         let mut space_log = Log::new();
         let mut documents_log = Log::new();
         let mut streams = BTreeMap::new();
         let mut originals = BTreeMap::new();
         let mut skipped = Vec::new();
+        let mut folder_logs: BTreeMap<StreamId, Log> = BTreeMap::new();
+        let mut group_logs: BTreeMap<StreamId, Log> = BTreeMap::new();
+        let mut name_logs: Vec<Log> = Vec::new();
+        let mut link_logs: Vec<(StreamId, Log)> = Vec::new();
+        let mut access = access::Access::default();
         // A space this device waits to be added to has no roster here yet.
         if let Ok(space_stream) = self.streams.space_stream(space) {
+            let states = self.streams.streams(space)?;
+            if let Some(state) = states.iter().find(|state| state.stream == space_stream) {
+                space_log = self.streams.log(space, &state.stream)?;
+            }
+            access = access::Access::fold(&self.streams.roster(space)?, &space_log);
+            // What was purged is forgotten here too: its key thrown away, its originals removed.
+            for stream in access.purged.keys() {
+                if states.iter().any(|state| &state.stream == stream) {
+                    self.forget_stream(space, stream)?;
+                }
+            }
             for state in self.streams.streams(space)? {
-                if state.inbox {
+                if state.inbox || state.stream == space_stream || access.purged.contains_key(&state.stream) {
                     continue;
                 }
                 let log = self.streams.log(space, &state.stream)?;
-                if state.stream == space_stream {
-                    space_log = log;
-                    continue;
+                // Originals are kept in documents' streams, and snapshots of folders in theirs.
+                for (_, event) in log.ordered() {
+                    if ORIGINAL_KINDS.contains(&event.kind.as_str())
+                        && let Ok(OriginalEvent::OriginalKept { hash, parts }) = event.payload::<OriginalEvent>()
+                    {
+                        originals.entry(hash).or_insert_with(|| (state.stream.clone(), parts));
+                    }
+                }
+                let first = log.ordered().into_iter().map(|(_, e)| e.kind.clone()).find(|kind| {
+                    kind == "document_added"
+                        || kind == "folder_made"
+                        || kind == "person_named"
+                        || kind == kernoid_spaces::streams::AUDIENCE
+                        || GROUP_KINDS.contains(&kind.as_str())
+                });
+                match first.as_deref() {
+                    Some("folder_made") => {
+                        link_logs.push((state.stream.clone(), log.clone()));
+                        folder_logs.insert(state.stream.clone(), log);
+                        continue;
+                    }
+                    Some("person_named") => {
+                        name_logs.push(log);
+                        continue;
+                    }
+                    Some("document_added") => {}
+                    Some(_) => {
+                        group_logs.insert(state.stream.clone(), log);
+                        continue;
+                    }
+                    None => {}
                 }
                 let mut own: Option<DocumentId> = None;
                 for (hash, event) in log.ordered() {
                     let kind = event.kind.as_str();
-                    if ORIGINAL_KINDS.contains(&kind) {
-                        if let Ok(OriginalEvent::OriginalKept { hash, parts }) = event.payload::<OriginalEvent>() {
-                            originals.entry(hash).or_insert_with(|| (state.stream.clone(), parts));
-                        }
+                    if ORIGINAL_KINDS.contains(&kind) || LINK_KINDS.contains(&kind) {
                         continue;
                     }
                     let Ok(payload) = event.payload::<DocumentEvent>() else { continue };
@@ -431,21 +533,208 @@ impl Workspace {
                         });
                     }
                 }
+                link_logs.push((state.stream.clone(), log));
             }
         }
-        let (documents, more) = Documents::from_log(&documents_log);
+        let owners = sharing::owner_history(&access, &documents_log);
+        let (documents, more) = Documents::from_log_checked(&documents_log, |_, event, payload| {
+            sharing::check_document(&access, &owners, event, payload)
+        });
         skipped.extend(more);
         let (kinds, kind_skipped) = Kinds::from_log(&space_log);
         let mut name = None;
         for (_, event) in space_log.ordered() {
             if SPACE_KINDS.contains(&event.kind.as_str())
                 && let Ok(SpaceEvent::SpaceNamed { name: named }) = event.payload::<SpaceEvent>()
+                && access.may_at(&event.time, Right::Write).is_ok()
             {
                 name = Some(named);
             }
         }
-        self.views.insert(space.clone(), View { name, documents, kinds, skipped, kind_skipped, streams, originals });
+        let by_stream: BTreeMap<StreamId, DocumentId> = streams.iter().map(|(d, s)| (s.clone(), d.clone())).collect();
+        let mut refused = access.refused.clone();
+        let folders = folders::fold(&access, &documents, &by_stream, &folder_logs, &mut refused);
+        let groups = sharing::fold_groups(&access, &group_logs);
+        let mut names = BTreeMap::new();
+        for log in &name_logs {
+            for (_, event) in log.ordered() {
+                if PERSON_KINDS.contains(&event.kind.as_str())
+                    && let Ok(PersonEvent::PersonNamed { person, name }) = event.payload::<PersonEvent>()
+                    && access.name_streams.contains_key(&person)
+                {
+                    names.insert(person, name);
+                }
+            }
+        }
+        let links = sharing::fold_links(&access, &documents, &by_stream, &folders, &link_logs, &mut refused);
+        self.views.insert(
+            space.clone(),
+            View {
+                name,
+                documents,
+                kinds,
+                skipped,
+                kind_skipped,
+                streams,
+                by_stream,
+                originals,
+                access,
+                folders,
+                groups,
+                names,
+                links,
+                refused,
+            },
+        );
+        self.reconcile(space)?;
         self.index(space)
+    }
+
+    /// Forgets a stream that was purged: its keys, its events and its originals on this device.
+    fn forget_stream(&mut self, space: &SpaceId, stream: &StreamId) -> Result<(), AppError> {
+        if let Some(view) = self.views.get(space) {
+            for (_, (of, parts)) in view.originals.iter().filter(|(_, (of, _))| of == stream) {
+                debug_assert_eq!(of, stream);
+                for part in parts {
+                    self.blobs.remove(part)?;
+                }
+            }
+        }
+        self.streams.store_mut().remove_stream(space, stream)?;
+        Ok(())
+    }
+
+    /// Where a stream is to be linked as the space says now: below the space stream if it is shown to the space, to
+    /// each person and below each group it is shown to, to its owner's person, below each folder it is in.
+    fn targets(&self, space: &SpaceId, stream: &StreamId) -> Result<Option<BTreeSet<Parent>>, AppError> {
+        let view = self.view(space)?;
+        let today = aktujo_core::day_of(now_ms());
+        let (owner, audience, folders) = if let Some(document) = view.by_stream.get(stream) {
+            let Some(document) = view.documents.get(document) else { return Ok(None) };
+            let folders: Vec<StreamId> =
+                view.folders.values().filter(|f| f.documents.contains(stream)).map(|f| f.id.clone()).collect();
+            (document.owner.clone(), document.audience.clone(), folders)
+        } else if let Some(folder) = view.folders.get(stream) {
+            let above: Vec<StreamId> =
+                view.folders.values().filter(|f| f.folders.contains(stream)).map(|f| f.id.clone()).collect();
+            (folder.owner.clone(), folder.settings.audience.clone(), above)
+        } else {
+            return Ok(None);
+        };
+        let mut targets = BTreeSet::new();
+        for to in audience.holding(&today) {
+            match to {
+                To::Space => {
+                    targets.insert(Parent::Stream(self.streams.space_stream(space)?));
+                }
+                To::Person { person } => {
+                    targets.insert(Parent::Person(person.clone()));
+                }
+                To::Group { group } => {
+                    targets.insert(Parent::Stream(group.clone()));
+                }
+            }
+        }
+        if let Owner::Person(person) = owner {
+            targets.insert(Parent::Person(person));
+        }
+        targets.extend(folders.into_iter().map(Parent::Stream));
+        Ok(Some(targets))
+    }
+
+    /// Links a stream wherever it is to be and no longer where it is not to be: what is linked anew goes to the relay
+    /// with the stream's key; a parent taken away makes the stream due for a new generation, so that nothing written
+    /// from then on reaches who no longer sees it (`docs/rfc/0009-streams.md`, section 4).
+    pub(crate) fn relink(&mut self, space: &SpaceId, stream: &StreamId) -> Result<(), AppError> {
+        let Some(targets) = self.targets(space, stream)? else { return Ok(()) };
+        let roster = self.streams.roster(space)?;
+        let present: BTreeSet<Parent> = self.streams.store().parents(space, stream)?.into_iter().collect();
+        for target in targets.difference(&present) {
+            match target {
+                Parent::Stream(above) if self.streams.store().stream_keys(space, above)?.is_empty() => {}
+                Parent::Stream(above) => self.streams.link_below(space, stream, above)?,
+                Parent::Person(person) if roster.person_key(person).is_none() => {}
+                Parent::Person(person) => self.streams.share(space, stream, person)?,
+            }
+        }
+        self.narrow(space, stream, &targets)
+    }
+
+    /// Takes away the parents of a stream that are not among `targets`, and makes it and what is below it due.
+    fn narrow(&mut self, space: &SpaceId, stream: &StreamId, targets: &BTreeSet<Parent>) -> Result<(), AppError> {
+        let present = self.streams.store().parents(space, stream)?;
+        let mut narrowed = false;
+        for parent in present.iter().filter(|p| !targets.contains(p)) {
+            // A stream keeps one parent at least, or no device here could find it again.
+            if present.len() == 1 && targets.is_empty() {
+                break;
+            }
+            self.streams.store().remove_parent(space, stream, parent)?;
+            narrowed = true;
+        }
+        if narrowed {
+            let store = self.streams.store();
+            store.set_due(space, stream, true)?;
+            let mut below = store.children(space, &Parent::Stream(stream.clone()))?;
+            let mut seen = BTreeSet::new();
+            while let Some(child) = below.pop() {
+                if seen.insert(child.clone()) {
+                    store.set_due(space, &child, true)?;
+                    below.extend(store.children(space, &Parent::Stream(child))?);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes away the links of every document and folder that the space no longer says – an audience made smaller
+    /// on another device, a grant that ended, a document taken out of a folder. Only this device's notes change; new
+    /// links are written by the commands that widen.
+    fn reconcile(&mut self, space: &SpaceId) -> Result<(), AppError> {
+        let view = self.view(space)?;
+        let streams: Vec<StreamId> = view.by_stream.keys().chain(view.folders.keys()).cloned().collect();
+        for stream in streams {
+            if let Some(targets) = self.targets(space, &stream)? {
+                self.narrow(space, &stream, &targets)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The person of this device in a space.
+    pub fn me(&self, space: &SpaceId) -> Result<PersonId, AppError> {
+        Ok(self.streams.person(space)?)
+    }
+
+    /// Whether the person of this device has a right in the space now – and, for what the relay enforces, whether this
+    /// device has kernoid's permission too.
+    pub(crate) fn may(&self, space: &SpaceId, right: Right) -> Result<(), AppError> {
+        let view = self.view(space)?;
+        let permissions = match self.permissions(space)? {
+            Some(permissions) => permissions,
+            None => return Err(AppError::NotAllowed("this device waits to be added to this space".into())),
+        };
+        let me = self.me(space)?;
+        if !view.access.rights_of(&me, None).contains(&right) {
+            return Err(AppError::NotAllowed(format!("your role in this space does not allow {right:?}")));
+        }
+        let device = match right {
+            Right::Write => Some(Permission::Write),
+            Right::Members => Some(Permission::Members),
+            Right::Purge => Some(Permission::Purge),
+            _ => None,
+        };
+        if let Some(permission) = device
+            && !permissions.contains(&permission)
+        {
+            return Err(AppError::NotAllowed(format!("this device was not given {permission:?} when it joined")));
+        }
+        Ok(())
+    }
+
+    /// The time this device's next event will at least have – for checking a command as the event will be checked.
+    pub(crate) fn now(&self) -> Hlc {
+        Hlc { wall_ms: now_ms(), counter: 0, device: self.device.clone() }
     }
 
     /// The events of a space – of the space stream and of every document's stream – as one log.
@@ -471,18 +760,18 @@ impl Workspace {
         Ok(self.streams.roster(space)?.device(&me).map(|device| device.permissions.clone()))
     }
 
-    /// Whether this device may write in the space: once it was added, with `write`.
+    /// Whether this device may write in the space: once it was added, with `write` – kernoid's and its person's role.
     fn may_write(&self, space: &SpaceId) -> Result<(), AppError> {
         self.view(space)?;
         match self.permissions(space)? {
-            Some(permissions) if permissions.contains(&Permission::Write) => Ok(()),
+            Some(permissions) if permissions.contains(&Permission::Write) => self.may(space, Right::Write),
             Some(_) => Err(AppError::NotAllowed("this device may only read in this space".into())),
             None => Err(AppError::NotAllowed("this device waits to be added to this space".into())),
         }
     }
 
-    /// Writes an event about the space – its name, its kinds – into the space stream.
-    fn write_space(&mut self, space: &SpaceId, payload: &impl Serialize) -> Result<(), AppError> {
+    /// Writes an event about the space – its name, its kinds, roles, settings, rules – into the space stream.
+    pub(crate) fn write_space(&mut self, space: &SpaceId, payload: &impl Serialize) -> Result<(), AppError> {
         self.may_write(space)?;
         let stream = self.streams.space_stream(space)?;
         self.streams.write(space, &stream, payload)?;
@@ -490,7 +779,7 @@ impl Workspace {
     }
 
     /// The stream of a document.
-    fn stream_of(&self, space: &SpaceId, id: &DocumentId) -> Result<StreamId, AppError> {
+    pub(crate) fn stream_of(&self, space: &SpaceId, id: &DocumentId) -> Result<StreamId, AppError> {
         self.view(space)?.streams.get(id).cloned().ok_or_else(|| AppError::NotFound(format!("no document {id}")))
     }
 
@@ -554,7 +843,7 @@ impl Workspace {
         let device = self.device_name()?;
         let (space, code) = self.streams.found_local(device.as_deref(), None)?;
         self.streams.store().set_setting(Some(&space), RECOVERY, &code.to_string())?;
-        self.views.insert(space.clone(), View::default());
+        self.refresh(&space)?;
         self.write_space(&space, &SpaceEvent::SpaceNamed { name })?;
         Ok(space)
     }
@@ -687,9 +976,15 @@ impl Workspace {
         Ok(Original { hash, name: name.to_owned(), media_type: media_type.to_owned(), size: file.bytes.len() as u64 })
     }
 
-    /// Adds a file as a new document, titled after its name. The same bytes twice in a space are one document: then
-    /// nothing is written and that document is returned.
+    /// Adds a file as a new document, titled after its name, as the space and its settings say. The same bytes twice
+    /// in a space are one document: then nothing is written and that document is returned.
     pub fn add_document(&mut self, space: &SpaceId, file: NewFile<'_>) -> Result<Added, AppError> {
+        self.add_document_as(space, file, Adding::default())
+    }
+
+    /// Adds a file as a new document – whose, shown to whom and into which folder as `adding` says, else as the space
+    /// and the folder say.
+    pub fn add_document_as(&mut self, space: &SpaceId, file: NewFile<'_>, adding: Adding) -> Result<Added, AppError> {
         self.may_write(space)?;
         let hash = Sha256Hash::of(file.bytes);
         let view = self.view(space)?;
@@ -701,15 +996,47 @@ impl Workspace {
         {
             return Ok(Added { document: document.id.clone(), new: false });
         }
-        // A stream of its own, below the space stream: whoever reads the space reads it.
-        let above = self.streams.space_stream(space)?;
-        let stream = self.streams.new_stream(space, &Parent::Stream(above))?;
+        let folder = match &adding.folder {
+            Some(folder) => {
+                Some(view.folders.get(folder).ok_or_else(|| AppError::NotFound(format!("no folder {folder}")))?)
+            }
+            None => None,
+        };
+        let settings = view.access.settings();
+        let me = self.me(space)?;
+        let owner = match (adding.owner, settings.owners) {
+            (_, Owners::Space) => Owner::Space,
+            (Some(owner), _) => owner,
+            (None, Owners::Chosen { offer }) => match folder.and_then(|f| f.settings.default_owner).unwrap_or(offer) {
+                Offer::Adder => Owner::Person(me.clone()),
+                Offer::Space => Owner::Space,
+            },
+        };
+        if let Owner::Person(person) = &owner
+            && *person != me
+        {
+            return Err(AppError::NotAllowed("a document added belongs to the space or to you".into()));
+        }
+        let audience = adding.audience.unwrap_or_else(|| settings.audience.clone());
+        audience.check()?;
+        sharing::check_audience(&settings, &owner, &audience)?;
+        // A stream of its own, below what shows it first; the rest is linked once the document is there.
+        let first = match (&owner, audience.shows_space(&aktujo_core::day_of(now_ms()))) {
+            (_, true) => Parent::Stream(self.streams.space_stream(space)?),
+            (Owner::Person(person), false) => Parent::Person(person.clone()),
+            (Owner::Space, false) => Parent::Person(me.clone()),
+        };
+        let stream = self.streams.new_stream(space, &first)?;
         let original = self.original_of(space, &stream, &file)?;
         let document = DocumentId::generate(now_ms());
         let title = title_of_file(file.name);
-        let event = DocumentEvent::DocumentAdded { document: document.clone(), title, original };
+        let event = DocumentEvent::DocumentAdded { document: document.clone(), title, original, owner, audience };
         self.streams.write(space, &stream, &event)?;
         self.refresh(space)?;
+        self.relink(space, &stream)?;
+        if let Some(folder) = adding.folder {
+            self.file(space, &document, &folder)?;
+        }
         Ok(Added { document, new: true })
     }
 
@@ -777,27 +1104,14 @@ impl Workspace {
         self.write_document(space, &DocumentEvent::DocumentFieldCleared { document: id.clone(), key: key.to_owned() })
     }
 
-    /// Adds a label to a document.
-    pub fn add_label(&mut self, space: &SpaceId, id: &DocumentId, text: &str) -> Result<(), AppError> {
-        let label = label(text)?;
-        if self.document(space, id)?.labels.contains(&label) {
-            return Ok(());
-        }
-        self.write_document(space, &DocumentEvent::DocumentLabel { document: id.clone(), label })
-    }
-
-    /// Takes a label off a document.
-    pub fn remove_label(&mut self, space: &SpaceId, id: &DocumentId, label: &str) -> Result<(), AppError> {
-        if !self.document(space, id)?.labels.contains(label) {
-            return Ok(());
-        }
-        self.write_document(space, &DocumentEvent::DocumentUnlabel { document: id.clone(), label: label.to_owned() })
-    }
-
-    /// Puts a document in the bin – nothing is deleted.
+    /// Puts a document in the bin – nothing is deleted. Not while it is locked.
     pub fn trash(&mut self, space: &SpaceId, id: &DocumentId) -> Result<(), AppError> {
-        if self.document(space, id)?.trashed {
+        let document = self.document(space, id)?;
+        if document.trashed {
             return Ok(());
+        }
+        if document.is_locked() {
+            return Err(AppError::NotAllowed("a locked document does not go into the bin".into()));
         }
         self.write_document(space, &DocumentEvent::DocumentTrashed { document: id.clone() })
     }
@@ -904,6 +1218,7 @@ impl Workspace {
         self.view(space)?;
         let roster = self.streams.roster(space)?;
         let me = self.streams.device_id(space).ok();
+        let view = self.view(space)?;
         let mut members: Vec<Member> = roster
             .persons()
             .map(|person| {
@@ -918,9 +1233,14 @@ impl Workspace {
                         this: me.as_ref() == Some(&device.id),
                     })
                     .collect();
+                let role = view.access.role_of(&person.id, None);
+                let own = view.names.get(&person.id).cloned();
                 Member {
                     person: person.id.to_string(),
-                    name: person.name.clone(),
+                    named: own.is_some(),
+                    name: own.or_else(|| person.name.clone()),
+                    rights: view.access.roles().get(&role).map(|r| r.rights.clone()).unwrap_or_default(),
+                    role,
                     you: devices.iter().any(|device| device.this),
                     devices,
                 }
@@ -931,8 +1251,9 @@ impl Workspace {
     }
 
     /// Removes a person – by name or identity – or a single device – by its name, device name or identity; they get
-    /// nothing written after. Returns the name of who was removed.
-    pub fn remove_member(&mut self, space: &SpaceId, who: &str) -> Result<String, AppError> {
+    /// nothing written after. A person's documents go as `leaving` says ([`Workspace::remove_person`]). Returns the
+    /// name of who was removed.
+    pub fn remove_member(&mut self, space: &SpaceId, who: &str, leaving: Leaving) -> Result<String, AppError> {
         let who = who.trim();
         let members = self.members(space)?;
         let roster = self.streams.roster(space)?;
@@ -941,7 +1262,7 @@ impl Workspace {
                 return Err(AppError::NotAllowed("a person does not remove themselves".into()));
             }
             let person = roster.persons().find(|p| p.id.to_string() == member.person).expect("listed").id.clone();
-            self.streams.remove_person(space, &person)?;
+            self.remove_person(space, &person, leaving)?;
             return Ok(member.name.clone().unwrap_or_else(|| member.person.clone()));
         }
         let device = members
@@ -1046,7 +1367,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_document_is_added_labelled_versioned_and_binned() {
+    fn a_document_is_added_filed_versioned_and_binned() {
         let mut workspace = Workspace::in_memory("laptop").unwrap();
         let space = workspace.found_space("Home").unwrap();
         let added = workspace.add_document(&space, pdf(b"%PDF-1.7 lease")).unwrap();
@@ -1062,8 +1383,9 @@ pub(crate) mod tests {
         assert_eq!(workspace.original(&document.current().original.hash).unwrap(), b"%PDF-1.7 lease");
 
         workspace.set_title(&space, &id, "Lease of the flat").unwrap();
-        workspace.add_label(&space, &id, " Flat ").unwrap();
-        workspace.add_label(&space, &id, "Flat").unwrap();
+        let flat = workspace.make_folder(&space, " Flat ", Owner::Space, None).unwrap();
+        workspace.file(&space, &id, &flat).unwrap();
+        workspace.file(&space, &id, &flat).unwrap();
         // A space has no kinds until someone defines them.
         assert!(matches!(workspace.set_kind(&space, &id, Some("contract")), Err(AppError::NotFound(_))));
         let contract = Kind::new("contract", "Contract", vec![FieldDef::new("deposit", "Deposit", FieldType::Money)]);
@@ -1083,12 +1405,14 @@ pub(crate) mod tests {
 
         let document = workspace.document(&space, &id).unwrap();
         assert_eq!(document.title, "Lease of the flat");
-        assert_eq!(document.labels.iter().collect::<Vec<_>>(), ["Flat"]);
+        let folders: Vec<&str> = workspace.folders_of(&space, &id).unwrap().iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(folders, ["Flat"]);
+        assert_eq!(document.owner, Owner::Person(workspace.me(&space).unwrap()), "the adder's, as a new space offers");
         assert_eq!(document.kind.as_deref(), Some("contract"));
         assert_eq!(document.fields["deposit"].value(), Some(&money("1500.00")));
         assert_eq!(document.versions.len(), 2);
 
-        workspace.remove_label(&space, &id, "Flat").unwrap();
+        workspace.unfile(&space, &id, &flat).unwrap();
         workspace.clear_field(&space, &id, "deposit").unwrap();
         workspace.trash(&space, &id).unwrap();
         assert!(workspace.documents(&space).unwrap().is_empty());
@@ -1098,7 +1422,8 @@ pub(crate) mod tests {
         assert!(!workspace.add_document(&space, pdf(b"%PDF-1.7 lease")).unwrap().new);
         workspace.restore(&space, &id).unwrap();
         let document = workspace.document(&space, &id).unwrap();
-        assert!(document.labels.is_empty() && !document.fields.contains_key("deposit") && !document.trashed);
+        assert!(workspace.folders_of(&space, &id).unwrap().is_empty());
+        assert!(!document.fields.contains_key("deposit") && !document.trashed);
         assert!(workspace.problems(&space).unwrap().is_empty());
     }
 

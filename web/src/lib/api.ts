@@ -20,6 +20,10 @@ export type Summary = Schemas["DocumentSummary"];
 export type DocumentView = Schemas["DocumentView"];
 export type Kind = Schemas["KindView"];
 export type Value = Schemas["ValueView"];
+export type Folder = Schemas["FolderApiView"];
+export type Link = Schemas["LinkApiView"];
+export type Member = Schemas["MemberView"];
+export type Right = Schemas["RightName"];
 
 /** Sends a file's bytes as they are; the API takes no forms. */
 export async function upload(path: string, file: File): Promise<{ ok: boolean; body: unknown }> {

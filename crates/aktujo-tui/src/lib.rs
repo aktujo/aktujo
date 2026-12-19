@@ -27,9 +27,9 @@ use ratatui::{
 };
 
 use aktujo_sdk::{
-    After, AppError, Bin, Document, DocumentId, Entry, FieldDef, FieldType, Kind, NewFile, Permission, ReadState,
-    Reader, Search, SpaceInfo, Standing, Syncer, TemplateOrigin, Value, Watcher, Weighted, Worker, Workspace, date_of,
-    kind_id,
+    After, AppError, Audience, Bin, Document, DocumentId, Entry, FieldDef, FieldType, Kind, NewFile, Permission,
+    ReadState, Reader, Search, SpaceInfo, Standing, Syncer, Target, TemplateOrigin, Value, Watcher, Weighted, Worker,
+    Workspace, date_of, kind_id,
 };
 
 mod texts;
@@ -177,7 +177,7 @@ fn edit_kinds(
 }
 
 /// The actions at the bottom, each with its key and the key of its text – clickable as well.
-const ACTIONS: [(char, &str); 28] = [
+const ACTIONS: [(char, &str); 32] = [
     ('/', "tui.search"),
     ('a', "tui.add"),
     ('t', "tui.title"),
@@ -185,9 +185,13 @@ const ACTIONS: [(char, &str); 28] = [
     ('k', "tui.kind"),
     ('c', "tui.chooseKind"),
     ('f', "tui.fields"),
-    ('l', "tui.label"),
-    ('u', "tui.unlabel"),
+    ('l', "tui.file"),
+    ('u', "tui.unfile"),
+    ('v', "tui.private"),
+    ('L', "tui.lock"),
+    ('G', "tui.link"),
     ('d', "tui.trash"),
+    ('P', "tui.purge"),
     ('b', "tui.showBin"),
     ('s', "tui.space"),
     ('n', "tui.newSpace"),
@@ -218,8 +222,9 @@ enum Prompt {
     Search,
     Add,
     Title,
-    Label,
-    Unlabel,
+    File,
+    Unfile,
+    Lock,
     NewSpace,
     StartSync,
     Invite,
@@ -241,8 +246,9 @@ impl Prompt {
             Prompt::Search => "search",
             Prompt::Add => "tui.path",
             Prompt::Title => "doc.title",
-            Prompt::Label => "doc.addLabel",
-            Prompt::Unlabel => "tui.unlabel",
+            Prompt::File => "doc.fileInto",
+            Prompt::Unfile => "tui.unfilePrompt",
+            Prompt::Lock => "doc.lockReason",
             Prompt::NewSpace => "space.name",
             Prompt::StartSync => "sync.relay",
             Prompt::Invite => "tui.rights",
@@ -535,8 +541,19 @@ impl App {
             }
             Prompt::Add => self.add(&text),
             Prompt::Title => self.on_document(|w, s, d| w.set_title(&s.id, &d.id, &text)),
-            Prompt::Label => self.on_document(|w, s, d| w.add_label(&s.id, &d.id, &text)),
-            Prompt::Unlabel => self.on_document(|w, s, d| w.remove_label(&s.id, &d.id, text.trim())),
+            Prompt::File => self.on_document(|w, s, d| {
+                let folder = w.folder_named(&s.id, &text)?;
+                w.file(&s.id, &d.id, &folder)
+            }),
+            Prompt::Unfile => self.on_document(|w, s, d| {
+                let found =
+                    w.folders_of(&s.id, &d.id)?.into_iter().find(|f| f.name == text.trim()).map(|f| f.id.clone());
+                match found {
+                    Some(folder) => w.unfile(&s.id, &d.id, &folder),
+                    None => Err(AppError::NotFound(format!("no folder {:?} holds it", text.trim()))),
+                }
+            }),
+            Prompt::Lock => self.on_document(|w, s, d| w.lock(&s.id, &d.id, &text, None).map(|_| ())),
             Prompt::StartSync => {
                 let texts = self.texts.clone();
                 self.on_space(|w, s| {
@@ -567,7 +584,9 @@ impl App {
                     Err(error) => self.message = error.to_string(),
                 }
             }
-            Prompt::RemoveMember => self.on_space(|w, s| w.remove_member(&s.id, text.trim())),
+            Prompt::RemoveMember => {
+                self.on_space(|w, s| w.remove_member(&s.id, text.trim(), aktujo_sdk::Leaving::ToSpace))
+            }
             Prompt::ChooseKind => {
                 let language = self.texts.language().to_owned();
                 self.on_document(|w, s, d| {
@@ -788,7 +807,39 @@ impl App {
                 let title = self.selected.and_then(|i| self.rows.get(i)).map(|r| r.title.clone()).unwrap_or_default();
                 prompt(self, Prompt::Title, title);
             }
-            KeyCode::Char('l') => prompt(self, Prompt::Label, String::new()),
+            KeyCode::Char('l') => prompt(self, Prompt::File, String::new()),
+            KeyCode::Char('L') => {
+                let held =
+                    self.spaces.get(self.space).zip(self.selected.and_then(|i| self.rows.get(i))).and_then(|(s, r)| {
+                        let workspace = self.lock();
+                        let document = workspace.document(&s.id, &r.id).ok()?;
+                        document.locks.values().max_by_key(|h| h.at.clone()).map(|h| h.lock.id.clone())
+                    });
+                match held {
+                    // Locked: the newest lock is lifted; else a reason is asked for.
+                    Some(lock) => self.on_document(|w, s, d| w.unlock(&s.id, &d.id, &lock)),
+                    None => prompt(self, Prompt::Lock, String::new()),
+                }
+            }
+            KeyCode::Char('v') => self.on_document(|w, s, d| {
+                let audience = if d.audience.is_private() { w.settings(&s.id)?.audience } else { Audience::private() };
+                w.set_audience(&s.id, &d.id, audience)
+            }),
+            KeyCode::Char('G') => {
+                let mut made = None;
+                self.on_document(|w, s, d| {
+                    let link = w.make_link(&s.id, &Target::Document(d.id.clone()), false, None, None, false)?;
+                    made = Some(link.path());
+                    Ok(())
+                });
+                if let Some(path) = made {
+                    self.message = self.texts.fill("tui.linkMade", &[("path", &path)]);
+                }
+            }
+            KeyCode::Char('P') => {
+                self.on_document(|w, s, d| w.purge(&s.id, &d.id));
+                self.wake();
+            }
             KeyCode::Char('I') => prompt(self, Prompt::Improve, String::new()),
             KeyCode::Char('c') => {
                 let kinds = self.spaces.get(self.space).and_then(|s| self.lock().kinds(&s.id).ok()).unwrap_or_default();
@@ -797,7 +848,16 @@ impl App {
                 self.message = if names.is_empty() { self.texts.get("kinds.none") } else { names.join(", ") };
                 prompt(self, Prompt::ChooseKind, String::new());
             }
-            KeyCode::Char('u') => prompt(self, Prompt::Unlabel, String::new()),
+            KeyCode::Char('u') => {
+                let names =
+                    self.spaces.get(self.space).zip(self.selected.and_then(|i| self.rows.get(i))).map(|(s, r)| {
+                        let workspace = self.lock();
+                        let folders = workspace.folders_of(&s.id, &r.id).unwrap_or_default();
+                        folders.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")
+                    });
+                self.message = names.unwrap_or_default();
+                prompt(self, Prompt::Unfile, String::new());
+            }
             KeyCode::Char('T') => {
                 let titles = Reader::text_layer();
                 let language = self.texts.language().to_owned();
@@ -1073,10 +1133,23 @@ impl App {
                 lines.push(Line::from(format!("{name}: {value}")));
             }
         }
-        if !document.labels.is_empty() {
-            lines.push(Line::default());
-            let labels: Vec<&str> = document.labels.iter().map(String::as_str).collect();
-            lines.push(Line::from(format!("{}: {}", texts.get("doc.labels"), labels.join(", "))));
+        let folders: Vec<String> =
+            workspace.folders_of(&space.id, &row.id).unwrap_or_default().iter().map(|f| f.name.clone()).collect();
+        lines.push(Line::default());
+        if !folders.is_empty() {
+            lines.push(Line::from(format!("{}: {}", texts.get("doc.folders"), folders.join(", "))));
+        }
+        let owner = match document.owner.person() {
+            None => texts.get("doc.ownerSpace"),
+            Some(person) if workspace.me(&space.id).ok().as_ref() == Some(person) => texts.get("doc.ownerYou"),
+            Some(person) => person.to_string(),
+        };
+        lines.push(Line::from(format!("{}: {owner}", texts.get("doc.owner"))));
+        if document.audience.is_private() {
+            lines.push(Line::from(texts.get("doc.private")));
+        }
+        for held in document.locks.values() {
+            lines.push(Line::from(texts.fill("doc.lockedBecause", &[("reason", &held.lock.reason)])));
         }
         lines.push(Line::default());
         lines.push(Line::styled(texts.get("doc.versions"), bold));
@@ -1282,6 +1355,11 @@ mod tests {
         assert_eq!(app.rows.len(), 1);
         app.key(KeyCode::Char('l').into());
         typed(&mut app, "Wohnung");
+        app.key(KeyCode::Char('L').into());
+        typed(&mut app, "Signed");
+        assert!(app.lock().document(&app.spaces[0].id, &app.rows[0].id).unwrap().is_locked());
+        app.key(KeyCode::Char('L').into());
+        assert!(!app.lock().document(&app.spaces[0].id, &app.rows[0].id).unwrap().is_locked(), "{}", app.message);
         app.key(KeyCode::Char('t').into());
         for _ in 0.."Mietvertrag".len() {
             app.key(KeyCode::Backspace.into());

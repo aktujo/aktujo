@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Documents on the aktujo core: a document is not a file. It has an identity, a title, a kind, fields, labels and
-//! versions – each version an original stored by its hash. Everything that happens to a document is an event in the
+//! Documents on the aktujo core: a document is not a file. It has an identity, a title, a kind, fields, an owner, an
+//! audience, locks and versions – each version an original stored by its hash. Everything that happens to a document is an event in the
 //! log of its space; the state of all documents follows from the events in the agreed order (`docs/rfc/0002-
 //! documents.md`). No I/O.
 //!
@@ -10,14 +10,11 @@
 //! Nothing in it belongs to one trade: the kinds of documents and their fields are data of a space ([`Kind`]),
 //! defined by the people and programs that use it (`docs/rfc/0005-pure-core.md`).
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt,
-    str::FromStr,
-};
+use std::{collections::BTreeMap, fmt, str::FromStr};
 
+pub use aktujo_core::{Audience, Owner};
 use kernoid_base::{ParseError, Sha256Hash, as_text};
-use kernoid_log::{EventHash, Hlc, Log};
+use kernoid_log::{DeviceId, EventHash, Hlc, Log};
 use serde::{Deserialize, Serialize};
 
 mod kinds;
@@ -231,6 +228,10 @@ pub enum DocumentEvent {
         title: String,
         /// Its first version.
         original: Original,
+        /// Whom it belongs to: the space, or its adder's person.
+        owner: Owner,
+        /// Whom it is shown to besides its owner.
+        audience: Audience,
     },
     /// A further version: a new scan, a corrected file.
     DocumentVersion {
@@ -276,19 +277,35 @@ pub enum DocumentEvent {
         /// The field.
         key: String,
     },
-    /// A label added.
-    DocumentLabel {
+    /// A new owner (`docs/rfc/0007-erasure-and-locks.md`, Owners) – not part of a revision.
+    DocumentOwner {
         /// The document.
         document: DocumentId,
-        /// The label.
-        label: String,
+        /// The owner.
+        owner: Owner,
     },
-    /// A label removed.
-    DocumentUnlabel {
+    /// A new audience (`docs/rfc/0008-visibility.md`, section 1) – not part of a revision.
+    DocumentAudience {
         /// The document.
         document: DocumentId,
-        /// The label.
-        label: String,
+        /// Whom it is shown to besides its owner.
+        audience: Audience,
+    },
+    /// A revision locked (`docs/rfc/0007-erasure-and-locks.md`, section 3).
+    DocumentLocked {
+        /// The document.
+        document: DocumentId,
+        /// The lock.
+        lock: Lock,
+    },
+    /// A lock lifted. What it refused while it held stays refused.
+    DocumentUnlocked {
+        /// The document.
+        document: DocumentId,
+        /// The lock's identity.
+        lock: String,
+        /// The frontier of the unlocking device: what it had seen of each device.
+        seen: BTreeMap<DeviceId, u64>,
     },
     /// Into the bin – nothing is deleted.
     DocumentTrashed {
@@ -321,15 +338,17 @@ pub enum DocumentEvent {
 }
 
 /// The kinds of event this crate writes and reads; events of other kinds are left alone.
-pub const KINDS: [&str; 11] = [
+pub const KINDS: [&str; 13] = [
     "document_added",
     "document_version",
     "document_title",
     "document_kind",
     "document_field",
     "document_field_cleared",
-    "document_label",
-    "document_unlabel",
+    "document_owner",
+    "document_audience",
+    "document_locked",
+    "document_unlocked",
     "document_trashed",
     "document_restored",
     "document_read",
@@ -345,8 +364,10 @@ impl DocumentEvent {
             | DocumentEvent::DocumentKind { document, .. }
             | DocumentEvent::DocumentField { document, .. }
             | DocumentEvent::DocumentFieldCleared { document, .. }
-            | DocumentEvent::DocumentLabel { document, .. }
-            | DocumentEvent::DocumentUnlabel { document, .. }
+            | DocumentEvent::DocumentOwner { document, .. }
+            | DocumentEvent::DocumentAudience { document, .. }
+            | DocumentEvent::DocumentLocked { document, .. }
+            | DocumentEvent::DocumentUnlocked { document, .. }
             | DocumentEvent::DocumentTrashed { document }
             | DocumentEvent::DocumentRestored { document }
             | DocumentEvent::DocumentRead { document, .. } => document,
@@ -360,6 +381,52 @@ impl DocumentEvent {
             _ => Ok(()),
         }
     }
+
+    /// Whether the event makes a new revision: a version, the title, a confirmed kind or field, a field cleared.
+    /// Owners, audiences, folders, the bin, suggestions and read text do not (`docs/rfc/0007-erasure-and-locks.md`,
+    /// Terms).
+    pub fn revises(&self) -> bool {
+        match self {
+            DocumentEvent::DocumentVersion { .. }
+            | DocumentEvent::DocumentTitle { .. }
+            | DocumentEvent::DocumentFieldCleared { .. } => true,
+            DocumentEvent::DocumentKind { origin, .. } | DocumentEvent::DocumentField { origin, .. } => {
+                *origin == Origin::Confirmed
+            }
+            _ => false,
+        }
+    }
+}
+
+/// For every device, the last of its events seen.
+type Frontier = BTreeMap<DeviceId, u64>;
+
+/// A lock: one revision of a document fixed (`docs/rfc/0007-erasure-and-locks.md`, section 3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lock {
+    /// Its identity; one made for a rule is derived from the rule and the document, so that two devices make one.
+    pub id: String,
+    /// The hash of the snapshot of the revision it fixes ([`Document::snapshot`]), kept as an original.
+    pub revision: Sha256Hash,
+    /// The frontier: for every device, the last of its events about the document the locking device had seen. An
+    /// event belongs to the locked revision exactly when it is within it – every device decides the same.
+    pub seen: BTreeMap<DeviceId, u64>,
+    /// Why, for people.
+    pub reason: String,
+    /// Whether the document may get new revisions while it holds.
+    pub new_revisions: bool,
+    /// The lock rule that wrote it, if one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+}
+
+/// A lock that holds, with when it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    /// The lock.
+    pub lock: Lock,
+    /// When it was written, and on which device.
+    pub at: Hlc,
 }
 
 /// A version of a document: its original, when it was added and what was read from it.
@@ -452,8 +519,12 @@ pub struct Document {
     pub versions: Vec<Version>,
     /// The fields by their key.
     pub fields: BTreeMap<String, Field>,
-    /// The labels.
-    pub labels: BTreeSet<String>,
+    /// Whom it belongs to.
+    pub owner: Owner,
+    /// Whom it is shown to besides its owner.
+    pub audience: Audience,
+    /// The locks that hold, by identity.
+    pub locks: BTreeMap<String, Held>,
     /// Whether it is in the bin.
     pub trashed: bool,
     /// When it was added.
@@ -466,6 +537,61 @@ impl Document {
     /// The latest version.
     pub fn current(&self) -> &Version {
         self.versions.last().expect("a document has a version")
+    }
+
+    /// Whether a lock holds.
+    pub fn is_locked(&self) -> bool {
+        !self.locks.is_empty()
+    }
+
+    /// Whether it may get new revisions: no lock holds that forbids them.
+    pub fn may_revise(&self) -> bool {
+        self.locks.values().all(|held| held.lock.new_revisions)
+    }
+
+    /// The snapshot of its current revision (`docs/rfc/0007-erasure-and-locks.md`, Terms): its versions in order, its
+    /// title, its confirmed kind and its fields with a confirmed value – as canonical JSON. Its SHA-256 is the
+    /// revision's hash.
+    pub fn snapshot(&self) -> Vec<u8> {
+        let fields: BTreeMap<&str, &Value> = self
+            .fields
+            .iter()
+            .filter_map(|(key, field)| field.confirmed.as_ref().map(|c| (key.as_str(), &c.value)))
+            .collect();
+        let versions: Vec<&Original> = self.versions.iter().map(|v| &v.original).collect();
+        let snapshot = serde_json::json!({
+            "type": "revision",
+            "document": self.id,
+            "versions": versions,
+            "title": self.title,
+            "kind": self.kind,
+            "fields": fields,
+        });
+        kernoid_base::to_canonical_vec(&snapshot).expect("canonical JSON")
+    }
+}
+
+/// A revision as its snapshot holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revision {
+    /// The document.
+    pub document: DocumentId,
+    /// Its versions, in order.
+    pub versions: Vec<Original>,
+    /// Its title.
+    pub title: String,
+    /// Its confirmed kind.
+    pub kind: Option<String>,
+    /// Its fields with a confirmed value.
+    pub fields: BTreeMap<String, Value>,
+}
+
+impl Revision {
+    /// A revision from its snapshot.
+    pub fn from_snapshot(bytes: &[u8]) -> Option<Revision> {
+        let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+        (value["type"] == "revision").then_some(())?;
+        serde_json::from_value(value).ok()
     }
 }
 
@@ -509,6 +635,23 @@ pub enum Skipped {
         /// Why.
         reason: ValueError,
     },
+    /// An event a lock refused: a new revision while it forbade them, or the bin. A conflict for people – it stays in
+    /// the log and out of the document.
+    Locked {
+        /// The event.
+        event: EventHash,
+        /// The document.
+        document: DocumentId,
+        /// The lock.
+        lock: String,
+    },
+    /// An event its author was not allowed to write, as the space said then.
+    NotAllowed {
+        /// The event.
+        event: EventHash,
+        /// Why.
+        reason: String,
+    },
 }
 
 /// The documents of a space, folded from its log.
@@ -520,19 +663,77 @@ pub struct Documents {
 impl Documents {
     /// The documents in the log, from its events in the agreed order, and the document events that did not apply.
     pub fn from_log(log: &Log) -> (Self, Vec<Skipped>) {
+        Self::from_log_checked(log, |_, _, _| Ok(()))
+    }
+
+    /// The documents in the log, each event first passed to `allowed` – the workspace checks there whether its author
+    /// was allowed to write it – and to the locks of its document: an event that makes a revision, or puts a document
+    /// into the bin, while a lock held that its author had not seen is refused (`docs/rfc/0007-erasure-and-locks.md`,
+    /// section 3). Whether an event is within a lock's frontier does not depend on the order events arrive in.
+    pub fn from_log_checked(
+        log: &Log,
+        allowed: impl Fn(&EventHash, &kernoid_log::Event, &DocumentEvent) -> Result<(), String>,
+    ) -> (Self, Vec<Skipped>) {
         let mut documents = Documents::default();
         let mut skipped = Vec::new();
-        for (hash, event) in log.ordered() {
+        let ordered = log.ordered();
+        // Every lock and unlock first, with whether its author was allowed to write it.
+        let mut frontiers: BTreeMap<DocumentId, Vec<(Lock, Option<Frontier>)>> = BTreeMap::new();
+        for (hash, event) in &ordered {
+            match event.payload::<DocumentEvent>() {
+                Ok(payload @ DocumentEvent::DocumentLocked { .. }) if allowed(hash, event, &payload).is_ok() => {
+                    let DocumentEvent::DocumentLocked { document, lock } = payload else { unreachable!() };
+                    frontiers.entry(document).or_default().push((lock, None));
+                }
+                Ok(payload @ DocumentEvent::DocumentUnlocked { .. }) if allowed(hash, event, &payload).is_ok() => {
+                    let DocumentEvent::DocumentUnlocked { document, lock, seen } = payload else { unreachable!() };
+                    if let Some(entry) = frontiers.get_mut(&document).and_then(|locks| {
+                        locks.iter_mut().find(|(held, unlocked)| held.id == lock && unlocked.is_none())
+                    }) {
+                        entry.1 = Some(seen);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let within = |seen: &BTreeMap<DeviceId, u64>, event: &kernoid_log::Event| {
+            seen.get(&event.time.device).is_some_and(|&last| event.seq <= last)
+        };
+        for (hash, event) in ordered {
             if !KINDS.contains(&event.kind.as_str()) {
                 continue;
             }
-            match event.payload::<DocumentEvent>() {
-                Ok(payload) => {
-                    if let Err(problem) = documents.apply(hash, &event.time, payload) {
-                        skipped.push(problem);
-                    }
+            let payload = match event.payload::<DocumentEvent>() {
+                Ok(payload) => payload,
+                Err(error) => {
+                    skipped.push(Skipped::Unreadable { event: hash, reason: error.to_string() });
+                    continue;
                 }
-                Err(error) => skipped.push(Skipped::Unreadable { event: hash, reason: error.to_string() }),
+            };
+            if let Err(reason) = allowed(&hash, event, &payload) {
+                skipped.push(Skipped::NotAllowed { event: hash, reason });
+                continue;
+            }
+            let binned = matches!(payload, DocumentEvent::DocumentTrashed { .. });
+            if payload.revises() || binned {
+                let refusing = frontiers.get(payload.document()).and_then(|locks| {
+                    locks.iter().find(|(lock, unlocked)| {
+                        (binned || !lock.new_revisions)
+                            && !within(&lock.seen, event)
+                            && unlocked.as_ref().is_none_or(|seen| within(seen, event))
+                    })
+                });
+                if let Some((lock, _)) = refusing {
+                    skipped.push(Skipped::Locked {
+                        event: hash,
+                        document: payload.document().clone(),
+                        lock: lock.id.clone(),
+                    });
+                    continue;
+                }
+            }
+            if let Err(problem) = documents.apply(hash, &event.time, payload) {
+                skipped.push(problem);
             }
         }
         (documents, skipped)
@@ -541,7 +742,7 @@ impl Documents {
     /// Applies one event written at `at`.
     pub fn apply(&mut self, event: EventHash, at: &Hlc, payload: DocumentEvent) -> Result<(), Skipped> {
         payload.check().map_err(|reason| Skipped::BadValue { event, reason })?;
-        if let DocumentEvent::DocumentAdded { document, title, original } = payload {
+        if let DocumentEvent::DocumentAdded { document, title, original, owner, audience } = payload {
             if self.documents.contains_key(&document) {
                 return Err(Skipped::AddedTwice { event, document });
             }
@@ -555,7 +756,9 @@ impl Documents {
                     kind_suggestion: None,
                     versions: vec![version],
                     fields: BTreeMap::new(),
-                    labels: BTreeSet::new(),
+                    owner,
+                    audience,
+                    locks: BTreeMap::new(),
                     trashed: false,
                     added: at.clone(),
                     changed: at.clone(),
@@ -574,9 +777,38 @@ impl Documents {
             read.read = Some(Reading { text, ocr, pages, unread, error, at: at.clone() });
             return Ok(());
         }
+        // Owners, audiences and locks are not changes of its content: `changed` stays.
+        match payload {
+            DocumentEvent::DocumentOwner { owner, .. } => {
+                doc.owner = owner;
+                Ok(())
+            }
+            DocumentEvent::DocumentAudience { audience, .. } => {
+                doc.audience = audience;
+                Ok(())
+            }
+            DocumentEvent::DocumentLocked { lock, .. } => {
+                doc.locks.insert(lock.id.clone(), Held { lock, at: at.clone() });
+                Ok(())
+            }
+            DocumentEvent::DocumentUnlocked { lock, .. } => {
+                doc.locks.remove(&lock);
+                Ok(())
+            }
+            payload => self.apply_content(at, payload),
+        }
+    }
+
+    fn apply_content(&mut self, at: &Hlc, payload: DocumentEvent) -> Result<(), Skipped> {
+        let doc = self.documents.get_mut(payload.document()).expect("checked by apply");
         doc.changed = at.clone();
         match payload {
-            DocumentEvent::DocumentAdded { .. } | DocumentEvent::DocumentRead { .. } => unreachable!("handled above"),
+            DocumentEvent::DocumentAdded { .. }
+            | DocumentEvent::DocumentRead { .. }
+            | DocumentEvent::DocumentOwner { .. }
+            | DocumentEvent::DocumentAudience { .. }
+            | DocumentEvent::DocumentLocked { .. }
+            | DocumentEvent::DocumentUnlocked { .. } => unreachable!("handled above"),
             DocumentEvent::DocumentVersion { original, .. } => {
                 doc.versions.push(Version { original, added: at.clone(), read: None })
             }
@@ -611,12 +843,6 @@ impl Documents {
             }
             DocumentEvent::DocumentFieldCleared { key, .. } => {
                 doc.fields.remove(&key);
-            }
-            DocumentEvent::DocumentLabel { label, .. } => {
-                doc.labels.insert(label);
-            }
-            DocumentEvent::DocumentUnlabel { label, .. } => {
-                doc.labels.remove(&label);
             }
             DocumentEvent::DocumentTrashed { .. } => doc.trashed = true,
             DocumentEvent::DocumentRestored { .. } => doc.trashed = false,
@@ -685,6 +911,17 @@ mod tests {
         Value::Money { amount: amount.into(), currency: "EUR".into() }
     }
 
+    fn lock(id: &str, seen: BTreeMap<DeviceId, u64>, new_revisions: bool) -> Lock {
+        Lock {
+            id: id.into(),
+            revision: Sha256Hash::of(b"snapshot"),
+            seen,
+            reason: "Tax return".into(),
+            new_revisions,
+            rule: None,
+        }
+    }
+
     fn field(document: &DocumentId, key: &str, value: Value, origin: Origin) -> DocumentEvent {
         DocumentEvent::DocumentField { document: document.clone(), key: key.into(), value, origin }
     }
@@ -708,14 +945,22 @@ mod tests {
     fn every_kind_is_listed() {
         let id = DocumentId::generate(1);
         let events = [
-            DocumentEvent::DocumentAdded { document: id.clone(), title: "t".into(), original: original(b"a") },
+            DocumentEvent::DocumentAdded {
+                document: id.clone(),
+                title: "t".into(),
+                original: original(b"a"),
+                owner: Owner::Space,
+                audience: Audience::space(),
+            },
             DocumentEvent::DocumentVersion { document: id.clone(), original: original(b"b") },
             DocumentEvent::DocumentTitle { document: id.clone(), title: "t".into() },
             DocumentEvent::DocumentKind { document: id.clone(), kind: None, origin: Origin::Confirmed },
             field(&id, "k", Value::Flag(true), Origin::Confirmed),
             DocumentEvent::DocumentFieldCleared { document: id.clone(), key: "k".into() },
-            DocumentEvent::DocumentLabel { document: id.clone(), label: "l".into() },
-            DocumentEvent::DocumentUnlabel { document: id.clone(), label: "l".into() },
+            DocumentEvent::DocumentOwner { document: id.clone(), owner: Owner::Space },
+            DocumentEvent::DocumentAudience { document: id.clone(), audience: Audience::private() },
+            DocumentEvent::DocumentLocked { document: id.clone(), lock: lock("l", BTreeMap::new(), false) },
+            DocumentEvent::DocumentUnlocked { document: id.clone(), lock: "l".into(), seen: BTreeMap::new() },
             DocumentEvent::DocumentTrashed { document: id.clone() },
             DocumentEvent::DocumentRestored { document: id.clone() },
             read(&id, b"b", Some(b"text")),
@@ -730,8 +975,13 @@ mod tests {
         let id = DocumentId::generate(1);
         let mut log = Log::new();
         let mut laptop = clock("laptop");
-        let added =
-            DocumentEvent::DocumentAdded { document: id.clone(), title: "Invoice".into(), original: original(b"x") };
+        let added = DocumentEvent::DocumentAdded {
+            document: id.clone(),
+            title: "Invoice".into(),
+            original: original(b"x"),
+            owner: Owner::Space,
+            audience: Audience::space(),
+        };
         log.append(&mut laptop, 1, &added).unwrap();
         log.append(&mut laptop, 2, &field(&id, "total", money("110.00"), Origin::Suggested { source: Source::Ocr }))
             .unwrap();
@@ -758,8 +1008,13 @@ mod tests {
         let id = DocumentId::generate(1);
         let mut log = Log::new();
         let mut laptop = clock("laptop");
-        let added =
-            DocumentEvent::DocumentAdded { document: id.clone(), title: "Scan".into(), original: original(b"x") };
+        let added = DocumentEvent::DocumentAdded {
+            document: id.clone(),
+            title: "Scan".into(),
+            original: original(b"x"),
+            owner: Owner::Space,
+            audience: Audience::space(),
+        };
         let kind = |kind: Option<&str>, origin: Origin| DocumentEvent::DocumentKind {
             document: id.clone(),
             kind: kind.map(Into::into),
@@ -788,14 +1043,23 @@ mod tests {
         let id = DocumentId::generate(1);
         let (mut laptop, mut phone) = (clock("laptop"), clock("phone"));
         let mut a = Log::new();
-        let added =
-            DocumentEvent::DocumentAdded { document: id.clone(), title: "Lease".into(), original: original(b"x") };
+        let added = DocumentEvent::DocumentAdded {
+            document: id.clone(),
+            title: "Lease".into(),
+            original: original(b"x"),
+            owner: Owner::Space,
+            audience: Audience::space(),
+        };
         a.append(&mut laptop, 1, &added).unwrap();
         let mut b = a.clone();
         a.append(&mut laptop, 10, &DocumentEvent::DocumentTitle { document: id.clone(), title: "Lease 2026".into() })
             .unwrap();
-        a.append(&mut laptop, 11, &DocumentEvent::DocumentLabel { document: id.clone(), label: "home".into() })
-            .unwrap();
+        a.append(
+            &mut laptop,
+            11,
+            &DocumentEvent::DocumentAudience { document: id.clone(), audience: Audience::private() },
+        )
+        .unwrap();
         b.append(&mut phone, 20, &DocumentEvent::DocumentTitle { document: id.clone(), title: "Flat".into() }).unwrap();
         b.append(&mut phone, 21, &DocumentEvent::DocumentVersion { document: id.clone(), original: original(b"y") })
             .unwrap();
@@ -808,7 +1072,86 @@ mod tests {
         assert_eq!(doc.title, "Flat");
         assert_eq!(doc.versions.len(), 2);
         assert_eq!(doc.current().original.hash, Sha256Hash::of(b"y"));
-        assert!(doc.labels.contains("home"));
+        assert!(doc.audience.is_private());
+    }
+
+    #[test]
+    fn a_lock_refuses_what_its_author_had_not_seen_in_any_order() {
+        let id = DocumentId::generate(1);
+        let (mut laptop, mut phone) = (clock("laptop"), clock("phone"));
+        let mut a = Log::new();
+        let added = DocumentEvent::DocumentAdded {
+            document: id.clone(),
+            title: "Receipt".into(),
+            original: original(b"x"),
+            owner: Owner::Space,
+            audience: Audience::space(),
+        };
+        a.append(&mut laptop, 1, &added).unwrap();
+        let mut b = a.clone();
+        // The phone, offline, renames it – before the lock by the clock, but not seen by the locking laptop.
+        b.append(&mut phone, 5, &DocumentEvent::DocumentTitle { document: id.clone(), title: "Changed".into() })
+            .unwrap();
+        let seen: BTreeMap<DeviceId, u64> = [("laptop".parse().unwrap(), 1)].into();
+        let locked = DocumentEvent::DocumentLocked { document: id.clone(), lock: lock("tax", seen, false) };
+        a.append(&mut laptop, 10, &locked).unwrap();
+        a.append(&mut laptop, 11, &DocumentEvent::DocumentTrashed { document: id.clone() }).unwrap();
+        // Suggestions, owners and audiences go on.
+        a.append(
+            &mut laptop,
+            12,
+            &DocumentEvent::DocumentAudience { document: id.clone(), audience: Audience::private() },
+        )
+        .unwrap();
+        a.merge(&b);
+        let (documents, skipped) = Documents::from_log(&a);
+        let doc = documents.get(&id).unwrap();
+        assert_eq!((doc.title.as_str(), doc.trashed), ("Receipt", false));
+        assert!(doc.is_locked() && !doc.may_revise() && doc.audience.is_private());
+        assert_eq!(skipped.iter().filter(|s| matches!(s, Skipped::Locked { lock, .. } if lock == "tax")).count(), 2);
+
+        // Lifted: what it refused stays refused, what comes after applies.
+        let seen: BTreeMap<DeviceId, u64> = [("laptop".parse().unwrap(), 4), ("phone".parse().unwrap(), 1)].into();
+        a.append(&mut laptop, 20, &DocumentEvent::DocumentUnlocked { document: id.clone(), lock: "tax".into(), seen })
+            .unwrap();
+        a.append(&mut laptop, 21, &DocumentEvent::DocumentTitle { document: id.clone(), title: "Later".into() })
+            .unwrap();
+        let (documents, _) = Documents::from_log(&a);
+        let doc = documents.get(&id).unwrap();
+        assert_eq!(doc.title, "Later");
+        assert!(!doc.is_locked() && !doc.trashed);
+    }
+
+    #[test]
+    fn a_revision_has_a_snapshot() {
+        let id = DocumentId::generate(1);
+        let mut log = Log::new();
+        let mut laptop = clock("laptop");
+        let added = DocumentEvent::DocumentAdded {
+            document: id.clone(),
+            title: "Receipt".into(),
+            original: original(b"x"),
+            owner: Owner::Space,
+            audience: Audience::space(),
+        };
+        log.append(&mut laptop, 1, &added).unwrap();
+        log.append(&mut laptop, 2, &field(&id, "total", money("9.00"), Origin::Confirmed)).unwrap();
+        log.append(
+            &mut laptop,
+            3,
+            &field(&id, "date", Value::Date("2026-01-01".into()), Origin::Suggested { source: Source::Ocr }),
+        )
+        .unwrap();
+        let (documents, _) = Documents::from_log(&log);
+        let doc = documents.get(&id).unwrap();
+        let snapshot = doc.snapshot();
+        let revision = Revision::from_snapshot(&snapshot).unwrap();
+        assert_eq!(revision.title, "Receipt");
+        assert_eq!(revision.fields.keys().collect::<Vec<_>>(), ["total"], "suggestions are not part of it");
+        // A suggestion does not change the revision.
+        log.append(&mut laptop, 4, &field(&id, "total", money("8.00"), Origin::Suggested { source: Source::Ocr }))
+            .unwrap();
+        assert_eq!(Documents::from_log(&log).0.get(&id).unwrap().snapshot(), snapshot);
     }
 
     #[test]
@@ -816,8 +1159,13 @@ mod tests {
         let id = DocumentId::generate(1);
         let mut log = Log::new();
         let mut laptop = clock("laptop");
-        let added =
-            DocumentEvent::DocumentAdded { document: id.clone(), title: "Old".into(), original: original(b"x") };
+        let added = DocumentEvent::DocumentAdded {
+            document: id.clone(),
+            title: "Old".into(),
+            original: original(b"x"),
+            owner: Owner::Space,
+            audience: Audience::space(),
+        };
         log.append(&mut laptop, 1, &added).unwrap();
         log.append(&mut laptop, 2, &DocumentEvent::DocumentTrashed { document: id.clone() }).unwrap();
         let (documents, _) = Documents::from_log(&log);
@@ -838,7 +1186,13 @@ mod tests {
         }
         log.append(&mut laptop, 1, &Other::BookingAdded { amount: "1".into() }).unwrap();
         let orphan = log.append(&mut laptop, 2, &DocumentEvent::DocumentTrashed { document: id.clone() }).unwrap();
-        let added = DocumentEvent::DocumentAdded { document: id.clone(), title: "A".into(), original: original(b"x") };
+        let added = DocumentEvent::DocumentAdded {
+            document: id.clone(),
+            title: "A".into(),
+            original: original(b"x"),
+            owner: Owner::Space,
+            audience: Audience::space(),
+        };
         log.append(&mut laptop, 3, &added).unwrap();
         let twice = log.append(&mut laptop, 4, &added).unwrap();
         let bad = log
@@ -861,7 +1215,13 @@ mod tests {
         let id = DocumentId::generate(1);
         let mut log = Log::new();
         let mut laptop = clock("laptop");
-        let added = DocumentEvent::DocumentAdded { document: id.clone(), title: "A".into(), original: original(b"x") };
+        let added = DocumentEvent::DocumentAdded {
+            document: id.clone(),
+            title: "A".into(),
+            original: original(b"x"),
+            owner: Owner::Space,
+            audience: Audience::space(),
+        };
         log.append(&mut laptop, 1, &added).unwrap();
         log.append(&mut laptop, 2, &DocumentEvent::DocumentVersion { document: id.clone(), original: original(b"y") })
             .unwrap();

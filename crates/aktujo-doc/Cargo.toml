@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "aktujo-doc"
-description = "Documents on the aktujo core: versions, kinds as data, fields suggested and confirmed, labels – as events"
+description = "Documents on the aktujo core: versions, kinds as data, fields suggested and confirmed, owners, audiences, locks – as events"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,7 @@ keywords = ["document", "archive", "event-sourcing", "local-first", "aktujo"]
 categories = ["data-structures"]
 
 [dependencies]
+aktujo-core.workspace = true
 kernoid-base.workspace = true
 kernoid-log.workspace = true
 serde.workspace = true

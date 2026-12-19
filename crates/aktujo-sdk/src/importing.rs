@@ -2,7 +2,7 @@
 //! Reading an export back in (`exporting.rs`) – from a folder or a ZIP – as a new space.
 //!
 //! What comes back is the state, not the history: the kinds (with the templates they came from), every document with
-//! its versions in their order, its title, its confirmed kind and fields, its labels and whether it is in the bin.
+//! its versions in their order, its title, its confirmed kind and fields, the folders it is in and whether it is in the bin.
 //! The events of the export are not replayed – they belong to the space they were written in, its members and
 //! keys – so the new space starts its own history today. Suggestions are not taken over: the text is read anew.
 //!
@@ -249,8 +249,9 @@ struct StateDocument {
     kind: Option<String>,
     #[serde(default)]
     fields: BTreeMap<String, StateField>,
+    /// The names of the folders it is in.
     #[serde(default)]
-    labels: Vec<String>,
+    folders: Vec<String>,
     #[serde(default)]
     trashed: bool,
     versions: Vec<StateVersion>,
@@ -346,8 +347,9 @@ pub fn import(workspace: &Mutex<Workspace>, files: &mut dyn Files, name: Option<
                 note(format!("the field {key}"), result);
             }
         }
-        for label in &document.labels {
-            note(format!("the label {label}"), workspace.add_label(&space, &id, label));
+        for name in &document.folders {
+            let result = workspace.folder_named(&space, name).and_then(|folder| workspace.file(&space, &id, &folder));
+            note(format!("the folder {name}"), result);
         }
         if document.trashed {
             note("the bin".into(), workspace.trash(&space, &id));
@@ -382,7 +384,8 @@ mod tests {
         w.set_title(&space, &lease, "The lease").unwrap();
         w.set_kind(&space, &lease, Some("letter")).unwrap();
         w.set_field(&space, &lease, "sender", Value::Text("Landlord".into())).unwrap();
-        w.add_label(&space, &lease, "Flat").unwrap();
+        let flat = w.make_folder(&space, "Flat", crate::Owner::Space, None).unwrap();
+        w.file(&space, &lease, &flat).unwrap();
         let old = add(&mut w, "old.pdf", b"%PDF-1.7 old");
         w.trash(&space, &old).unwrap();
         (Mutex::new(w), space)
@@ -400,7 +403,9 @@ mod tests {
         assert_eq!(w.original(&lease.current().original.hash).unwrap(), b"%PDF-1.7 s");
         assert_eq!(lease.kind.as_deref(), Some("letter"));
         assert_eq!(lease.fields["sender"].value(), Some(&Value::Text("Landlord".into())));
-        assert_eq!(lease.labels.iter().collect::<Vec<_>>(), ["Flat"]);
+        let folders: Vec<&str> =
+            w.folders_of(&imported.space, &lease.id).unwrap().iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(folders, ["Flat"]);
         assert_eq!(w.trashed(&imported.space).unwrap().len(), 1);
     }
 

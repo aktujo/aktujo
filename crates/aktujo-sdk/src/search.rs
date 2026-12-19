@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Finding documents (`docs/rfc/0004-archive-0.1.md`, decisions 2 and 3): a full-text index in SQLite FTS5 over the
-//! title, the labels, the kind and the field values and the text read from the newest version – and filters by space,
+//! title, the names of its folders, the kind and the field values and the text read from the newest version – and filters by space,
 //! kind, label, date and the bin over the state in memory.
 //!
 //! The index is a view: tables of the program in the database of the data folder, beside the core's and encrypted
@@ -17,13 +17,13 @@ use kernoid_spaces::store::rusqlite::{self, Connection, params};
 use crate::{AppError, DocumentId, Sha256Hash, SpaceId, Workspace};
 
 /// The version of the index; another one in the database builds it anew.
-const FORMAT: &str = "1";
+const FORMAT: &str = "2";
 /// The device setting the version is kept under.
 const FORMAT_KEY: &str = "search.format";
 
 const SCHEMA: &str = "
 CREATE VIRTUAL TABLE search USING fts5(
-    title, labels, fields, text,
+    title, folders, fields, text,
     tokenize = 'unicode61 remove_diacritics 2'
 );
 CREATE TABLE search_stamps (
@@ -35,7 +35,7 @@ CREATE TABLE search_stamps (
 ) STRICT;
 ";
 
-/// The weights of the columns for the order of hits: title, labels, fields, text.
+/// The weights of the columns for the order of hits: title, folders, fields, text.
 const RANK: &str = "bm25(search, 10.0, 5.0, 3.0, 1.0)";
 
 /// Where in the bin to look.
@@ -53,15 +53,15 @@ pub enum Bin {
 /// What to look for. The default finds every document outside the bin.
 #[derive(Debug, Clone, Default)]
 pub struct Search {
-    /// Words, each to be found at the start of a word in the title, the labels, the kind, the field values or the
+    /// Words, each to be found at the start of a word in the title, the names of its folders, the kind, the field values or the
     /// text; `"two words"` in double quotes as a phrase. Case and accents do not count. Empty: no words.
     pub words: String,
     /// The spaces to look in; empty: all.
     pub spaces: Vec<SpaceId>,
     /// The kind – confirmed, or else suggested.
     pub kind: Option<String>,
-    /// Labels a document must all have.
-    pub labels: Vec<String>,
+    /// Folders a document must all be in – directly or in a folder below each.
+    pub folders: Vec<crate::StreamId>,
     /// The first day, `YYYY-MM-DD`, of the document's date ([`date_of`]).
     pub from: Option<String>,
     /// The last day, `YYYY-MM-DD`, of the document's date.
@@ -159,13 +159,13 @@ fn excerpt(snippet: &str) -> Vec<Part> {
 /// What is indexed of a document, but its text.
 struct Entry {
     title: String,
-    labels: String,
+    folders: String,
     fields: String,
     text: Option<Sha256Hash>,
 }
 
 impl Entry {
-    fn of(document: &Document, kinds: &[aktujo_doc::Kind]) -> Self {
+    fn of(document: &Document, folders: Vec<String>, kinds: &[aktujo_doc::Kind]) -> Self {
         let mut fields = Vec::new();
         let kind = document.kind.as_ref().or(document.kind_suggestion.as_ref().map(|s| &s.kind));
         if let Some(kind) = kind {
@@ -184,7 +184,7 @@ impl Entry {
         }
         Entry {
             title: document.title.clone(),
-            labels: document.labels.iter().cloned().collect::<Vec<_>>().join("\n"),
+            folders: folders.join("\n"),
             fields: fields.join("\n"),
             text: document.current().read.as_ref().and_then(|r| r.text),
         }
@@ -192,7 +192,7 @@ impl Entry {
 
     fn stamp(&self) -> String {
         let text = self.text.map(|t| t.to_string()).unwrap_or_default();
-        let joined = [self.title.as_str(), &self.labels, &self.fields, &text].join("\u{0}");
+        let joined = [self.title.as_str(), &self.folders, &self.fields, &text].join("\u{0}");
         Sha256Hash::of(joined.as_bytes()).to_string()
     }
 }
@@ -231,7 +231,8 @@ impl Workspace {
         let kinds = view.kinds.to_vec();
         let transaction = connection.unchecked_transaction()?;
         for document in view.documents.active().chain(view.documents.trashed()) {
-            let entry = Entry::of(document, &kinds);
+            let folders = self.folders_of(space, &document.id)?.into_iter().map(|f| f.name.clone()).collect();
+            let entry = Entry::of(document, folders, &kinds);
             let mut stamp = entry.stamp();
             let previous = stamps.remove(document.id.as_str());
             if previous.as_ref().is_some_and(|(_, s)| *s == stamp) {
@@ -254,8 +255,8 @@ impl Workspace {
                 None => String::new(),
             };
             transaction.execute(
-                "INSERT INTO search (title, labels, fields, text) VALUES (?1, ?2, ?3, ?4)",
-                params![entry.title, entry.labels, entry.fields, text],
+                "INSERT INTO search (title, folders, fields, text) VALUES (?1, ?2, ?3, ?4)",
+                params![entry.title, entry.folders, entry.fields, text],
             )?;
             transaction.execute(
                 "INSERT OR REPLACE INTO search_stamps (space, document, row, stamp) VALUES (?1, ?2, ?3, ?4)",
@@ -291,7 +292,9 @@ impl Workspace {
                 && search.kind.as_ref().is_none_or(|kind| {
                     document.kind.as_ref().or(document.kind_suggestion.as_ref().map(|s| &s.kind)) == Some(kind)
                 })
-                && search.labels.iter().all(|label| document.labels.contains(label))
+                && search.folders.iter().all(|folder| {
+                    self.documents_in(space, folder, true).is_ok_and(|held| held.iter().any(|d| d.id == document.id))
+                })
                 && (search.from.is_none() && search.to.is_none() || {
                     let date = date_of(document);
                     search.from.as_ref().is_none_or(|from| date >= *from)
@@ -339,17 +342,6 @@ impl Workspace {
         }
         Ok(hits)
     }
-
-    /// The labels used in a space, with how many documents outside the bin have each – for filters.
-    pub fn labels(&self, space: &SpaceId) -> Result<BTreeMap<String, usize>, AppError> {
-        let mut labels = BTreeMap::new();
-        for document in self.view(space)?.documents.active() {
-            for label in &document.labels {
-                *labels.entry(label.clone()).or_insert(0) += 1;
-            }
-        }
-        Ok(labels)
-    }
 }
 
 #[cfg(test)]
@@ -394,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn titles_labels_kinds_and_fields_are_found_and_filtered() {
+    fn titles_folders_kinds_and_fields_are_found_and_filtered() {
         let mut workspace = Workspace::in_memory("laptop").unwrap();
         let home = workspace.found_space("Home").unwrap();
         let work = workspace.found_space("Business").unwrap();
@@ -402,9 +394,11 @@ mod tests {
         let bill = workspace.add_document(&home, file("Stromrechnung.pdf", b"2")).unwrap().document;
         let tax = workspace.add_document(&work, file("Steuerbescheid.pdf", b"3")).unwrap().document;
 
-        workspace.add_label(&home, &lease, "Wohnung").unwrap();
-        workspace.add_label(&home, &bill, "Wohnung").unwrap();
-        workspace.add_label(&home, &bill, "Strom").unwrap();
+        let flat = workspace.make_folder(&home, "Wohnung", crate::Owner::Space, None).unwrap();
+        let power = workspace.make_folder(&home, "Strom", crate::Owner::Space, None).unwrap();
+        workspace.file(&home, &lease, &flat).unwrap();
+        workspace.file(&home, &bill, &flat).unwrap();
+        workspace.file(&home, &bill, &power).unwrap();
         let mut invoice = crate::Kind::new("invoice", "Invoice", vec![]);
         invoice.names.insert("de".into(), "Rechnung".into());
         workspace.define_kind(&home, invoice).unwrap();
@@ -419,7 +413,7 @@ mod tests {
         assert_eq!(words(&workspace, "invoice miete"), Vec::<DocumentId>::new());
         // The kind is found by its names in every language.
         assert_eq!(words(&workspace, "rechnung"), vec![bill.clone()]);
-        // The title weighs more than a label.
+        // The title weighs more than a folder.
         assert_eq!(words(&workspace, "wohnung"), [lease.clone(), bill.clone()]);
 
         let all = workspace.search(&Search::default()).unwrap();
@@ -427,7 +421,7 @@ mod tests {
         assert_eq!(found(&workspace, Search { spaces: vec![work.clone()], ..Search::default() }), vec![tax.clone()]);
         assert_eq!(found(&workspace, Search { kind: Some("invoice".into()), ..Search::default() }), vec![bill.clone()]);
         assert_eq!(
-            found(&workspace, Search { labels: vec!["Wohnung".into(), "Strom".into()], ..Search::default() }),
+            found(&workspace, Search { folders: vec![flat.clone(), power.clone()], ..Search::default() }),
             vec![bill.clone()]
         );
         let july = Search { from: Some("2026-07-01".into()), to: Some("2026-07-31".into()), ..Search::default() };
@@ -437,7 +431,6 @@ mod tests {
             workspace.search(&Search { from: Some("July".into()), ..Search::default() }),
             Err(AppError::Value(_))
         ));
-        assert_eq!(workspace.labels(&home).unwrap(), BTreeMap::from([("Strom".into(), 1), ("Wohnung".into(), 2)]));
 
         // A change is found at once; the bin is looked in only when asked.
         workspace.set_title(&home, &lease, "Lease of the flat").unwrap();

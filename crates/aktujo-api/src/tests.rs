@@ -105,18 +105,39 @@ async fn the_archive_through_the_api() {
         call(&router, "PUT", &format!("{document}/fields/deposit"), Some(bad)).await.0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    call(&router, "POST", &format!("{document}/labels"), Some(json!({"label": "Wohnung"}))).await;
+    let folders = format!("/api/v1/spaces/{space}/folders");
+    let (status, flat) = call(&router, "POST", &folders, Some(json!({"name": "Wohnung"}))).await;
+    assert_eq!((status, &flat["owner"]), (StatusCode::OK, &json!("space")));
+    let flat = flat["id"].as_str().unwrap().to_owned();
+    call(&router, "POST", &format!("{document}/folders"), Some(json!({"folder": flat}))).await;
     let (_, view) = call(&router, "PUT", &format!("{document}/title"), Some(json!({"title": "Lease"}))).await;
-    assert_eq!((&view["title"], &view["labels"]), (&json!("Lease"), &json!(["Wohnung"])));
+    assert_eq!((&view["title"], &view["folders"][0]["name"]), (&json!("Lease"), &json!("Wohnung")));
+    assert_eq!(view["owner"].as_str().map(|o| o != "space"), Some(true), "the adder's, as a new space offers");
 
     let (_, found) = call(&router, "POST", "/api/v1/search", Some(json!({"words": "lea"}))).await;
     assert_eq!(found[0]["title"], "Lease");
     assert_eq!(found[0]["excerpt"][0], json!({"text": "Lease", "hit": true}));
     let (_, found) =
-        call(&router, "POST", "/api/v1/search", Some(json!({"labels": ["Wohnung"], "kind": "contract"}))).await;
+        call(&router, "POST", "/api/v1/search", Some(json!({"folders": [flat], "kind": "contract"}))).await;
     assert_eq!(found.as_array().unwrap().len(), 1);
-    let (_, labels) = call(&router, "GET", &format!("/api/v1/spaces/{space}/labels"), None).await;
-    assert_eq!(labels, json!([{"label": "Wohnung", "documents": 1}]));
+    let (_, listed) = call(&router, "GET", &folders, None).await;
+    assert_eq!((&listed[0]["name"], listed[0]["documents"].as_array().unwrap().len()), (&json!("Wohnung"), 1));
+
+    // Roles, a lock and a guest link.
+    let (_, roles) = call(&router, "GET", &format!("/api/v1/spaces/{space}/roles"), None).await;
+    assert!(roles["mine"].as_array().unwrap().contains(&json!("lock")), "{roles}");
+    let (status, view) = call(&router, "POST", &format!("{document}/locks"), Some(json!({"reason": "Signed"}))).await;
+    assert_eq!((status, &view["locked"]), (StatusCode::OK, &json!(true)));
+    let revision = view["locks"][0]["revision"].as_str().unwrap().to_owned();
+    let (_, kept) = call(&router, "GET", &format!("{document}/revisions/{revision}"), None).await;
+    assert_eq!(kept["title"], "Lease");
+    assert_eq!(call(&router, "POST", &format!("{document}/trash"), None).await.0, StatusCode::FORBIDDEN);
+    let lock = view["locks"][0]["id"].as_str().unwrap().to_owned();
+    call(&router, "DELETE", &format!("{document}/locks/{lock}"), None).await;
+    let (status, link) = call(&router, "POST", &format!("{document}/links"), Some(json!({"download": true}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(link["path"].as_str().unwrap().starts_with("/g/"));
+    assert_eq!(call(&router, "GET", &format!("{document}/links"), None).await.1.as_array().unwrap().len(), 1);
 
     let (status, view) =
         upload(&router, &format!("{document}/versions?name=signed.pdf"), b"%PDF-1.7 lease, signed").await;
@@ -137,7 +158,7 @@ async fn the_archive_through_the_api() {
     call(&router, "POST", &format!("{document}/restore"), None).await;
     assert_eq!(call(&router, "GET", "/api/v1/spaces", None).await.1[0]["documents"], 1);
 
-    assert_eq!(call(&router, "GET", "/api/v1/spaces/nothing/labels", None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&router, "GET", "/api/v1/spaces/nothing/folders", None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(call(&router, "GET", "/api/v1/nothing", None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(call(&router, "GET", "/api/v1/status", None).await.1["ocr"], false);
 }

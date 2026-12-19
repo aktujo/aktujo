@@ -182,8 +182,12 @@ pub struct DocumentSummary {
     pub kind: Option<String>,
     /// Whether a person confirmed the kind.
     pub kind_confirmed: bool,
-    /// The labels, in order.
-    pub labels: Vec<String>,
+    /// Whose it is: `space` or a person's identity.
+    pub owner: String,
+    /// Whether it is shown to nobody but its owner.
+    pub private: bool,
+    /// Whether a lock holds on it.
+    pub locked: bool,
     /// Its date, `YYYY-MM-DD`: the field `date`, or else the day it was added.
     pub date: String,
     /// When it was added, in milliseconds since 1970.
@@ -207,7 +211,9 @@ impl DocumentSummary {
             title: document.title.clone(),
             kind: document.kind.clone().or(document.kind_suggestion.as_ref().map(|s| s.kind.clone())),
             kind_confirmed: document.kind.is_some(),
-            labels: document.labels.iter().cloned().collect(),
+            owner: document.owner.to_string(),
+            private: document.audience.is_private(),
+            locked: document.is_locked(),
             date: date_of(document),
             added: document.added.wall_ms,
             trashed: document.trashed,
@@ -300,11 +306,62 @@ pub struct DocumentView {
     pub fields: Vec<FieldView>,
     /// The versions, the first one first.
     pub versions: Vec<VersionView>,
+    /// The folders it is in that this device can read.
+    pub folders: Vec<FolderRef>,
+    /// Whom it is shown to besides its owner.
+    pub audience: crate::AudienceView,
+    /// The locks that hold, the oldest first.
+    pub locks: Vec<LockView>,
+}
+
+/// A folder by its identity and name.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct FolderRef {
+    /// Its identity.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// A lock on a document.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct LockView {
+    /// Its identity.
+    pub id: String,
+    /// The revision it fixes, `sha256:…`.
+    pub revision: String,
+    /// Why.
+    pub reason: String,
+    /// Whether the document may get new revisions while it holds.
+    pub new_revisions: bool,
+    /// The lock rule that wrote it.
+    pub rule: Option<String>,
+    /// When it was written, in milliseconds since 1970.
+    pub at: u64,
 }
 
 impl DocumentView {
     /// Everything about a document.
-    pub fn of(space: &str, document: &Document, reading: ReadState, title_suggestion: Option<String>) -> Self {
+    pub fn of(
+        space: &str,
+        document: &Document,
+        reading: ReadState,
+        title_suggestion: Option<String>,
+        folders: Vec<FolderRef>,
+    ) -> Self {
+        let mut locks: Vec<LockView> = document
+            .locks
+            .values()
+            .map(|held| LockView {
+                id: held.lock.id.clone(),
+                revision: held.lock.revision.to_string(),
+                reason: held.lock.reason.clone(),
+                new_revisions: held.lock.new_revisions,
+                rule: held.lock.rule.clone(),
+                at: held.at.wall_ms,
+            })
+            .collect();
+        locks.sort_by_key(|l| l.at);
         DocumentView {
             summary: DocumentSummary::of(space, document, reading, Vec::new()),
             title_suggestion,
@@ -319,6 +376,9 @@ impl DocumentView {
                 })
                 .collect(),
             versions: document.versions.iter().enumerate().map(|(i, v)| VersionView::of(i + 1, v)).collect(),
+            folders,
+            audience: crate::AudienceView::default(),
+            locks,
         }
     }
 }
@@ -351,22 +411,6 @@ pub struct KindChange {
 pub struct FieldChange {
     /// The value; it must fit the field of the document's kind.
     pub value: ValueView,
-}
-
-/// A label to add.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct LabelChange {
-    /// Not empty, at most 100 characters.
-    pub label: String,
-}
-
-/// A label and how many documents outside the bin have it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct LabelCount {
-    /// The label.
-    pub label: String,
-    /// How many documents have it.
-    pub documents: usize,
 }
 
 /// The type of a field.
@@ -905,8 +949,8 @@ pub struct SearchRequest {
     pub spaces: Vec<String>,
     /// The kind – confirmed, or else suggested.
     pub kind: Option<String>,
-    /// Labels a document must all have.
-    pub labels: Vec<String>,
+    /// Folders a document must all be in, directly or below.
+    pub folders: Vec<String>,
     /// The first day of the document's date, `YYYY-MM-DD`.
     pub from: Option<String>,
     /// The last day of the document's date, `YYYY-MM-DD`.
@@ -921,11 +965,12 @@ impl SearchRequest {
     /// The search of the workspace; `None` names a space that is not an identity.
     pub fn query(self) -> Option<SearchQuery> {
         let spaces = self.spaces.iter().map(|s| s.parse().ok()).collect::<Option<Vec<_>>>()?;
+        let folders = self.folders.iter().map(|f| f.parse().ok()).collect::<Option<Vec<_>>>()?;
         Some(SearchQuery {
             words: self.words,
             spaces,
             kind: self.kind,
-            labels: self.labels,
+            folders,
             from: self.from,
             to: self.to,
             bin: match self.bin {
@@ -1077,6 +1122,12 @@ pub struct MemberView {
     pub person: String,
     /// The name the person was given, if any.
     pub name: Option<String>,
+    /// Whether the name can be erased: the person gave it themselves.
+    pub named: bool,
+    /// The person's role.
+    pub role: String,
+    /// What the role allows, as far as the person's devices may too.
+    pub rights: Vec<crate::RightName>,
     /// Whether it is the person of this device.
     pub you: bool,
     /// The person's devices.
@@ -1105,6 +1156,12 @@ impl From<aktujo_sdk::Member> for MemberView {
         MemberView {
             person: member.person,
             name: member.name,
+            named: member.named,
+            role: member.role,
+            rights: serde_json::to_value(&member.rights)
+                .ok()
+                .and_then(|json| serde_json::from_value(json).ok())
+                .unwrap_or_default(),
             you: member.you,
             devices: member
                 .devices

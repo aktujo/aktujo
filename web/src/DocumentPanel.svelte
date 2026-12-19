@@ -2,6 +2,7 @@
 <script lang="ts">
   import { api, fileUrl, shown, upload, type DocumentView, type Kind, type Value } from "./lib/api";
   import { byName, fieldName, kindName, nameOf, t } from "./lib/i18n.svelte";
+  import DocumentAccess from "./DocumentAccess.svelte";
   import ImprovePanel from "./ImprovePanel.svelte";
 
   let {
@@ -26,7 +27,7 @@
   let pages = $state<{ method: string; text: string }[] | null>(null);
   let error = $state("");
   let editingTitle = $state<string | null>(null);
-  let label = $state("");
+  let me = $state<string | null>(null);
   let editing = $state<{ key: string; text: string; currency: string } | null>(null);
   let picker = $state<HTMLInputElement>();
   let improving = $state(false);
@@ -122,15 +123,9 @@
     if (!error) editing = null;
   }
 
-  async function addLabel(event: SubmitEvent) {
-    event.preventDefault();
-    took(await api.POST("/api/v1/spaces/{space}/documents/{document}/labels", { params: { path }, body: { label } }));
-    if (!error) label = "";
-  }
-
-  async function removeLabel(text: string) {
-    const params = { path: { ...path, label: text } };
-    took(await api.DELETE("/api/v1/spaces/{space}/documents/{document}/labels/{label}", { params }));
+  async function loadMe() {
+    const { data } = await api.GET("/api/v1/spaces/{space}/members", { params: { path: { space } } });
+    me = data?.find((m) => m.you)?.person ?? null;
   }
 
   async function bin() {
@@ -155,6 +150,11 @@
   $effect(() => {
     void [space, id];
     load();
+  });
+
+  $effect(() => {
+    void space;
+    loadMe();
   });
 
   // While it waits to be read, look again.
@@ -274,16 +274,16 @@
       {/each}
     </dl>
 
-    <h2>{t("doc.labels")}</h2>
-    <p>
-      {#each document.labels as l (l)}
-        <span class="label">{l} <button class="link small" aria-label={t("doc.removeLabel", { label: l })} onclick={() => removeLabel(l)}>×</button></span>
-      {/each}
-    </p>
-    <form class="row" onsubmit={addLabel}>
-      <input bind:value={label} placeholder={t("doc.addLabel")} aria-label={t("doc.addLabel")} />
-      <button type="submit" disabled={!label.trim()}>+</button>
-    </form>
+    <DocumentAccess
+      {space}
+      {document}
+      {me}
+      {took}
+      ongone={() => {
+        onchange();
+        onclose();
+      }}
+    />
 
     <h2>{t("doc.versions")}</h2>
     <ul class="versions">

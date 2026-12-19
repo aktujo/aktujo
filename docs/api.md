@@ -23,7 +23,6 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | GET | `/spaces` | every space on this device |
 | POST | `/spaces` | founds a space: `{"name": "…"}` |
 | PUT | `/spaces/{space}` | renames a space: `{"name": "…"}` |
-| GET | `/spaces/{space}/labels` | the labels used, with how many documents have each |
 | GET | `/spaces/{space}/kinds` | the kinds of documents the space defines – none until someone adds or imports them |
 | POST | `/spaces/{space}/kinds` | adds a kind: `{"name": "…"}`; its identity is made from the name |
 | PUT, DELETE | `/spaces/{space}/kinds/{kind}` | defines a kind anew – name, fields, words, title, as JSON ([RFC 0005](rfc/0005-pure-core.md)) – or removes it |
@@ -40,8 +39,8 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | POST | `D/improve/preview?page=…&width=…` | a page of what improving would make, as PNG: `{"pages", "turns", "deskew", "crop", "colour"}` |
 | POST | `D/improve` | improves the newest version into a new one (the same body) |
 | POST | `/spaces/{space}/combine` | `{"documents": […], "improve": {…}}` – their pages as the newest version of the first, the others into the bin |
-| POST | `/search` | finds documents: `{"words", "spaces", "kind", "labels", "from", "to", "bin", "limit"}`, every part optional |
-| POST | `/spaces/{space}/documents?name=…` | adds a file – its bytes as the body, its media type as `Content-Type` |
+| POST | `/search` | finds documents: `{"words", "spaces", "kind", "folders", "from", "to", "bin", "limit"}` – in every folder given, directly or below, every part optional |
+| POST | `/spaces/{space}/documents?name=…` | adds a file – its bytes as the body, its media type as `Content-Type`; optionally `&owner=space\|<person>`, `&private=true`, `&folder=<folder>` |
 | GET | `D` | a document with its fields, versions and suggestions |
 | GET | `D/text` | the text read, page by page |
 | POST | `D/versions?name=…` | adds a file as the newest version |
@@ -49,8 +48,14 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | PUT | `D/title` | `{"title": "…"}` |
 | PUT | `D/kind` | confirms the kind: `{"kind": "letter"}`, or `null` for none; the space must have it |
 | PUT, DELETE | `D/fields/{key}` | confirms a value – `{"value": {"type": "money", "value": {"amount": "12.50", "currency": "EUR"}}}` – or empties the field |
-| POST | `D/labels` | adds a label: `{"label": "…"}` |
-| DELETE | `D/labels/{label}` | takes a label off |
+| POST, DELETE | `D/folders`, `D/folders/{folder}` | files the document into a folder (`{"folder"}`), takes it out |
+| PUT | `D/owner` | gives it to the space or a person: `{"owner": "space" \| "<person>"}` |
+| PUT | `D/audience` | whom it is shown to besides its owner: `{"grants": [{"to": "space" \| "person" \| "group", "person", "group", "until"}]}`; no grants – private |
+| POST, DELETE | `D/locks`, `D/locks/{lock}` | locks the current revision (`{"reason", "new_revisions"}`), lifts a lock |
+| GET | `D/revisions/{revision}` | a revision as its snapshot holds it – the one a lock fixed |
+| POST | `D/purge` | deletes a document from the bin for good, on every device – not while it is locked |
+| GET, POST | `D/links`, `/spaces/{space}/folders/{folder}/links` | guest links: `{"exactly_this", "expires", "password", "download"}` |
+| DELETE | `/spaces/{space}/links/{link}` | revokes a guest link |
 | POST | `D/trash`, `D/restore` | puts the document in the bin, takes it out |
 | PUT | `/device` | names this device for the other members: `{"name": "…"}` |
 | POST | `/spaces/{space}/sync/start` | brings a space founded on this device to a kernoid relay: `{"relay": "https://…"}`; answers with the recovery code, shown only now |
@@ -59,4 +64,26 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | POST | `/join` | joins with an invitation: `{"invitation": "…"}` |
 | POST | `/recover` | brings a space back: `{"relay", "space", "code"}` |
 | GET | `/spaces/{space}/members` | the persons with their devices and what each may do (`write`, `members`, `purge`) |
-| DELETE | `/spaces/{space}/members/{member}` | removes a person, or a single device, by its identity |
+| DELETE | `/spaces/{space}/members/{member}?leaving=…` | removes a person, or a single device, by its identity; a person's documents go to the space (`space`, the default), to another person (`<person>`), or – `erase`, when the person asked to be forgotten – are purged with their name |
+| GET, POST | `/spaces/{space}/folders` | the folders this device can read; makes one: `{"name", "owner", "inside"}` |
+| PUT, DELETE | `/spaces/{space}/folders/{folder}` | renames a folder (`{"name"}`), removes it – its documents stay |
+| PUT | `/spaces/{space}/folders/{folder}/settings` | `{"audience", "default_kind", "default_owner", "retention": [{"days", "from", "key", "reason"}]}` – inherited by its documents |
+| POST, DELETE | `/spaces/{space}/folders/{folder}/folders`, `…/folders/{inner}` | places a folder into another one, takes it out |
+| GET | `/spaces/{space}/roles` | the roles, and what the person of this device may do (`mine`) |
+| PUT, DELETE | `/spaces/{space}/roles/{role}` | defines a role – `{"name", "rights"}` – or removes it |
+| PUT | `/spaces/{space}/members/{person}/role` | gives a person a role: `{"role"}` |
+| PUT | `/spaces/{space}/name` | the name of this device's person: `{"name"}`; `DELETE /spaces/{space}/members/{person}/name` erases it |
+| GET, PUT | `/spaces/{space}/settings` | `{"owners", "offer", "private_documents", "audience", "new_revisions"}` |
+| GET, POST | `/spaces/{space}/groups` | groups: `{"name", "persons", "listed"}` |
+| PUT, DELETE | `/spaces/{space}/groups/{group}` | renames or lists a group (`{"name", "listed"}`), removes it; `…/persons` adds a person, `…/persons/{person}` takes one out |
+| GET | `/spaces/{space}/lock-rules` | the rules that lock documents a number of days after a date |
+| PUT, DELETE | `/spaces/{space}/lock-rules/{rule}` | `{"scope": "all" \| "kind" \| "folder", "kind", "folder", "days", "from": "added" \| "field", "key", "reason", "new_revisions"}` |
+| GET, POST | `/spaces/{space}/due` | what the rules make due today; applies them (also done after every round of synchronising) |
+| GET | `/spaces/{space}/conflicts` | changes that were written but refused – by a lock or for want of a right |
+
+## Guest links
+
+`aktujo serve --guests 0.0.0.0:8073` serves, on an address of its own, the pages of guest links – and nothing else:
+`/g/{id}/{secret}` shows what a link shows, asks for its password if it has one, and gives its files (to download only
+where the link allows it). The pages are made by the server, without scripts. A relay alone serves no guest links.
+OPEN: TLS – put a proxy in front.

@@ -15,7 +15,7 @@ depends on. They are built on the foundation of [kernoid](https://kernoid.dev) (
 | [`aktujo-extract`](https://docs.rs/aktujo-extract) | text with its position from PDFs and images: the text layer, OCR in Rust (`pure`) or by poppler and Tesseract (`external`) |
 | [`aktujo-scan`](https://docs.rs/aktujo-scan) | pages of a PDF or an image as pictures: the sheet in a photo found and its perspective corrected, turned, cropped, straightened, grey or black and white, written as an image or a PDF |
 | [`aktujo-rules`](https://docs.rs/aktujo-rules) | the kind and the fields of a document from its text, as suggestions – from kinds as data, plus your own code |
-| [`aktujo-doc`](https://docs.rs/aktujo-doc) | documents as events: versions, kinds as data, fields suggested and confirmed, labels |
+| [`aktujo-doc`](https://docs.rs/aktujo-doc) | documents as events: versions, kinds as data, fields suggested and confirmed, owners, audiences and locks |
 | [`aktujo-core`](https://docs.rs/aktujo-core) | the domain of the archive: its types and rules, no I/O |
 | [`aktujo-sdk`](https://docs.rs/aktujo-sdk) | a whole archive on a device – what the program and the apps use: an encrypted data folder, spaces, documents, reading, search, sync, export ([RFC 0006](rfc/0006-apps-and-sdk.md)) |
 | [`kernoid-base`](https://docs.rs/kernoid-base), [`-blob`](https://docs.rs/kernoid-blob), [`-log`](https://docs.rs/kernoid-log), [`-crypt`](https://docs.rs/kernoid-crypt), [`-spaces`](https://docs.rs/kernoid-spaces) (kernoid's, [RFC 0012](rfc/0012-on-kernoid.md)) | the foundation: originals by hash, an event log with hybrid logical clocks, persons, devices and keys, end-to-end encryption, spaces of streams in SQLite, offline first, sync through a kernoid relay |

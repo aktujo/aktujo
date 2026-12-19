@@ -11,7 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aktujo_sdk::{AppError, NewFile, Permission, Syncer, Workspace};
+use aktujo_sdk::{
+    Adding, AppError, Audience, Grant, Leaving, NewFile, Owner, Permission, Right, Syncer, Target, To, Workspace,
+};
 
 /// The relay to test against, if one is given.
 fn relay() -> Option<String> {
@@ -76,8 +78,9 @@ fn devices_and_people_share_a_space() {
     assert_eq!(phone.spaces().unwrap()[0].permissions, Some([Permission::Write].into()));
     assert_eq!(adviser.spaces().unwrap()[0].permissions, Some(Default::default()));
     phone.add_document(&space, pdf("Receipt.pdf", b"%PDF-1.7 receipt")).unwrap();
-    phone.add_label(&space, &lease, "Flat").unwrap();
-    assert!(matches!(adviser.add_label(&space, &lease, "Tax"), Err(AppError::NotAllowed(_))));
+    let flat = phone.make_folder(&space, "Flat", Owner::Space, None).unwrap();
+    phone.file(&space, &lease, &flat).unwrap();
+    assert!(matches!(adviser.make_folder(&space, "Tax", Owner::Space, None), Err(AppError::NotAllowed(_))));
     assert!(adviser.invite(&space, false, &[Permission::Write]).is_err());
     assert!(phone.invite(&space, false, &[Permission::Members]).is_err());
     phone.sync(&space).unwrap();
@@ -85,14 +88,14 @@ fn devices_and_people_share_a_space() {
     laptop.sync(&space).unwrap();
     assert_eq!(titles(&laptop, &space), ["Lease", "Receipt"]);
     assert_eq!(titles(&adviser, &space), ["Lease", "Receipt"]);
-    let labels = &laptop.document(&space, &lease).unwrap().labels;
-    assert!(labels.contains("Flat") && !labels.contains("Tax"));
+    let folders: Vec<String> = laptop.folders_of(&space, &lease).unwrap().iter().map(|f| f.name.clone()).collect();
+    assert_eq!(folders, ["Flat"]);
     let members = laptop.members(&space).unwrap();
     assert_eq!(members.len(), 2, "the person of the laptop and phone, and the adviser");
     assert!(members[0].you && members[0].devices.iter().any(|d| d.name.as_deref() == Some("Phone")));
 
     // The adviser is removed and gets nothing written after.
-    assert_eq!(laptop.remove_member(&space, "Tax adviser").unwrap(), "Tax adviser");
+    assert_eq!(laptop.remove_member(&space, "Tax adviser", Leaving::ToSpace).unwrap(), "Tax adviser");
     laptop.add_document(&space, pdf("Notice.pdf", b"%PDF-1.7 notice")).unwrap();
     laptop.sync(&space).unwrap();
     let _ = adviser.sync(&space);
@@ -147,4 +150,78 @@ fn offline_writes_wait_and_devices_synchronise_in_the_background() {
     let reports = laptop.sync_all().unwrap();
     assert!(reports[&space].is_ok());
     assert!(!reports.contains_key(&lost));
+}
+
+#[test]
+fn audiences_groups_locks_and_purges_reach_every_device() {
+    let Some(url) = relay() else { return };
+    let mut laptop = Workspace::in_memory("laptop").unwrap();
+    let mut pupil = Workspace::in_memory("pupil").unwrap();
+    let mut teacher = Workspace::in_memory("teacher").unwrap();
+    let space = laptop.found_space("School").unwrap();
+    laptop.start_sync(&space, &url).unwrap();
+    let for_pupil = laptop.invite(&space, true, &[Permission::Write]).unwrap();
+    let for_teacher = laptop.invite(&space, true, &[Permission::Write]).unwrap();
+    pupil.join(&for_pupil, Some("Pupil")).unwrap();
+    teacher.join(&for_teacher, Some("Teacher")).unwrap();
+    laptop.sync(&space).unwrap();
+    pupil.sync(&space).unwrap();
+    teacher.sync(&space).unwrap();
+    let person = |w: &Workspace| w.members(&space).unwrap().into_iter().find(|m| m.you).unwrap().person;
+    let pupil_id: aktujo_sdk::PersonId = person(&pupil).parse().unwrap();
+    let teacher_id: aktujo_sdk::PersonId = person(&teacher).parse().unwrap();
+
+    // A document of the space shown to the teacher alone: the pupil learns nothing of it.
+    let only_teacher = Audience { grants: [Grant::to(To::Person { person: teacher_id.clone() })].into() };
+    let adding = Adding { owner: Some(Owner::Space), audience: Some(only_teacher), folder: None };
+    let marks = laptop.add_document_as(&space, pdf("Marks.pdf", b"%PDF-1.7 marks"), adding).unwrap().document;
+    // A part shown to a group the pupil is in.
+    let class = laptop.make_group(&space, "Class 3", std::slice::from_ref(&pupil_id), true).unwrap();
+    let to_class = Audience { grants: [Grant::to(To::Group { group: class.clone() })].into() };
+    let adding = Adding { owner: Some(Owner::Space), audience: Some(to_class), folder: None };
+    let part = laptop.add_document_as(&space, pdf("Part.pdf", b"%PDF-1.7 part"), adding).unwrap().document;
+    // Shown to the space first, then narrowed: what was written before stays readable to the space (kernoid renews
+    // a stream's key lazily), what is written after is not.
+    let notice = laptop.add_document(&space, pdf("Notice.pdf", b"%PDF-1.7 notice")).unwrap().document;
+    laptop.set_owner(&space, &notice, Owner::Space).unwrap();
+    laptop.sync(&space).unwrap();
+    teacher.sync(&space).unwrap();
+    let only_me = Audience { grants: [Grant::to(To::Person { person: person(&laptop).parse().unwrap() })].into() };
+    laptop.set_audience(&space, &notice, only_me).unwrap();
+    laptop.set_title(&space, &notice, "Notice, private now").unwrap();
+    laptop.sync(&space).unwrap();
+    pupil.sync(&space).unwrap();
+    teacher.sync(&space).unwrap();
+    pupil.sync(&space).unwrap();
+    teacher.sync(&space).unwrap();
+    assert_eq!(titles(&teacher, &space), ["Marks", "Notice"], "the new title is not shown to the teacher");
+    assert_eq!(titles(&pupil, &space), ["Notice", "Part"]);
+    assert!(pupil.groups(&space).unwrap().iter().any(|g| g.id == class && g.open));
+    assert!(teacher.groups(&space).unwrap().iter().any(|g| g.id == class && g.listed && !g.open));
+
+    // Roles: a pupil is a user; the space's admin makes the teacher one who may lock.
+    assert!(!pupil.my_rights(&space).unwrap().unwrap().contains(&Right::Lock));
+    let mut locker = aktujo_sdk::Role { id: "teacher".into(), name: "Teacher".into(), rights: Default::default() };
+    locker.rights.extend([Right::Read, Right::Write, Right::Lock]);
+    laptop.define_role(&space, locker).unwrap();
+    laptop.give_role(&space, &teacher_id, "teacher").unwrap();
+    laptop.sync(&space).unwrap();
+    teacher.sync(&space).unwrap();
+    let lock = teacher.lock(&space, &marks, "Final", Some(false)).unwrap();
+    teacher.sync(&space).unwrap();
+    laptop.sync(&space).unwrap();
+    assert!(laptop.document(&space, &marks).unwrap().locks.contains_key(&lock.id));
+    assert!(matches!(laptop.trash(&space, &marks), Err(AppError::NotAllowed(_))));
+    // The pupil may not lock what it sees: refused here, and refused on every device if written anyway.
+    assert!(matches!(pupil.lock(&space, &part, "mine", None), Err(AppError::NotAllowed(_))));
+
+    // A guest link to the part, and a purge that reaches every device.
+    let link = laptop.make_link(&space, &Target::Document(part.clone()), false, None, None, false).unwrap();
+    assert!(laptop.guest(&link.link.id, &link.link.secret, None).is_ok());
+    laptop.trash(&space, &part).unwrap();
+    laptop.purge(&space, &part).unwrap();
+    laptop.sync(&space).unwrap();
+    pupil.sync(&space).unwrap();
+    assert_eq!(titles(&pupil, &space), ["Notice"], "the part is purged there too");
+    assert!(laptop.guest(&link.link.id, &link.link.secret, None).is_err());
 }

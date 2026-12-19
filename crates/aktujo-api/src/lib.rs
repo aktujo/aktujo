@@ -27,10 +27,14 @@ use utoipa::OpenApi;
 
 use aktujo_sdk::{AppError, DocumentId, NewFile, ReadState, Reader, SpaceId, Syncer, Watcher, Worker, Workspace};
 
+mod access;
+mod guests;
 #[cfg(feature = "scan")]
 mod improving;
 mod views;
 
+pub use access::*;
+pub use guests::{guest_routes, serve_guests};
 pub use views::*;
 
 /// The largest file taken in one request.
@@ -45,7 +49,6 @@ pub const UPLOAD_MAX: usize = 256 * 1024 * 1024;
         spaces,
         found_space,
         rename_space,
-        labels,
         kinds,
         add_kind,
         define_kind,
@@ -74,8 +77,6 @@ pub const UPLOAD_MAX: usize = 256 * 1024 * 1024;
         set_kind,
         set_field,
         clear_field,
-        add_label,
-        remove_label,
         trash,
         restore,
         set_device_name,
@@ -100,6 +101,7 @@ pub fn openapi() -> String {
 fn description() -> utoipa::openapi::OpenApi {
     #[allow(unused_mut)]
     let mut description = ApiDoc::openapi();
+    description.merge(access::AccessDoc::openapi());
     #[cfg(feature = "scan")]
     description.merge(improving::ScanDoc::openapi());
     description
@@ -117,6 +119,7 @@ impl From<AppError> for ApiError {
             | AppError::Kind(_)
             | AppError::Watch(_)
             | AppError::Scan(_)
+            | AppError::Access(_)
             | AppError::Import(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
             AppError::NotAllowed(_) => StatusCode::FORBIDDEN,
@@ -246,7 +249,17 @@ fn document_view(
     let document = workspace.document(space, id)?;
     let reading = workspace.read_state(space, id)?;
     let title = workspace.suggested_title(space, id, &shared.titles, language)?;
-    Ok(Json(DocumentView::of(space.as_str(), document, reading, title)))
+    let folders = workspace
+        .folders_of(space, id)?
+        .into_iter()
+        .map(|f| FolderRef { id: f.id.to_string(), name: f.name.clone() })
+        .collect();
+    let mut view = DocumentView::of(space.as_str(), document, reading, title, folders);
+    view.audience = serde_json::to_value(&document.audience)
+        .ok()
+        .and_then(|json| serde_json::from_value(json).ok())
+        .unwrap_or_default();
+    Ok(Json(view))
 }
 
 /// What this program is and can do.
@@ -297,14 +310,6 @@ async fn rename_space(
     shared.lock().rename_space(&space(&id)?, &new.name)?;
     shared.changed();
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// The labels used in a space, with how many documents outside the bin have each.
-#[utoipa::path(get, path = "/api/v1/spaces/{space}/labels", params(("space" = String, Path, description = "the space")),
-    responses((status = 200, body = Vec<LabelCount>), (status = 404, body = Problem)))]
-async fn labels(State(shared): State<Shared>, Path(id): Path<String>) -> Answer<Vec<LabelCount>> {
-    let labels = shared.lock().labels(&space(&id)?)?;
-    Ok(Json(labels.into_iter().map(|(label, documents)| LabelCount { label, documents }).collect()))
 }
 
 /// The kinds of documents a space has – none until someone defines or imports them.
@@ -670,6 +675,15 @@ async fn search(State(shared): State<Shared>, Json(request): Json<SearchRequest>
 struct FileName {
     /// The name the file came with.
     name: String,
+    /// Whose it is: `space` or this person's identity; none: as the space offers.
+    #[serde(default)]
+    owner: Option<String>,
+    /// Show it to nobody but its owner.
+    #[serde(default)]
+    private: bool,
+    /// A folder to file it into.
+    #[serde(default)]
+    folder: Option<String>,
 }
 
 fn media_type(headers: &HeaderMap) -> &str {
@@ -690,7 +704,13 @@ async fn add_document(
     bytes: Bytes,
 ) -> Result<(StatusCode, Json<AddedView>), ApiError> {
     let new_file = NewFile { name: &file.name, media_type: media_type(&headers), bytes: &bytes };
-    let added = shared.lock().add_document(&space(&id)?, new_file)?;
+    let invalid = |what: &str| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("no {what}"));
+    let adding = aktujo_sdk::Adding {
+        owner: file.owner.as_deref().map(|o| o.trim().parse().map_err(|_| invalid("such owner"))).transpose()?,
+        audience: file.private.then(aktujo_sdk::Audience::private),
+        folder: file.folder.as_deref().map(|f| f.trim().parse().map_err(|_| not_found("such folder"))).transpose()?,
+    };
+    let added = shared.lock().add_document_as(&space(&id)?, new_file, adding)?;
     shared.wake();
     let status = if added.new { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(AddedView { document: added.document.to_string(), new: added.new })))
@@ -962,32 +982,6 @@ async fn clear_field(
     change(&shared, &language, (s, d), |w, s, d| w.clear_field(s, d, &key))
 }
 
-/// Adds a label to a document.
-#[utoipa::path(post, path = "/api/v1/spaces/{space}/documents/{document}/labels", request_body = LabelChange,
-    params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
-    responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
-async fn add_label(
-    State(shared): State<Shared>,
-    Language(language): Language,
-    Path(path): Path<(String, String)>,
-    Json(change_to): Json<LabelChange>,
-) -> Answer<DocumentView> {
-    change(&shared, &language, path, |w, s, d| w.add_label(s, d, &change_to.label))
-}
-
-/// Takes a label off a document.
-#[utoipa::path(delete, path = "/api/v1/spaces/{space}/documents/{document}/labels/{label}",
-    params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document"),
-        ("label" = String, Path, description = "the label")),
-    responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn remove_label(
-    State(shared): State<Shared>,
-    Language(language): Language,
-    Path((s, d, label)): Path<(String, String, String)>,
-) -> Answer<DocumentView> {
-    change(&shared, &language, (s, d), |w, s, d| w.remove_label(s, d, &label))
-}
-
 /// Puts a document in the bin – nothing is deleted.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/documents/{document}/trash",
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
@@ -1098,16 +1092,20 @@ async fn members(State(shared): State<Shared>, Path(id): Path<String>) -> Answer
     Ok(Json(members.into_iter().map(MemberView::from).collect()))
 }
 
-/// Removes a person or a single device, by identity or name; they get nothing written after.
+/// Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go
+/// to the space, to another person, or – `erase` – are purged with their name.
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/members/{member}",
-    params(("space" = String, Path, description = "the space"), ("member" = String, Path, description = "the identity of a person or a device's key")),
-    responses((status = 204), (status = 404, body = Problem), (status = 502, body = Problem)))]
+    params(("space" = String, Path, description = "the space"), ("member" = String, Path, description = "the identity of a person or a device's key"),
+        LeavingQuery),
+    responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 502, body = Problem)))]
 async fn remove_member(
     State(shared): State<Shared>,
     Path((id, member)): Path<(String, String)>,
+    Query(leaving): Query<LeavingQuery>,
 ) -> Result<StatusCode, ApiError> {
     let space = space(&id)?;
-    shared.blocking(move |w| w.remove_member(&space, &member)).await?;
+    let leaving = leaving.leaving()?;
+    shared.blocking(move |w| w.remove_member(&space, &member, leaving)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1155,7 +1153,6 @@ pub fn routes(workspace: Arc<Mutex<Workspace>>, background: Background) -> Route
         .route("/status", get(status))
         .route("/spaces", get(spaces).post(found_space))
         .route("/spaces/{space}", put(rename_space))
-        .route("/spaces/{space}/labels", get(labels))
         .route("/spaces/{space}/kinds", get(kinds).post(add_kind))
         .route("/spaces/{space}/kind-import", post(import_kinds))
         .route("/sources", get(sources).post(add_source).put(switch_source).delete(remove_source))
@@ -1175,8 +1172,6 @@ pub fn routes(workspace: Arc<Mutex<Workspace>>, background: Background) -> Route
         .route(&format!("{document}/title"), put(set_title))
         .route(&format!("{document}/kind"), put(set_kind))
         .route(&format!("{document}/fields/{{key}}"), put(set_field).delete(clear_field))
-        .route(&format!("{document}/labels"), post(add_label))
-        .route(&format!("{document}/labels/{{label}}"), axum::routing::delete(remove_label))
         .route(&format!("{document}/trash"), post(trash))
         .route(&format!("{document}/restore"), post(restore))
         .route("/device", put(set_device_name))
@@ -1187,6 +1182,7 @@ pub fn routes(workspace: Arc<Mutex<Workspace>>, background: Background) -> Route
         .route("/spaces/{space}/members/{member}", axum::routing::delete(remove_member))
         .route("/join", post(join))
         .route("/recover", post(recover));
+    let api = access::routes(api);
     #[cfg(feature = "scan")]
     let api = improving::routes(api);
     let api = api

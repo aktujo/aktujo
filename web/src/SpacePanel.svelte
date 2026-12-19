@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { api, type Space } from "./lib/api";
+  import AccessPanel from "./AccessPanel.svelte";
   import { t } from "./lib/i18n.svelte";
   import type { components } from "./lib/api-types";
 
@@ -28,7 +29,7 @@
   const mine = $derived((space.permissions ?? []) as Permission[]);
 
   async function loadMembers() {
-    if (!space.relay || space.waiting) {
+    if (space.waiting) {
       members = [];
       return;
     }
@@ -99,11 +100,13 @@
     return device.permissions.map((p) => t(`permissions.${p}`)).join(", ");
   }
 
-  async function remove(id: string, name: string) {
+  async function remove(id: string, name: string, person = false) {
     if (!confirm(t("sync.removeConfirm", { name }))) return;
+    // A person's documents stay with the space – unless the person asked to be forgotten.
+    const leaving = person && confirm(t("sync.eraseConfirm", { name })) ? "erase" : "space";
     busy = true;
     const { error: problem } = await api.DELETE("/api/v1/spaces/{space}/members/{member}", {
-      params: { path: { space: space.id, member: id } },
+      params: { path: { space: space.id, member: id }, query: { leaving } },
     });
     busy = false;
     error = problem?.error ?? "";
@@ -195,9 +198,9 @@
         {#each members as member (member.person)}
           {@const name = member.name ?? member.person.slice(0, 12)}
           <li>
-            <strong>{name}</strong>
+            <strong>{name}</strong> <span class="note">{member.role}</span>
             {#if manages && !member.you}
-              <button class="danger small" onclick={() => remove(member.person, name)} disabled={busy}>
+              <button class="danger small" onclick={() => remove(member.person, name, true)} disabled={busy}>
                 {t("sync.remove")}
               </button>
             {/if}
@@ -220,4 +223,6 @@
       </ul>
     {/if}
   {/if}
+
+  <AccessPanel {space} {members} {onchange} />
 </article>
