@@ -60,41 +60,7 @@ jobs:
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --all-features
-      # A kernoid relay for the tests of syncing (docs/rfc/0012-on-kernoid.md): kernoid with the relay alone, open for a
-      # tenant, PostgreSQL beside it with the roles of kernoid's deploy/compose. Elsewhere those tests do nothing.
-      - if: runner.os == 'Linux'
-        name: A kernoid relay for the tests
-        env:
-          KERNOID_IMAGE: ghcr.io/kernoid/kernoid:0.8.2@sha256:80f709196bed525adda51440b80d824aab6cc99a677c0d30649d6f4c862405e8
-        run: |
-          docker network create relay
-          docker run -d --name postgres --network relay -e POSTGRES_PASSWORD=postgres docker.io/library/postgres:18.6-alpine3.24
-          until docker exec postgres pg_isready -U postgres -h 127.0.0.1; do sleep 1; done
-          docker exec postgres psql -U postgres -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE kernoid_owner LOGIN PASSWORD 'owner'" -c "CREATE ROLE kernoid_app LOGIN PASSWORD 'app'" \
-            -c "CREATE DATABASE kernoid OWNER kernoid_owner" -c "REVOKE ALL ON DATABASE kernoid FROM PUBLIC" \
-            -c "GRANT CONNECT ON DATABASE kernoid TO kernoid_app"
-          cat > relay.env <<EOF
-          KERNOID__DATABASE__URL=postgres://kernoid_app:app@postgres/kernoid
-          KERNOID__DATABASE__MIGRATE_URL=postgres://kernoid_owner:owner@postgres/kernoid
-          KERNOID__BLOB__KIND=memory
-          KERNOID__SERVICES__MAIL=false
-          KERNOID__SERVICES__CALENDARS=false
-          KERNOID__SERVICES__FILES=false
-          KERNOID__SERVICES__RELAY=true
-          KERNOID__RELAY__DOMAINS=["aktujo"]
-          KERNOID__ENCRYPTION__MAIN_KEY=$(openssl rand -hex 32)
-          KERNOID__HTTP__PUBLIC_SCHEME=http
-          KERNOID__HTTP__PUBLIC_PORT=8080
-          EOF
-          kernoid() { docker run --rm --network relay --env-file relay.env "$KERNOID_IMAGE" "$@"; }
-          kernoid migrate
-          instance=$(kernoid instance add --name test --domain relay.test | tail -n 1)
-          tenant=$(kernoid tenant add "$instance" --name test | tail -n 1)
-          docker run -d --name kernoid --network relay --env-file relay.env -e "KERNOID__RELAY__OPEN_FOR_TENANT=$tenant" \
-            -p 127.0.0.1:8080:8080 "$KERNOID_IMAGE" serve
-          until curl -fs http://127.0.0.1:8080/v1/services >/dev/null; do sleep 1; done
-          echo "AKTUJO_TEST_RELAY=http://127.0.0.1:8080/relay/aktujo" >> "$GITHUB_ENV"
+      # The tests of syncing start kernoid's relay themselves, in memory (crates/aktujo-test-relay).
       - run: cargo test --locked --all-features
       - name: aktujo-minimal – without scanning and OCR
         run: |
@@ -129,8 +95,8 @@ jobs:
   sign-off:
     uses: falkoss/starterpack/.github/workflows/dco.yml@8fba58423b0b95131b436cb2edcb91adad742d71
 
-  # Every crate on crates.io – the core, the document crates, the SDK, the texts, the interfaces and the program – from
-  # a tag `v0.5.0` on a commit of main, once the checks of this run passed: in the order of their dependencies, each in
+  # Every crate but aktujo-test-relay (for tests only) on crates.io – the core, the document crates, the SDK,
+  # the texts, the interfaces and the program – from a tag `v0.5.0` on a commit of main, once the checks of this run passed: in the order of their dependencies, each in
   # the tag's version, through crates.io's trusted publishing (a short-lived token for this workflow and the
   # environment `crates-io`, no stored secret). A version already on crates.io is left alone, so the job can run
   # again. A crate's first version is published by hand, since trusted publishing is set up on crates.io for a crate

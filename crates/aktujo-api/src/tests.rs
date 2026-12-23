@@ -204,18 +204,9 @@ fn the_description_names_every_route() {
     }
 }
 
-/// The kernoid relay to test against (`AKTUJO_TEST_RELAY`), if one is given – as for `aktujo-sdk`'s `tests/sync.rs`.
-fn relay() -> Option<String> {
-    let url = std::env::var("AKTUJO_TEST_RELAY").ok().filter(|url| !url.is_empty());
-    if url.is_none() {
-        eprintln!("AKTUJO_TEST_RELAY is not set: sharing through the API not tested");
-    }
-    url
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn sharing_through_the_api() {
-    let Some(url) = relay() else { return };
+    let url = aktujo_test_relay::start();
     let laptop = server();
     let phone = router(Arc::new(Mutex::new(Workspace::in_memory("phone").unwrap())), Background::default());
     assert_eq!(call(&laptop, "PUT", "/api/v1/device", Some(json!({"name": "Laptop"}))).await.0, StatusCode::NO_CONTENT);

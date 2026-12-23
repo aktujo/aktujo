@@ -14,8 +14,7 @@ categories = ["data-structures"]
 
 [dependencies]
 aktujo-core.workspace = true
-kernoid-base.workspace = true
-kernoid-log.workspace = true
+kernoid-base = { workspace = true, features = ["log"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -9,7 +9,6 @@ use std::{
 };
 
 use anyhow::Context;
-use clap::{Args, Parser, Subcommand};
 
 use aktujo_sdk::{FileKeys, KeyStore, Reader, Syncer, SystemKeys, Watcher, Worker, Workspace, default_folder};
 
@@ -18,28 +17,29 @@ const SYNC_EVERY: Duration = Duration::from_secs(60);
 /// How often the watched folders are looked at; a file is taken at the second look that finds it unchanged.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 
-/// Your documents, kept safe – end to end.
-#[derive(Debug, Parser)]
-#[command(name = "aktujo", version)]
-struct Cli {
-    #[command(subcommand)]
-    command: Command,
+kernoid_base::commands! {
+    /// Your documents, kept safe – end to end.
+    struct Cli {
+        #[arg(command)]
+        command: Command,
+    }
 }
 
-/// Where the documents are.
-#[derive(Debug, Args)]
-struct Data {
-    /// The data folder; by default `aktujo` in the folder for application data of this user. Its key is kept in the
-    /// key store of the operating system.
-    #[arg(long, conflicts_with = "memory")]
-    data: Option<PathBuf>,
-    /// A workspace in memory, gone when the program ends – to try it out.
-    #[arg(long)]
-    memory: bool,
-    /// Keeps the data folder's key in this file instead of the key store of the operating system – for a server or
-    /// a container. Made with a new key if it is not there; keep it apart from the data folder.
-    #[arg(long, env = "AKTUJO_KEY_FILE", conflicts_with = "memory")]
-    key_file: Option<PathBuf>,
+kernoid_base::commands! {
+    /// Where the documents are.
+    struct Data {
+        /// The data folder; by default `aktujo` in the folder for application data of this user. Its key is kept in the
+        /// key store of the operating system.
+        #[arg(long, conflicts = "memory")]
+        data: Option<PathBuf>,
+        /// A workspace in memory, gone when the program ends – to try it out.
+        #[arg(long)]
+        memory: bool,
+        /// Keeps the data folder's key in this file instead of the key store of the operating system – for a server or
+        /// a container. Made with a new key if it is not there; keep it apart from the data folder.
+        #[arg(long, env = "AKTUJO_KEY_FILE", conflicts = "memory")]
+        key_file: Option<PathBuf>,
+    }
 }
 
 impl Data {
@@ -76,25 +76,6 @@ impl Data {
             Workspace::open(&folder, keys.as_ref()).with_context(|| format!("the data folder {}", folder.display()))?
         })
     }
-}
-
-/// Templates of kinds from a catalog.
-#[derive(Debug, Subcommand)]
-enum Templates {
-    /// Takes a template over into a space: kinds new there are added, kinds a person changed are merged with their
-    /// changes kept, kinds gone from the template are kept – what the web app proposes without a choice.
-    Take {
-        /// The template's ID, e.g. `aktujo.paperwork`.
-        id: String,
-        /// The space, by its identity.
-        #[arg(long)]
-        space: String,
-        /// The catalog; by default the official one.
-        #[arg(long, default_value = aktujo_sdk::DEFAULT_SOURCE)]
-        source: String,
-        #[command(flatten)]
-        data: Data,
-    },
 }
 
 /// Exports one space or all, each into a folder or a ZIP of its own in `to`.
@@ -209,73 +190,85 @@ fn take_template(id: &str, space: &str, source: &str, data: &Data) -> anyhow::Re
     Ok(())
 }
 
-#[derive(Debug, Subcommand)]
-enum Command {
-    /// The terminal interface.
-    Tui {
-        #[command(flatten)]
-        data: Data,
-    },
-    /// The API and the web app on this device.
-    Serve {
-        /// The port on 127.0.0.1.
-        #[arg(long, default_value_t = 8071)]
-        port: u16,
-        /// Also serves the pages of guest links – and nothing else – at this address, e.g. `0.0.0.0:8073`; put a
-        /// proxy with TLS in front of it.
-        #[arg(long)]
-        guests: Option<std::net::SocketAddr>,
-        #[command(flatten)]
-        data: Data,
-    },
-    /// Prints the API's description in OpenAPI – what api/openapi.json holds.
-    Openapi,
-    /// Exports a space – or every space – in aktujo's own open form: the state of every document as JSON, every
-    /// version as it was added, what was read, and the events as they are. Nothing in it is encrypted.
-    Export {
-        /// The space, by its identity or name; every space if not given.
-        #[arg(long)]
-        space: Option<String>,
-        /// The folder the export goes into, as a folder of its own named after the space and the day.
-        #[arg(long, default_value = ".")]
-        to: PathBuf,
-        /// A ZIP instead of a folder.
-        #[arg(long)]
-        zip: bool,
-        #[command(flatten)]
-        data: Data,
-    },
-    /// Lists the spaces of the data folder; with `--found`, founds one first.
-    Spaces {
-        /// The name of a space to found.
-        #[arg(long)]
-        found: Option<String>,
-        #[command(flatten)]
-        data: Data,
-    },
-    /// Reads an export – a folder or a ZIP – back in, as a new space: the kinds, the documents with their versions,
-    /// titles, confirmed kinds and fields, labels and the bin. The history starts anew; the text is read again.
-    Import {
-        /// The export: its folder, the folder it is in, or the ZIP.
-        from: PathBuf,
-        /// The name of the new space; by default the exported one's.
-        #[arg(long)]
-        name: Option<String>,
-        #[command(flatten)]
-        data: Data,
-    },
-    /// Lists the templates of kinds in a catalog, read now – or takes one over into a space.
-    Templates {
-        /// The catalog; by default the official one.
-        #[arg(long, default_value = aktujo_sdk::DEFAULT_SOURCE)]
-        source: String,
-        #[command(subcommand)]
-        take: Option<Templates>,
-    },
+kernoid_base::commands! {
+    enum Command {
+        /// The terminal interface.
+        Tui {
+            #[arg(flatten)]
+            data: Data,
+        },
+        /// The API and the web app on this device.
+        Serve {
+            /// The port on 127.0.0.1.
+            #[arg(long, default = "8071")]
+            port: u16,
+            /// Also serves the pages of guest links – and nothing else – at this address, e.g. `0.0.0.0:8073`; put a
+            /// proxy with TLS in front of it.
+            #[arg(long)]
+            guests: Option<std::net::SocketAddr>,
+            #[arg(flatten)]
+            data: Data,
+        },
+        /// Prints the API's description in OpenAPI – what api/openapi.json holds.
+        Openapi,
+        /// Exports a space – or every space – in aktujo's own open form: the state of every document as JSON, every
+        /// version as it was added, what was read, and the events as they are. Nothing in it is encrypted.
+        Export {
+            /// The space, by its identity or name; every space if not given.
+            #[arg(long)]
+            space: Option<String>,
+            /// The folder the export goes into, as a folder of its own named after the space and the day.
+            #[arg(long, default = ".")]
+            to: PathBuf,
+            /// A ZIP instead of a folder.
+            #[arg(long)]
+            zip: bool,
+            #[arg(flatten)]
+            data: Data,
+        },
+        /// Lists the spaces of the data folder; with `--found`, founds one first.
+        Spaces {
+            /// The name of a space to found.
+            #[arg(long)]
+            found: Option<String>,
+            #[arg(flatten)]
+            data: Data,
+        },
+        /// Reads an export – a folder or a ZIP – back in, as a new space: the kinds, the documents with their versions,
+        /// titles, confirmed kinds and fields, labels and the bin. The history starts anew; the text is read again.
+        Import {
+            /// The export: its folder, the folder it is in, or the ZIP.
+            from: PathBuf,
+            /// The name of the new space; by default the exported one's.
+            #[arg(long)]
+            name: Option<String>,
+            #[arg(flatten)]
+            data: Data,
+        },
+        /// Lists the templates of kinds in a catalog, read now – or, as `templates take <id> --space <space>`, takes one
+        /// over into a space: kinds new there are added, kinds a person changed are merged with their changes kept, kinds
+        /// gone from the template are kept – what the web app proposes without a choice.
+        Templates {
+            /// `take` to take a template over.
+            #[arg(values = &["take"], requires = "id")]
+            action: Option<String>,
+            /// The template's ID, e.g. `aktujo.paperwork`.
+            #[arg(requires = "space")]
+            id: Option<String>,
+            /// The space it is taken into, by its identity.
+            #[arg(long, requires = "id")]
+            space: Option<String>,
+            /// The catalog; by default the official one.
+            #[arg(long, default = aktujo_sdk::DEFAULT_SOURCE)]
+            source: String,
+            #[arg(flatten)]
+            data: Data,
+        },
+    }
 }
 
 fn main() -> anyhow::Result<()> {
-    match Cli::parse().command {
+    match kernoid_base::cli::parse::<Cli>("aktujo", env!("CARGO_PKG_VERSION")).command {
         Command::Tui { data } => {
             let (workspace, background) = data.open()?;
             aktujo_tui::run(workspace, background.worker, background.syncer, background.watcher)?;
@@ -298,13 +291,41 @@ fn main() -> anyhow::Result<()> {
             })?;
         }
         Command::Openapi => println!("{}", aktujo_api::openapi()),
-        Command::Templates { source, take: None } => list_templates(&source)?,
         Command::Export { space, to, zip, data } => export(space.as_deref(), &to, zip, &data)?,
         Command::Spaces { found, data } => spaces(found.as_deref(), &data)?,
         Command::Import { from, name, data } => import(&from, name.as_deref(), &data)?,
-        Command::Templates { take: Some(Templates::Take { id, space, source, data }), .. } => {
+        Command::Templates { action: _, id: Some(id), space: Some(space), source, data } => {
             take_template(&id, &space, &source, &data)?
         }
+        Command::Templates { source, .. } => list_templates(&source)?,
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cli, Command};
+
+    fn read(line: &str) -> Result<Command, u8> {
+        kernoid_base::cli::read::<Cli>("aktujo", "0", line.split_whitespace(), |_| None)
+            .map(|cli| cli.command)
+            .map_err(|stop| stop.code)
+    }
+
+    #[test]
+    fn commands_read_as_they_always_did() {
+        assert!(matches!(read("serve --memory"), Ok(Command::Serve { port: 8071, guests: None, .. })));
+        assert!(matches!(
+            read("serve --guests 0.0.0.0:8073 --port 1"),
+            Ok(Command::Serve { port: 1, guests: Some(_), .. })
+        ));
+        assert!(matches!(read("export --space Home --zip"), Ok(Command::Export { zip: true, .. })));
+        assert!(matches!(read("templates"), Ok(Command::Templates { id: None, .. })));
+        let take = read("templates take aktujo.paperwork --space s --data d").unwrap();
+        assert!(matches!(take, Command::Templates { id: Some(_), space: Some(_), .. }));
+        assert_eq!(read("templates take aktujo.paperwork").unwrap_err(), 2, "it needs a space");
+        assert_eq!(read("templates give x --space s").unwrap_err(), 2);
+        assert_eq!(read("tui --memory --data x").unwrap_err(), 2, "one or the other");
+        assert_eq!(read("--version").unwrap_err(), 0);
+    }
 }

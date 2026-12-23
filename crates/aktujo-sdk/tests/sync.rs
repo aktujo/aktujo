@@ -3,8 +3,8 @@
 //! relay – documents written offline arrive, a removed person gets nothing after, and the space comes back with its
 //! recovery code.
 //!
-//! These tests need a running kernoid that keeps relays (`[services] relay = true`, `aktujo` in `relay.domains`, no
-//! founder token asked): its address in `AKTUJO_TEST_RELAY`. Without it they pass without doing anything.
+//! The relay is kernoid's, started by the test itself (`aktujo-test-relay`) – or one that runs elsewhere, its address in
+//! `AKTUJO_TEST_RELAY`.
 
 use std::{
     sync::{Arc, Mutex},
@@ -14,15 +14,6 @@ use std::{
 use aktujo_sdk::{
     Adding, AppError, Audience, Grant, Leaving, NewFile, Owner, Permission, Right, Syncer, Target, To, Workspace,
 };
-
-/// The relay to test against, if one is given.
-fn relay() -> Option<String> {
-    let url = std::env::var("AKTUJO_TEST_RELAY").ok().filter(|url| !url.is_empty());
-    if url.is_none() {
-        eprintln!("AKTUJO_TEST_RELAY is not set: nothing tested");
-    }
-    url
-}
 
 fn pdf<'a>(name: &'a str, bytes: &'a [u8]) -> NewFile<'a> {
     NewFile { name, media_type: "application/pdf", bytes }
@@ -36,7 +27,7 @@ fn titles(workspace: &Workspace, space: &aktujo_sdk::SpaceId) -> Vec<String> {
 
 #[test]
 fn devices_and_people_share_a_space() {
-    let Some(url) = relay() else { return };
+    let url = aktujo_test_relay::start();
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     laptop.set_device_name("Laptop").unwrap();
     let mut phone = Workspace::in_memory("phone").unwrap();
@@ -111,7 +102,7 @@ fn devices_and_people_share_a_space() {
 
 #[test]
 fn offline_writes_wait_and_devices_synchronise_in_the_background() {
-    let Some(url) = relay() else { return };
+    let url = aktujo_test_relay::start();
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     laptop.set_device_name(" Laptop ").unwrap();
     assert_eq!(laptop.device_name().unwrap().as_deref(), Some("Laptop"));
@@ -154,7 +145,7 @@ fn offline_writes_wait_and_devices_synchronise_in_the_background() {
 
 #[test]
 fn audiences_groups_locks_and_purges_reach_every_device() {
-    let Some(url) = relay() else { return };
+    let url = aktujo_test_relay::start();
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     let mut pupil = Workspace::in_memory("pupil").unwrap();
     let mut teacher = Workspace::in_memory("teacher").unwrap();
@@ -224,4 +215,74 @@ fn audiences_groups_locks_and_purges_reach_every_device() {
     pupil.sync(&space).unwrap();
     assert_eq!(titles(&pupil, &space), ["Notice"], "the part is purged there too");
     assert!(laptop.guest(&link.link.id, &link.link.secret, None).is_err());
+}
+
+/// A role given later is what the relay lets the person's devices do, too – and what was written before keeps the
+/// rights it was written with.
+#[test]
+fn a_role_given_later_reaches_the_relay() {
+    let url = aktujo_test_relay::start();
+    let mut laptop = Workspace::in_memory("laptop").unwrap();
+    let mut other = Workspace::in_memory("other").unwrap();
+    let space = laptop.found_space("Office").unwrap();
+    laptop.start_sync(&space, &url).unwrap();
+    let invitation = laptop.invite(&space, true, &[]).unwrap();
+    other.join(&invitation, Some("Other")).unwrap();
+    laptop.sync(&space).unwrap();
+    other.sync(&space).unwrap();
+    let id: aktujo_sdk::PersonId =
+        other.members(&space).unwrap().into_iter().find(|m| m.you).unwrap().person.parse().unwrap();
+    assert!(matches!(other.add_document(&space, pdf("x.pdf", b"x")), Err(AppError::NotAllowed(_))));
+
+    // A guest becomes an admin: writes, defines a role.
+    laptop.give_role(&space, &id, "admin").unwrap();
+    laptop.sync(&space).unwrap();
+    other.sync(&space).unwrap();
+    let info = &other.spaces().unwrap()[0];
+    assert_eq!(info.permissions, Some([Permission::Write, Permission::Members, Permission::Purge].into()));
+    other.add_document(&space, pdf("Offer.pdf", b"%PDF-1.7 offer")).unwrap();
+    let role = aktujo_sdk::Role { id: "clerk".into(), name: "Clerk".into(), rights: [Right::Read].into() };
+    other.define_role(&space, role).unwrap();
+    other.sync(&space).unwrap();
+    laptop.sync(&space).unwrap();
+    assert_eq!(titles(&laptop, &space), ["Offer"]);
+
+    // … and a guest again: it writes no more, what it wrote stays.
+    laptop.give_role(&space, &id, "guest").unwrap();
+    laptop.sync(&space).unwrap();
+    other.sync(&space).unwrap();
+    assert_eq!(other.spaces().unwrap()[0].permissions, Some(Default::default()));
+    assert!(matches!(other.add_document(&space, pdf("y.pdf", b"y")), Err(AppError::NotAllowed(_))));
+    for workspace in [&laptop, &other] {
+        assert_eq!(titles(workspace, &space), ["Offer"]);
+        assert!(workspace.roles(&space).unwrap().iter().any(|r| r.id == "clerk"));
+    }
+}
+
+/// Who joined with the right to manage members is an admin without being given the role; made a user later, what they
+/// did as an admin still holds.
+#[test]
+fn what_an_admin_by_invitation_did_outlives_the_role() {
+    let url = aktujo_test_relay::start();
+    let mut laptop = Workspace::in_memory("laptop").unwrap();
+    let mut other = Workspace::in_memory("other").unwrap();
+    let space = laptop.found_space("Office").unwrap();
+    laptop.start_sync(&space, &url).unwrap();
+    let invitation = laptop.invite(&space, true, &[Permission::Write, Permission::Members]).unwrap();
+    other.join(&invitation, Some("Other")).unwrap();
+    laptop.sync(&space).unwrap();
+    other.sync(&space).unwrap();
+    let role = aktujo_sdk::Role { id: "clerk".into(), name: "Clerk".into(), rights: [Right::Read].into() };
+    other.define_role(&space, role).unwrap();
+    other.sync(&space).unwrap();
+    laptop.sync(&space).unwrap();
+    let id: aktujo_sdk::PersonId =
+        other.members(&space).unwrap().into_iter().find(|m| m.you).unwrap().person.parse().unwrap();
+    laptop.give_role(&space, &id, "user").unwrap();
+    laptop.sync(&space).unwrap();
+    other.sync(&space).unwrap();
+    assert_eq!(other.spaces().unwrap()[0].permissions, Some([Permission::Write].into()));
+    for workspace in [&laptop, &other] {
+        assert!(workspace.roles(&space).unwrap().iter().any(|r| r.id == "clerk"), "defined while an admin");
+    }
 }

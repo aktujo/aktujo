@@ -39,7 +39,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | POST | `D/improve/preview?page=…&width=…` | a page of what improving would make, as PNG: `{"pages", "turns", "deskew", "crop", "colour"}` |
 | POST | `D/improve` | improves the newest version into a new one (the same body) |
 | POST | `/spaces/{space}/combine` | `{"documents": […], "improve": {…}}` – their pages as the newest version of the first, the others into the bin |
-| POST | `/search` | finds documents: `{"words", "spaces", "kind", "folders", "from", "to", "bin", "limit"}` – in every folder given, directly or below, every part optional |
+| POST | `/search` | finds documents: `{"words", "spaces", "kind", "folders", "from", "to", "bin", "limit"}` – in every folder given, directly or below, every part optional. `words` is a query: words (stemmed; one shorter than four letters also as the beginning of a word), `"a phrase"`, `-without`, `this OR that`, `( … )`, `begin*`, `title:lease`, a field by its key, `kind:invoice`, `folder:flat`, `date:2026-01..2026-03`; one that asks too much is refused with `422` |
 | POST | `/spaces/{space}/documents?name=…` | adds a file – its bytes as the body, its media type as `Content-Type`; optionally `&owner=space\|<person>`, `&private=true`, `&folder=<folder>` |
 | GET | `D` | a document with its fields, versions and suggestions |
 | GET | `D/text` | the text read, page by page |
@@ -71,7 +71,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | POST, DELETE | `/spaces/{space}/folders/{folder}/folders`, `…/folders/{inner}` | places a folder into another one, takes it out |
 | GET | `/spaces/{space}/roles` | the roles, and what the person of this device may do (`mine`) |
 | PUT, DELETE | `/spaces/{space}/roles/{role}` | defines a role – `{"name", "rights"}` – or removes it |
-| PUT | `/spaces/{space}/members/{person}/role` | gives a person a role: `{"role"}` |
+| PUT | `/spaces/{space}/members/{person}/role` | gives a person a role: `{"role"}` – and, at a relay, lets the person's devices do there what the role says (this needs the relay) |
 | PUT | `/spaces/{space}/name` | the name of this device's person: `{"name"}`; `DELETE /spaces/{space}/members/{person}/name` erases it |
 | GET, PUT | `/spaces/{space}/settings` | `{"owners", "offer", "private_documents", "audience", "new_revisions"}` |
 | GET, POST | `/spaces/{space}/groups` | groups: `{"name", "persons", "listed"}` |

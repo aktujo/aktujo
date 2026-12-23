@@ -13,8 +13,8 @@
 use std::{collections::BTreeMap, fmt, str::FromStr};
 
 pub use aktujo_core::{Audience, Owner};
+use kernoid_base::log::{DeviceId, EventHash, Hlc, Log};
 use kernoid_base::{ParseError, Sha256Hash, as_text};
-use kernoid_log::{DeviceId, EventHash, Hlc, Log};
 use serde::{Deserialize, Serialize};
 
 mod kinds;
@@ -672,7 +672,7 @@ impl Documents {
     /// section 3). Whether an event is within a lock's frontier does not depend on the order events arrive in.
     pub fn from_log_checked(
         log: &Log,
-        allowed: impl Fn(&EventHash, &kernoid_log::Event, &DocumentEvent) -> Result<(), String>,
+        allowed: impl Fn(&EventHash, &kernoid_base::log::Event, &DocumentEvent) -> Result<(), String>,
     ) -> (Self, Vec<Skipped>) {
         let mut documents = Documents::default();
         let mut skipped = Vec::new();
@@ -696,7 +696,7 @@ impl Documents {
                 _ => {}
             }
         }
-        let within = |seen: &BTreeMap<DeviceId, u64>, event: &kernoid_log::Event| {
+        let within = |seen: &BTreeMap<DeviceId, u64>, event: &kernoid_base::log::Event| {
             seen.get(&event.time.device).is_some_and(|&last| event.seq <= last)
         };
         for (hash, event) in ordered {
@@ -878,7 +878,7 @@ impl Documents {
 
 #[cfg(test)]
 mod tests {
-    use kernoid_log::{Clock, DeviceId};
+    use kernoid_base::log::{Clock, DeviceId};
 
     use super::*;
 

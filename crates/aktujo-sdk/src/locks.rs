@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aktujo_core::{LockRule, Owner, Right, Scope, Since, SpaceEvent, days_of};
 use aktujo_doc::{Document, DocumentEvent, Lock, Revision, Value};
+use kernoid_base::log::DeviceId;
 use kernoid_crypt::stream::PersonId;
-use kernoid_log::DeviceId;
 use kernoid_spaces::now_ms;
 
 use crate::{AppError, DocumentId, Sha256Hash, SpaceId, StreamId, Workspace};

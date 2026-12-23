@@ -7,7 +7,7 @@
 //! what was fetched is then planned and applied in the workspace ([`Workspace::plan`], [`Workspace::apply`]).
 
 use kernoid_spaces::store::Backend as _;
-use std::{collections::BTreeMap, io::Read, time::Duration};
+use std::{collections::BTreeMap, time::Duration};
 
 use aktujo_doc::{Conflict, Kind, TemplateRef, merge};
 use kernoid_base::Sha256Hash;
@@ -24,7 +24,7 @@ pub const FORMAT: u32 = 1;
 /// The setting with the sources of this device.
 const SOURCES: &str = "catalog.sources";
 /// The largest file read from a source.
-const MAX_FILE: u64 = 8 * 1024 * 1024;
+const MAX_FILE: usize = 8 * 1024 * 1024;
 
 /// A source of templates: where a `catalog.json` lives.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,20 +169,22 @@ fn files_of(url: &str) -> String {
     format!("{url}/")
 }
 
+/// Reads a file of a source, on a thread of its own: callers block, and may do so on a thread of another runtime.
 fn get(address: &str) -> Result<Vec<u8>, AppError> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();
-    let mut response = agent.get(address).call().map_err(|e| catalog_error(format!("{address}: {e}")))?;
-    let mut bytes = Vec::new();
-    response
-        .body_mut()
-        .as_reader()
-        .take(MAX_FILE + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| catalog_error(format!("{address}: {e}")))?;
-    if bytes.len() as u64 > MAX_FILE {
-        return Err(catalog_error(format!("{address}: larger than {MAX_FILE} bytes")));
-    }
-    Ok(bytes)
+    let failed = |error: &dyn std::fmt::Display| catalog_error(format!("{address}: {error}"));
+    let read = async {
+        let client = kernoid_http::Client::builder()
+            .user_agent(concat!("aktujo/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(30))
+            .redirects(5)
+            .build()?;
+        client.get(address).send().await?.error_for_status()?.bytes(MAX_FILE).await
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| failed(&e))?;
+    let bytes = std::thread::scope(|scope| scope.spawn(|| runtime.block_on(read)).join())
+        .map_err(|_| failed(&"reading it failed"))?
+        .map_err(|e| failed(&e))?;
+    Ok(bytes.into())
 }
 
 /// Reads the `catalog.json` of a source. A form newer than this program's is refused.

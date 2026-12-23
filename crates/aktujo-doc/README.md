@@ -2,7 +2,7 @@
 
 Documents on kernoid's foundation. A document is not a file: it has an identity, a title, a kind, fields, an owner,
 an audience, locks and versions, each an original stored by its hash. Everything that happens to a document is an
-event in its log (`kernoid-log`); `Documents::from_log` folds them into the state every device agrees on, and
+event in its log (`kernoid-base`, feature `log`); `Documents::from_log` folds them into the state every device agrees on, and
 `from_log_checked` leaves out what a lock refuses.
 
 Nothing in it belongs to one trade: kinds of documents – their fields, the words that speak for them, the ways to

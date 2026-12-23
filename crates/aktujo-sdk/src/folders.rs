@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aktujo_core::{FOLDER_KINDS, FolderEvent, FolderSettings, Owner, Right, To, access::name};
 use aktujo_doc::{DocumentEvent, Documents, Origin, Source};
-use kernoid_log::{EventHash, Log};
+use kernoid_base::log::{EventHash, Log};
 use kernoid_spaces::{now_ms, store::streams::Parent};
 
 use crate::{AppError, DocumentId, SpaceId, StreamId, Workspace, access::Access, sharing};
@@ -165,7 +165,7 @@ fn may_widen(
     documents: &Documents,
     by_stream: &BTreeMap<StreamId, DocumentId>,
     document: &StreamId,
-    event: &kernoid_log::Event,
+    event: &kernoid_base::log::Event,
 ) -> Result<(), String> {
     match by_stream.get(document).and_then(|id| documents.get(id)) {
         Some(document) => sharing::may_change_audience(access, &document.owner, &event.time),

@@ -227,8 +227,9 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
 6. **Version 0.5.0** of aktujo's crates and the program; the core's crates as section 6 decides. Prepared
    2026-12-19, before step 8: the server mode comes in a later version.
 7. **The apps:** the bridge spike, then `aktujo_documents` on kernoid's shell (needs the start without an account).
-8. **The server mode** ([0011](0011-servers-and-accounts.md)), kernoid's identity built in, once kernoid has a server
-   node (section 3) and `kernoid-server` is on crates.io.
+8. **The server mode** ([0011](0011-servers-and-accounts.md)), kernoid's identity built in. kernoid has what it needs
+   since 0.7.0 (section 8).
+9. **kernoid 0.10.0** (section 9) – prepared 2026-12-23 on kernoid's development state, before its release.
 
 ## 8. What kernoid must deliver first
 
@@ -271,6 +272,44 @@ originals). It breaks the API (`relay()` returns an `Option`, `SyncError::Unreac
 `rejected`, `queued` and `local`) and moves the store to schema 3; the protocol is unchanged.
 
 Steps 2 and 5 need none of these.
+
+## 9. On kernoid 0.10.0
+
+kernoid's RFCs are called KPR since 2026-12-20, with the same numbers: kernoid RFC 0012 above is KPR 0012.
+
+**Taken over** – what aktujo had of its own, or from elsewhere, and kernoid has as a building block:
+
+| Before | Now |
+|---|---|
+| `kernoid-log` | `kernoid-base`, feature `log` (the crate is gone since 0.9.0) |
+| aktujo's tables and queries on FTS5 | `kernoid-search` (KPR 0017): words folded and stemmed by language, a query language, excerpts. The index is built anew on the first search; the tables of 0.5 are dropped |
+| `ureq` for the catalogs | `kernoid-http`, the client `kernoid-spaces` has anyway |
+| `argon2` for the passwords of guest links | `kernoid-crypt`, feature `password`; passwords set before stay valid |
+| `clap` | `kernoid-base`, feature `cli`; the commands are the same |
+| a kernoid in containers for the tests of syncing, on Linux only | `kernoid-relay` in the tests' own process, in memory (`aktujo-test-relay`), on every platform |
+
+**The data folder** stays in format 2; kernoid brings its tables in the database from schema 3 to 5 when the folder is
+opened first. aktujo 0.5 refuses it from then on. Checked 2026-12-23 with a folder written by 0.5.0: document, search,
+export.
+
+**A role reaches the relay.** Giving a person a role now changes what the relay lets the person's devices do – `write`,
+`members`, `purge` – with `Streams::set_permissions`. This closes an open point of step 5. A person without a role given to them has
+the one that follows from what their devices could do *when they joined*, not from what they may do now: otherwise
+taking a permission away would take the rights from what they wrote before.
+
+**Kept**, with the reason:
+
+- **Rights and roles** as data of the space stream, not `kernoid-access`: a space defines roles of its own, and every
+  event is checked against the rights at its time – the format of 0.5.
+- **ZIP** written and read by aktujo: exports may be larger than the memory, and originals are stored as they are.
+- **The key store** (`keyring`): kernoid's is part of `kernoid-client`, which brings OpenPGP and more. Wished for: a crate
+  or a feature of its own.
+- **SQLCipher** for the whole database, not `Store::open_sealed`: that seals kernoid's secrets, but not titles,
+  read text and the search index.
+
+**OPEN:** whether `aktujo relay` returns. Decision 5 rested on kernoid's relay needing PostgreSQL; since 0.10.0 it runs in
+SQLite too (`Relay::alone`), without a second implementation of the protocol. **OPEN:** devices of a space that
+synchronise directly, without a relay (KPR 0012, 16 to 22) – such a space cannot be brought to a relay later.
 
 ## Open
 

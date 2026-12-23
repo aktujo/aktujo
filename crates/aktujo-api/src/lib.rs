@@ -120,7 +120,8 @@ impl From<AppError> for ApiError {
             | AppError::Watch(_)
             | AppError::Scan(_)
             | AppError::Access(_)
-            | AppError::Import(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            | AppError::Import(_)
+            | AppError::Search(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
             AppError::NotAllowed(_) => StatusCode::FORBIDDEN,
             AppError::Sync(_) | AppError::Catalog(_) => StatusCode::BAD_GATEWAY,

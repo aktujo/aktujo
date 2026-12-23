@@ -1433,18 +1433,9 @@ mod tests {
         assert!(app.input.is_none());
     }
 
-    /// The kernoid relay to test against (`AKTUJO_TEST_RELAY`), if one is given.
-    fn relay() -> Option<String> {
-        let url = std::env::var("AKTUJO_TEST_RELAY").ok().filter(|url| !url.is_empty());
-        if url.is_none() {
-            eprintln!("AKTUJO_TEST_RELAY is not set: syncing in the terminal not tested");
-        }
-        url
-    }
-
     #[test]
     fn a_space_is_synchronised_and_shared() {
-        let Some(url) = relay() else { return };
+        let url = aktujo_test_relay::start();
         let workspace = Arc::new(Mutex::new(Workspace::in_memory("laptop").unwrap()));
         let mut app = App::new(workspace.clone(), None, None, Texts::of("en"));
         typed(&mut app, "Home");

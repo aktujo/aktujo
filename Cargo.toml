@@ -26,20 +26,23 @@ aktujo-core = { path = "crates/aktujo-core", version = "0.5.0" }
 aktujo-tui = { path = "crates/aktujo-tui", version = "0.5.0" }
 aktujo-web = { path = "crates/aktujo-web", version = "0.5.0" }
 aktujo-locales = { path = "crates/aktujo-locales", version = "0.5.0" }
+# Only for tests, never published: no version, so that it is left out of what is.
+aktujo-test-relay = { path = "crates/aktujo-test-relay" }
 # kernoid's foundation (docs/rfc/0012-on-kernoid.md): releases of the same maintainer, like the models.
-kernoid-base = "0.8.2"
-kernoid-blob = "0.8.2"
-kernoid-crypt = "0.8.2"
-kernoid-log = "0.8.2"
-kernoid-spaces = { version = "0.8.2", default-features = false }
+kernoid-base = "0.10.0"
+kernoid-db = "0.10.0"
+kernoid-relay = "0.10.0"
+kernoid-blob = "0.10.0"
+kernoid-crypt = "0.10.0"
+kernoid-http = "0.10.0"
+kernoid-search = "0.10.0"
+kernoid-spaces = { version = "0.10.0", default-features = false }
 # The OCR models, from aktujo/models – a version of their own.
 aktujo-extract-det = "1.0.0"
 aktujo-extract-latin = "1.0.0"
 anyhow = "1.0.104"
-argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "password-hash"] }
 axum = "0.8.9"
 crc32fast = "1.5.3"
-clap = { version = "4.6.7", features = ["derive", "env"] }
 futures-util = { version = "0.3.34", default-features = false }
 hayro = "0.8.0"
 hex = "0.4.3"
@@ -58,7 +61,6 @@ thiserror = "2.0.21"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "io-util"] }
 tower = { version = "0.5.3", features = ["util"] }
 tract-onnx = "0.22.5"
-ureq = "3.4.2"
 utoipa = { version = "6.0.0", features = ["axum_extras"] }
 
 [workspace.lints.rust]

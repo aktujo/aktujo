@@ -27,10 +27,10 @@ use aktujo_core::{
 use aktujo_doc::{
     DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Origin, Original, Skipped, ValueError,
 };
+use kernoid_base::log::{DeviceId, Hlc, Log};
 use kernoid_blob::{BlobError, Blobs, FolderBlobs, MemoryBlobs};
 use kernoid_crypt::RecoveryCode;
 pub use kernoid_crypt::stream::{PersonId, StreamId};
-use kernoid_log::{DeviceId, Hlc, Log};
 use kernoid_spaces::{
     SyncError, now_ms,
     store::streams::Parent,
@@ -146,6 +146,9 @@ pub enum AppError {
     /// A file that cannot be improved, or a page it does not have.
     #[error("improving: {0}")]
     Scan(String),
+    /// A search that asks for more than a query may, or an index that cannot be read.
+    #[error("search: {0}")]
+    Search(String),
     /// An export that cannot be read back in.
     #[error("import: {0}")]
     Import(String),
@@ -321,7 +324,7 @@ struct View {
     /// The guest links of documents and folders.
     links: BTreeMap<String, LinkView>,
     /// Events about folders, groups and links that were not allowed.
-    refused: Vec<(kernoid_log::EventHash, String)>,
+    refused: Vec<(kernoid_base::log::EventHash, String)>,
 }
 
 /// One workspace: the data and what can be done with it.

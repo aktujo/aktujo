@@ -13,19 +13,19 @@ keywords = ["document","archive","local-first","end-to-end","aktujo"]
 categories = ["filesystem","database"]
 
 [dependencies]
-kernoid-base.workspace = true
+kernoid-base = { workspace = true, features = ["log"] }
 kernoid-blob.workspace = true
 aktujo-core.workspace = true
-kernoid-crypt.workspace = true
+kernoid-crypt = { workspace = true, features = ["password"] }
+kernoid-http.workspace = true
+kernoid-search.workspace = true
 aktujo-doc.workspace = true
 aktujo-extract = { workspace = true, features = ["layer", "serde"] }
 aktujo-extract-det = { workspace = true, optional = true }
 aktujo-extract-latin = { workspace = true, optional = true }
-kernoid-log.workspace = true
 aktujo-rules.workspace = true
 aktujo-scan = { workspace = true, optional = true }
 kernoid-spaces = { workspace = true, features = ["native", "sqlcipher"] }
-argon2.workspace = true
 crc32fast.workspace = true
 miniz_oxide.workspace = true
 hex.workspace = true
@@ -36,7 +36,10 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-ureq.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+aktujo-test-relay.workspace = true
 
 [features]
 default = ["system-keys"]

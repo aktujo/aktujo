@@ -61,7 +61,9 @@ PostgreSQL and nothing else (large originals in PostgreSQL too, no object storag
 named in `relay.domains` – `aktujo` among them. Put it behind TLS when it is reached from outside. Spaces are founded
 there by accounts of the installation; to let any device found one, open the relay for a tenant
 (`KERNOID__RELAY__OPEN_FOR_TENANT`, see the comments in `relay.yaml`).
-Use kernoid 0.8.1 or later: 0.8.0 lacks a right of its runtime role that syncing needs.
+Use kernoid 0.10.0, which this version is built on, or later: giving a member another role changes what the relay lets
+their devices do, which relays before 0.8.3 do not know. Update every device of a space, too: aktujo 0.5 does not know
+it either.
 
 More:
 
@@ -74,6 +76,11 @@ aktujo import --to <space name> <folder or ZIP>   # an export read back in, as a
 ```
 
 An export is **not encrypted**: keep it as safe as the papers in it.
+
+## Updating
+
+A newer aktujo opens the data folder of an older one, from 0.5 on, and brings its database up to date; the older one
+does not open it any more. Keep a copy of the folder and its key before updating, or an export.
 
 ## From the source
 

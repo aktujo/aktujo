@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kernoid_base::Sha256Hash;
-use kernoid_log::{EventHash, Log};
+use kernoid_base::log::{EventHash, Log};
 use serde::{Deserialize, Serialize};
 
 use crate::{Value, ValueError};
@@ -402,7 +402,7 @@ impl Kinds {
 
 #[cfg(test)]
 mod tests {
-    use kernoid_log::{Clock, DeviceId};
+    use kernoid_base::log::{Clock, DeviceId};
 
     use super::*;
 

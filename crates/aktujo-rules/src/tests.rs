@@ -161,7 +161,7 @@ fn reads_the_fields_of_a_kind_given() {
 fn writes_suggestions_only_where_they_add_something() {
     use aktujo_doc::{Audience, Documents, Original, Owner};
     use kernoid_base::Sha256Hash;
-    use kernoid_log::{Clock, DeviceId, Log};
+    use kernoid_base::log::{Clock, DeviceId, Log};
 
     let id: DocumentId = "019a5d2e-7c3b-7d4e-8f00-0123456789ab".parse().unwrap();
     let mut log = Log::new();

@@ -18,7 +18,7 @@ depends on. They are built on the foundation of [kernoid](https://kernoid.dev) (
 | [`aktujo-doc`](https://docs.rs/aktujo-doc) | documents as events: versions, kinds as data, fields suggested and confirmed, owners, audiences and locks |
 | [`aktujo-core`](https://docs.rs/aktujo-core) | the domain of the archive: its types and rules, no I/O |
 | [`aktujo-sdk`](https://docs.rs/aktujo-sdk) | a whole archive on a device – what the program and the apps use: an encrypted data folder, spaces, documents, reading, search, sync, export ([RFC 0006](rfc/0006-apps-and-sdk.md)) |
-| [`kernoid-base`](https://docs.rs/kernoid-base), [`-blob`](https://docs.rs/kernoid-blob), [`-log`](https://docs.rs/kernoid-log), [`-crypt`](https://docs.rs/kernoid-crypt), [`-spaces`](https://docs.rs/kernoid-spaces) (kernoid's, [RFC 0012](rfc/0012-on-kernoid.md)) | the foundation: originals by hash, an event log with hybrid logical clocks, persons, devices and keys, end-to-end encryption, spaces of streams in SQLite, offline first, sync through a kernoid relay |
+| [`kernoid-base`](https://docs.rs/kernoid-base), [`-blob`](https://docs.rs/kernoid-blob), [`-crypt`](https://docs.rs/kernoid-crypt), [`-spaces`](https://docs.rs/kernoid-spaces), [`-search`](https://docs.rs/kernoid-search) (kernoid's, [RFC 0012](rfc/0012-on-kernoid.md)) | the foundation: originals by hash, an event log with hybrid logical clocks (`kernoid-base`, feature `log`), persons, devices and keys, end-to-end encryption, spaces of streams in SQLite, offline first, sync through a kernoid relay, full-text search |
 
 The OCR models are crates of [aktujo/models](https://github.com/aktujo/models) (Apache-2.0):
 [`aktujo-extract-det`](https://docs.rs/aktujo-extract-det) finds where text stands,

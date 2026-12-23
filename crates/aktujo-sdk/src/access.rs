@@ -4,7 +4,7 @@
 //! on every device, whatever order events arrive in. What the relay enforces itself – writing, members, purging – is
 //! kernoid's permissions of each device, given when it joins (`docs/rfc/0012-on-kernoid.md`).
 //!
-//! "When it was written" is the event's timestamp in the order of the hybrid logical clocks (`kernoid_log`): roles,
+//! "When it was written" is the event's timestamp in the order of the hybrid logical clocks (`kernoid_base::log`): roles,
 //! settings and rules apply from their own timestamp on. A record of the relay's order (`at`, RFC 0009, section 1) is
 //! kernoid's to add – OPEN.
 
@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use aktujo_core::{
     ADMIN, GUEST, LockRule, Owner, Owners, Right, Role, SPACE_KINDS, SpaceEvent, SpaceSettings, USER, builtin_roles,
 };
+use kernoid_base::log::{DeviceId, Event, Hlc, Log};
 use kernoid_crypt::stream::{Permission, PersonId, Roster, StreamId};
-use kernoid_log::{DeviceId, Event, Hlc, Log};
 
 /// A change of the space stream that rights depend on, at its time.
 #[derive(Debug, Clone)]
@@ -28,7 +28,8 @@ enum Change {
 /// Rights, roles, settings and rules of a space as its space stream says, with their history.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Access {
-    /// The person of each device that ever was in the space, and what kernoid lets it do.
+    /// The person of each device that ever was in the space, and what kernoid let it do when it joined – not what it may
+    /// do now: that changes with a role given later, and what was written before must keep its rights.
     devices: BTreeMap<DeviceId, (PersonId, BTreeSet<Permission>)>,
     /// The person who founded the space: an admin until given another role.
     founder: Option<PersonId>,
@@ -45,7 +46,7 @@ pub(crate) struct Access {
     /// Streams purged, with who purged them and when.
     pub(crate) purged: BTreeMap<StreamId, (Option<PersonId>, Hlc)>,
     /// Events of the space stream that were not allowed, with why.
-    pub(crate) refused: Vec<(kernoid_log::EventHash, String)>,
+    pub(crate) refused: Vec<(kernoid_base::log::EventHash, String)>,
 }
 
 impl Access {
@@ -53,10 +54,6 @@ impl Access {
     pub(crate) fn fold(roster: &Roster, space_log: &Log) -> Access {
         let mut access = Access::default();
         for device in roster.records().iter().flat_map(|record| &record.add_devices) {
-            access.devices.insert(device.device.clone(), (device.person.clone(), device.permissions.clone()));
-        }
-        // A device's permissions are those it has now, if it is still there.
-        for device in roster.devices() {
             access.devices.insert(device.device.clone(), (device.person.clone(), device.permissions.clone()));
         }
         let present: BTreeSet<PersonId> = roster.persons().map(|p| p.id.clone()).collect();

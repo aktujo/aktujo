@@ -24,5 +24,8 @@ thiserror.workspace = true
 # Improving scans (aktujo-scan); not in aktujo-minimal.
 scan = ["aktujo-sdk/scan"]
 
+[dev-dependencies]
+aktujo-test-relay.workspace = true
+
 [lints]
 workspace = true

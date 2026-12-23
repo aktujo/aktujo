@@ -14,7 +14,7 @@ readme = "../../README.md"
 
 [dependencies]
 anyhow.workspace = true
-clap.workspace = true
+kernoid-base = { workspace = true, features = ["cli"] }
 aktujo-api.workspace = true
 aktujo-sdk.workspace = true
 aktujo-tui.workspace = true

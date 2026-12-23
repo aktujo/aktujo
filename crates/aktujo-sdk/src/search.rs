@@ -1,42 +1,38 @@
 // SPDX-License-Identifier: MIT
-//! Finding documents (`docs/rfc/0004-archive-0.1.md`, decisions 2 and 3): a full-text index in SQLite FTS5 over the
-//! title, the names of its folders, the kind and the field values and the text read from the newest version – and filters by space,
-//! kind, label, date and the bin over the state in memory.
+//! Finding documents (`docs/rfc/0004-archive-0.1.md`, decisions 2 and 3): a full-text index over the title, the names
+//! of its folders, the kind, the field values and the text read from the newest version – kernoid's
+//! (`kernoid-search`), with its query language – and filters by space, kind, folder, date and the bin over the state in
+//! memory.
 //!
-//! The index is a view: tables of the program in the database of the data folder, beside the core's and encrypted
-//! with it. It is brought up to date for each space whenever its state is folded – on opening and after every change
-//! or synchronisation – one document at a time, by a stamp of what was indexed; a change of [`FORMAT`] builds it
-//! anew. Nothing in it is needed to rebuild it: it is made from the events and the text kept by hash.
+//! The index is a view in the database of the data folder, encrypted with it. It is brought up to date for each space
+//! whenever its state is folded – on opening and after every change or synchronisation – by a stamp of what was
+//! indexed; a change of [`FORMAT`] builds it anew. Nothing in it is needed to rebuild it: it is made from the events
+//! and the text kept by hash.
 
-use kernoid_spaces::store::Backend as _;
 use std::collections::BTreeMap;
 
+use aktujo_core::days_of;
 use aktujo_doc::{Document, Value};
-use kernoid_spaces::store::rusqlite::{self, Connection, params};
+use kernoid_search::{
+    Change, Changes, Document as Indexed, Field, Index, IndexError, Indexer, Language, Query, SearchOptions, Snippet,
+    Source, SourceError, Weight, query::ClauseKind,
+};
+use kernoid_spaces::store::{Backend as _, rusqlite};
+
+pub(crate) use aktujo_core::day_of;
 
 use crate::{AppError, DocumentId, Sha256Hash, SpaceId, Workspace};
 
-/// The version of the index; another one in the database builds it anew.
-const FORMAT: &str = "2";
-/// The device setting the version is kept under.
-const FORMAT_KEY: &str = "search.format";
-
-const SCHEMA: &str = "
-CREATE VIRTUAL TABLE search USING fts5(
-    title, folders, fields, text,
-    tokenize = 'unicode61 remove_diacritics 2'
-);
-CREATE TABLE search_stamps (
-    space TEXT NOT NULL,
-    document TEXT NOT NULL,
-    row INTEGER NOT NULL,         -- the rowid in `search`
-    stamp TEXT NOT NULL,          -- sha256:… of what was indexed; '' to try again
-    PRIMARY KEY (space, document)
-) STRICT;
-";
-
-/// The weights of the columns for the order of hits: title, folders, fields, text.
-const RANK: &str = "bm25(search, 10.0, 5.0, 3.0, 1.0)";
+/// The version of what is indexed; an index of another one is built anew.
+const FORMAT: u32 = 3;
+/// The name of the index in the database.
+const INDEX: &str = "documents";
+/// The field that holds the text read from a document, a page each.
+const TEXT: &str = "text";
+/// How many documents are indexed in one transaction.
+const ROUND: usize = 200;
+/// The device setting aktujo 0.5 kept the version of its own index under.
+const OLD_FORMAT_KEY: &str = "search.format";
 
 /// Where in the bin to look.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -53,8 +49,10 @@ pub enum Bin {
 /// What to look for. The default finds every document outside the bin.
 #[derive(Debug, Clone, Default)]
 pub struct Search {
-    /// Words, each to be found at the start of a word in the title, the names of its folders, the kind, the field values or the
-    /// text; `"two words"` in double quotes as a phrase. Case and accents do not count. Empty: no words.
+    /// What to find in the title, the names of its folders, the kind, the field values or the text, in kernoid's query
+    /// language: words, each at the start of a word or with the same stem (German, English), all of them needed;
+    /// `"two words"` as a phrase; `-word` without it; `one OR other`, grouped by parentheses; `kind:invoice`,
+    /// `folder:taxes`, `date:2026-07` or a field as `issuer:city`. Case and accents do not count. Empty: no words.
     pub words: String,
     /// The spaces to look in; empty: all.
     pub spaces: Vec<SpaceId>,
@@ -101,112 +99,136 @@ pub fn date_of(document: &Document) -> String {
     }
 }
 
-/// The day (UTC) of milliseconds since 1970, `YYYY-MM-DD` – after H. Hinnant, "chrono-Compatible Low-Level Date
-/// Algorithms", `civil_from_days`.
-pub(crate) fn day_of(ms: u64) -> String {
-    let z = (ms / 86_400_000) as i64 + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
-/// The words of a search as an FTS5 query: each word or phrase quoted and matched at the start of words, all of them
-/// needed. `None` when there are no words.
-fn fts_query(words: &str) -> Option<String> {
-    let mut terms = Vec::new();
-    for (i, part) in words.split('"').enumerate() {
-        let quoted = i % 2 == 1;
-        let pieces: Vec<&str> = if quoted { vec![part] } else { part.split_whitespace().collect() };
-        for piece in pieces {
-            if piece.split_whitespace().next().is_none() {
-                continue;
+/// What a person typed as a query of kernoid's language. A word shorter than four letters finds the words that begin
+/// with it too, as longer ones do by themselves, so that results come while typing. What the language refuses – a
+/// parenthesis left open while typing – is searched for as words.
+fn query_of(words: &str) -> Result<Query, AppError> {
+    fn widen(query: &mut Query) {
+        for clause in query.alternatives.iter_mut().flatten() {
+            match &mut clause.kind {
+                ClauseKind::Term { text, prefix } if text.chars().count() < 4 => *prefix = true,
+                ClauseKind::Group(inner) => widen(inner),
+                _ => {}
             }
-            terms.push(format!("\"{}\"*", piece.split_whitespace().collect::<Vec<_>>().join(" ")));
         }
     }
-    (!terms.is_empty()).then(|| terms.join(" AND "))
+    let mut query = Query::parse(words)
+        .or_else(|_| Query::parse(&words.replace(['(', ')'], " ")))
+        .map_err(|error| AppError::Search(error.to_string()))?;
+    widen(&mut query);
+    Ok(query)
 }
 
-/// Markers of hits in an excerpt, as SQLite gives it; control characters that are not in indexed text.
-const START: char = '\u{1}';
-const END: char = '\u{2}';
-
-/// An excerpt in parts, on one line.
-fn excerpt(snippet: &str) -> Vec<Part> {
-    let snippet = snippet.replace('\n', " ");
+/// The excerpt of a hit: of the text read, if the words are in it, else of the field that weighs most.
+fn excerpt(snippets: &[Snippet]) -> Vec<Part> {
+    let Some(snippet) = snippets.iter().find(|s| s.field == TEXT).or(snippets.first()) else { return Vec::new() };
     let mut parts = Vec::new();
-    for (i, piece) in snippet.split(START).enumerate() {
-        let (hit, rest) = match piece.split_once(END) {
-            Some((hit, rest)) if i > 0 => (hit, rest),
-            _ => ("", piece),
-        };
-        if !hit.is_empty() {
-            parts.push(Part { text: hit.to_owned(), hit: true });
+    let mut push = |text: &str, hit: bool| {
+        if !text.is_empty() {
+            parts.push(Part { text: text.replace(['\n', '\u{c}'], " "), hit });
         }
-        if !rest.is_empty() {
-            parts.push(Part { text: rest.to_owned(), hit: false });
+    };
+    if snippet.cut_before {
+        push("…", false);
+    }
+    // What is written as one word – a number with dashes – is marked as one, not in pieces.
+    let mut marks: Vec<(usize, usize)> = Vec::new();
+    for &(from, to) in &snippet.marks {
+        match marks.last_mut() {
+            Some(last)
+                if from >= last.1
+                    && !snippet.text[last.1..from].contains(|c: char| c.is_whitespace() || c.is_alphanumeric()) =>
+            {
+                last.1 = to;
+            }
+            _ => marks.push((from, to)),
         }
+    }
+    let mut at = 0;
+    for (from, to) in marks {
+        push(&snippet.text[at..from], false);
+        push(&snippet.text[from..to], true);
+        at = to;
+    }
+    push(&snippet.text[at..], false);
+    if snippet.cut_after {
+        push("…", false);
     }
     parts
 }
 
 /// What is indexed of a document, but its text.
 struct Entry {
-    title: String,
-    folders: String,
-    fields: String,
+    document: Indexed,
     text: Option<Sha256Hash>,
 }
 
 impl Entry {
-    fn of(document: &Document, folders: Vec<String>, kinds: &[aktujo_doc::Kind]) -> Self {
-        let mut fields = Vec::new();
-        let kind = document.kind.as_ref().or(document.kind_suggestion.as_ref().map(|s| &s.kind));
-        if let Some(kind) = kind {
-            fields.push(kinds.iter().find(|k| &k.id == kind).map_or(kind.clone(), |k| {
-                let names: Vec<&str> =
-                    std::iter::once(k.name.as_str()).chain(k.names.values().map(String::as_str)).collect();
-                format!("{} {}", k.id, names.join(" "))
-            }));
+    fn of(space: &SpaceId, document: &Document, folders: Vec<String>, kinds: &[aktujo_doc::Kind]) -> Self {
+        let mut fields = vec![Field::new("title", document.title.clone(), Weight::High, None)];
+        let mut facets = Vec::new();
+        for folder in folders {
+            fields.push(Field::new("folders", folder.clone(), Weight::Normal, None));
+            facets.push(("folder".to_owned(), folder));
         }
-        for field in document.fields.values() {
-            match field.value() {
-                Some(Value::Text(text) | Value::Date(text) | Value::Number(text)) => fields.push(text.clone()),
-                Some(Value::Money { amount, currency }) => fields.push(format!("{amount} {currency}")),
-                Some(Value::Flag(_)) | None => {}
+        if let Some(id) = document.kind.as_ref().or(document.kind_suggestion.as_ref().map(|s| &s.kind)) {
+            let mut names = vec![id.clone()];
+            if let Some(kind) = kinds.iter().find(|k| &k.id == id) {
+                names.push(kind.name.clone());
+                names.extend(kind.names.values().cloned());
             }
+            fields.push(Field::new("kinds", names.join("\n"), Weight::Normal, None));
+            facets.extend(names.into_iter().map(|name| ("kind".to_owned(), name)));
+        }
+        for (key, field) in &document.fields {
+            let text = match field.value() {
+                Some(Value::Text(text) | Value::Date(text) | Value::Number(text)) => text.clone(),
+                Some(Value::Money { amount, currency }) => format!("{amount} {currency}"),
+                Some(Value::Flag(_)) | None => continue,
+            };
+            fields.push(Field::new(key, text, Weight::Normal, None));
         }
         Entry {
-            title: document.title.clone(),
-            folders: folders.join("\n"),
-            fields: fields.join("\n"),
+            document: Indexed {
+                id: id_of(space, &document.id),
+                scope: space.as_str().to_owned(),
+                fields,
+                facets,
+                date: days_of(&date_of(document)).map(|day| day * 86_400),
+            },
             text: document.current().read.as_ref().and_then(|r| r.text),
         }
     }
 
     fn stamp(&self) -> String {
-        let text = self.text.map(|t| t.to_string()).unwrap_or_default();
-        let joined = [self.title.as_str(), &self.folders, &self.fields, &text].join("\u{0}");
-        Sha256Hash::of(joined.as_bytes()).to_string()
+        let all = serde_json::to_vec(&(&self.document, self.text.map(|t| t.to_string()))).expect("JSON");
+        Sha256Hash::of(&all).to_string()
     }
 }
 
-/// Makes the tables of the index, anew when they are of another format.
+/// The identity of a document in the index.
+fn id_of(space: &SpaceId, document: &DocumentId) -> String {
+    format!("{}/{}", space.as_str(), document.as_str())
+}
+
+/// The space and the document of an identity in the index.
+fn parse_id(id: &str) -> Option<(SpaceId, DocumentId)> {
+    let (space, document) = id.split_once('/')?;
+    Some((space.parse().ok()?, document.parse().ok()?))
+}
+
+/// The index in the database of the data folder.
+fn index(workspace: &Workspace) -> Result<Index<'_>, AppError> {
+    Ok(Index::open(workspace.streams.store().connection(), INDEX, FORMAT, &Language::ALL)?)
+}
+
+/// Removes the index of aktujo 0.5, which kept its own tables; kernoid's is made when it is opened.
 pub(crate) fn prepare(workspace: &Workspace) -> Result<(), AppError> {
     let store = workspace.streams.store();
-    if store.setting(None, FORMAT_KEY)?.as_deref() == Some(FORMAT) {
-        return Ok(());
+    if store.setting(None, OLD_FORMAT_KEY)?.is_some_and(|format| !format.is_empty()) {
+        store.connection().execute_batch("DROP TABLE IF EXISTS search; DROP TABLE IF EXISTS search_stamps;")?;
+        store.set_setting(None, OLD_FORMAT_KEY, "")?;
     }
-    let connection = store.connection();
-    connection.execute_batch("DROP TABLE IF EXISTS search; DROP TABLE IF EXISTS search_stamps;")?;
-    connection.execute_batch(SCHEMA)?;
-    store.set_setting(None, FORMAT_KEY, FORMAT)?;
     Ok(())
 }
 
@@ -216,61 +238,62 @@ impl From<rusqlite::Error> for AppError {
     }
 }
 
-fn stamps(connection: &Connection, space: &SpaceId) -> Result<BTreeMap<String, (i64, String)>, AppError> {
-    let mut statement = connection.prepare("SELECT document, row, stamp FROM search_stamps WHERE space = ?1")?;
-    let rows = statement.query_map(params![space.as_str()], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?;
-    Ok(rows.collect::<Result<_, _>>()?)
+impl From<IndexError> for AppError {
+    fn from(error: IndexError) -> Self {
+        match error {
+            IndexError::Store(error) => error.into(),
+            error => AppError::Search(error.to_string()),
+        }
+    }
+}
+
+/// The documents of a space as they are now, for the index to compare with what it holds.
+struct Now<'a> {
+    workspace: &'a Workspace,
+    space: &'a SpaceId,
+    entries: BTreeMap<String, Entry>,
+}
+
+impl Source for Now<'_> {
+    type Cursor = ();
+
+    fn changes(&self, _cursor: Option<&()>, _limit: usize) -> Result<Changes<()>, SourceError> {
+        // A text whose bytes have not arrived yet has a stamp of its own, so that it is indexed again once they have.
+        let stamp = |entry: &Entry| match entry.text {
+            Some(hash) if matches!(self.workspace.stored_text(&hash), Ok(None)) => format!("{} waiting", entry.stamp()),
+            _ => entry.stamp(),
+        };
+        let changes =
+            self.entries.iter().map(|(id, entry)| Change { id: id.clone(), stamp: Some(stamp(entry)) }).collect();
+        Ok(Changes { changes, cursor: (), more: false, complete: vec![self.space.as_str().to_owned()] })
+    }
+}
+
+impl Indexer for Now<'_> {
+    fn document(&self, id: &str) -> Result<Option<Indexed>, IndexError> {
+        let Some(entry) = self.entries.get(id) else { return Ok(None) };
+        let mut document = entry.document.clone();
+        // A text that is not readable is left out. Each page is a field, so that long documents are indexed whole.
+        if let Some(Ok(Some(read))) = entry.text.map(|hash| self.workspace.stored_text(&hash)) {
+            document.fields.extend(read.pages.iter().map(|page| Field::new(TEXT, page.text(), Weight::Low, None)));
+        }
+        Ok(Some(document))
+    }
 }
 
 impl Workspace {
     /// Brings the index of a space up to date with its state.
     pub(crate) fn index(&self, space: &SpaceId) -> Result<(), AppError> {
         let view = self.view(space)?;
-        let connection = self.streams.store().connection();
-        let mut stamps = stamps(connection, space)?;
         let kinds = view.kinds.to_vec();
-        let transaction = connection.unchecked_transaction()?;
+        let mut entries = BTreeMap::new();
         for document in view.documents.active().chain(view.documents.trashed()) {
             let folders = self.folders_of(space, &document.id)?.into_iter().map(|f| f.name.clone()).collect();
-            let entry = Entry::of(document, folders, &kinds);
-            let mut stamp = entry.stamp();
-            let previous = stamps.remove(document.id.as_str());
-            if previous.as_ref().is_some_and(|(_, s)| *s == stamp) {
-                continue;
-            }
-            if let Some((row, _)) = previous {
-                transaction.execute("DELETE FROM search WHERE rowid = ?1", params![row])?;
-            }
-            let text = match entry.text {
-                // A text not known or not readable is left out; it is not tried again until the stamp changes.
-                Some(hash) => match self.stored_text(&hash) {
-                    Ok(Some(extraction)) => extraction.text(),
-                    // Its bytes have not arrived yet: tried again at the next change.
-                    Ok(None) => {
-                        stamp.clear();
-                        String::new()
-                    }
-                    Err(_) => String::new(),
-                },
-                None => String::new(),
-            };
-            transaction.execute(
-                "INSERT INTO search (title, folders, fields, text) VALUES (?1, ?2, ?3, ?4)",
-                params![entry.title, entry.folders, entry.fields, text],
-            )?;
-            transaction.execute(
-                "INSERT OR REPLACE INTO search_stamps (space, document, row, stamp) VALUES (?1, ?2, ?3, ?4)",
-                params![space.as_str(), document.id.as_str(), transaction.last_insert_rowid(), stamp],
-            )?;
+            entries.insert(id_of(space, &document.id), Entry::of(space, document, folders, &kinds));
         }
-        for (document, (row, _)) in stamps {
-            transaction.execute("DELETE FROM search WHERE rowid = ?1", params![row])?;
-            transaction.execute(
-                "DELETE FROM search_stamps WHERE space = ?1 AND document = ?2",
-                params![space.as_str(), document],
-            )?;
-        }
-        transaction.commit()?;
+        let now = Now { workspace: self, space, entries };
+        let index = index(self)?;
+        while index.update(&now, &now, ROUND)?.more {}
         Ok(())
     }
 
@@ -302,8 +325,8 @@ impl Workspace {
                 })
         };
         let limit = search.limit.unwrap_or(usize::MAX);
-        let mut hits = Vec::new();
-        let Some(query) = fts_query(&search.words) else {
+        let query = query_of(&search.words)?;
+        if query.is_empty() {
             let mut found: Vec<(&SpaceId, &Document)> = Vec::new();
             for (space, view) in &self.views {
                 found.extend(
@@ -320,27 +343,25 @@ impl Workspace {
                 .take(limit)
                 .map(|(space, d)| Hit { space: space.clone(), document: d.id.clone(), excerpt: Vec::new() })
                 .collect());
-        };
-        let connection = self.streams.store().connection();
-        let mut statement = connection.prepare(&format!(
-            "SELECT s.space, s.document, snippet(search, -1, '{START}', '{END}', '…', 12)
-             FROM search JOIN search_stamps s ON s.row = search.rowid
-             WHERE search MATCH ?1 ORDER BY {RANK}"
-        ))?;
-        let mut rows = statement.query(params![query])?;
-        while hits.len() < limit
-            && let Some(row) = rows.next()?
-        {
-            let (space, document, snippet): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
-            let (Ok(space), Ok(document)) = (space.parse::<SpaceId>(), document.parse::<DocumentId>()) else {
-                continue;
-            };
-            let Some(found) = self.views.get(&space).and_then(|v| v.documents.get(&document)) else { continue };
-            if wanted(&space, found) {
-                hits.push(Hit { space, document, excerpt: excerpt(&snippet) });
-            }
         }
-        Ok(hits)
+        let options = SearchOptions {
+            scopes: search.spaces.iter().map(|space| space.as_str().to_owned()).collect(),
+            limit,
+            ..SearchOptions::default()
+        };
+        let results = index(self)?.search_filtered(&query, &options, |hit| {
+            parse_id(&hit.id).is_some_and(|(space, id)| {
+                self.views.get(&space).and_then(|v| v.documents.get(&id)).is_some_and(|found| wanted(&space, found))
+            })
+        })?;
+        Ok(results
+            .hits
+            .iter()
+            .filter_map(|hit| {
+                let (space, document) = parse_id(&hit.id)?;
+                Some(Hit { space, document, excerpt: excerpt(&hit.snippets) })
+            })
+            .collect())
     }
 }
 
@@ -350,27 +371,32 @@ mod tests {
     use crate::{NewFile, tests::Scratch};
 
     #[test]
-    fn days_are_counted_from_1970() {
-        assert_eq!(day_of(0), "1970-01-01");
-        assert_eq!(day_of(1_793_836_800_000), "2026-11-05");
-        assert_eq!(day_of(1_709_251_199_000), "2024-02-29");
-        assert_eq!(day_of(1_709_251_200_000), "2024-03-01");
-    }
-
-    #[test]
-    fn words_become_a_query_that_cannot_break() {
-        assert_eq!(fts_query("  "), None);
-        assert_eq!(fts_query("Miete juli"), Some("\"Miete\"* AND \"juli\"*".into()));
-        assert_eq!(fts_query("\"electricity bill\" 2026"), Some("\"electricity bill\"* AND \"2026\"*".into()));
-        assert_eq!(fts_query("a\"b OR c"), Some("\"a\"* AND \"b OR c\"*".into()));
-        assert_eq!(fts_query("NOT * ( )"), Some("\"NOT\"* AND \"*\"* AND \"(\"* AND \")\"*".into()));
+    fn whatever_is_typed_is_a_query() {
+        assert!(query_of("  ").unwrap().is_empty());
+        for typed in ["(", ")", "a (b", "\"open", "NOT * ( )", "-", "kind:", "OR"] {
+            assert!(query_of(typed).is_ok(), "{typed}");
+        }
+        assert!(matches!(query_of(&"word ".repeat(100)), Err(AppError::Search(_))));
     }
 
     #[test]
     fn excerpts_mark_the_hits() {
-        let parts = excerpt("…the \u{1}rent\u{2}\nfor \u{1}July\u{2}");
+        let snippet = |field: &str, text: &str, marks: Vec<(usize, usize)>| Snippet {
+            field: field.into(),
+            text: text.into(),
+            marks,
+            cut_before: true,
+            cut_after: false,
+        };
+        let parts = excerpt(&[
+            snippet("title", "Rent", vec![(0, 4)]),
+            snippet(TEXT, "the rent\nfor July", vec![(4, 8), (13, 17)]),
+        ]);
         let marked: Vec<(&str, bool)> = parts.iter().map(|p| (p.text.as_str(), p.hit)).collect();
-        assert_eq!(marked, [("…the ", false), ("rent", true), (" for ", false), ("July", true)]);
+        assert_eq!(marked, [("…", false), ("the ", false), ("rent", true), (" for ", false), ("July", true)]);
+        let parts = excerpt(&[snippet(TEXT, "no. RE-2026-7 x", vec![(4, 6), (7, 11), (12, 13)])]);
+        assert_eq!(parts[2], Part { text: "RE-2026-7".into(), hit: true });
+        assert!(excerpt(&[]).is_empty());
     }
 
     fn file<'a>(name: &'a str, bytes: &'a [u8]) -> NewFile<'a> {
@@ -416,6 +442,16 @@ mod tests {
         // The title weighs more than a folder.
         assert_eq!(words(&workspace, "wohnung"), [lease.clone(), bill.clone()]);
 
+        // Short words while typing, stems, other spellings, and kernoid's query language.
+        assert_eq!(words(&workspace, "mi"), vec![lease.clone()]);
+        assert_eq!(words(&workspace, "Rechnungen"), vec![bill.clone()]);
+        assert_eq!(words(&workspace, "wohnung -rechnung"), vec![lease.clone()]);
+        assert_eq!(words(&workspace, "mietvertrag OR stadtwerke").len(), 2);
+        assert_eq!(words(&workspace, "kind:rechnung"), vec![bill.clone()]);
+        assert_eq!(words(&workspace, "folder:strom"), vec![bill.clone()]);
+        assert_eq!(words(&workspace, "issuer:stadtwerke date:2026-07"), vec![bill.clone()]);
+        assert!(words(&workspace, "date:2026-08").is_empty());
+
         let all = workspace.search(&Search::default()).unwrap();
         assert_eq!(all.iter().map(|h| &h.document).collect::<Vec<_>>(), [&tax, &bill, &lease]);
         assert_eq!(found(&workspace, Search { spaces: vec![work.clone()], ..Search::default() }), vec![tax.clone()]);
@@ -453,11 +489,17 @@ mod tests {
         };
         let workspace = Workspace::open(&scratch.0, &keys).unwrap();
         assert_eq!(words(&workspace, "kaufvertrag"), vec![id.clone()]);
-        // An index of another format is dropped and built again from the state.
-        workspace.streams.store().set_setting(None, FORMAT_KEY, "0").unwrap();
-        workspace.streams.store().connection().execute("DELETE FROM search", []).unwrap();
+        // The tables of aktujo 0.5 go, and an index that lost its documents is built again from the state.
+        let store = workspace.streams.store();
+        store.set_setting(None, OLD_FORMAT_KEY, "2").unwrap();
+        store.connection().execute_batch("CREATE TABLE search (x); CREATE TABLE search_stamps (x);").unwrap();
+        index(&workspace).unwrap().rebuild().unwrap();
+        assert!(words(&workspace, "kaufvertrag").is_empty());
         drop(workspace);
         let workspace = Workspace::open(&scratch.0, &keys).unwrap();
         assert_eq!(words(&workspace, "kaufvertrag"), [id]);
+        let old = "SELECT count(*) FROM sqlite_master WHERE name IN ('search', 'search_stamps')";
+        let left: i64 = workspace.streams.store().connection().query_row(old, [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
     }
 }

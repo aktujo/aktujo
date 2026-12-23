@@ -28,6 +28,7 @@ utoipa.workspace = true
 scan = ["aktujo-sdk/scan"]
 
 [dev-dependencies]
+aktujo-test-relay.workspace = true
 http-body-util.workspace = true
 image.workspace = true
 tower.workspace = true

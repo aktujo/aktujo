@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# A relay for tests: kernoid's (AGPL), alone, in memory. Never published, and only ever a development dependency – what
+# is published under MIT does not reach it.
+[package]
+name = "aktujo-test-relay"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum.workspace = true
+aktujo-core.workspace = true
+kernoid-db = { workspace = true, features = ["sqlite"] }
+kernoid-relay = { workspace = true, features = ["sqlite"] }
+tokio.workspace = true
+uuid = "1.28.0"
+
+[lints]
+workspace = true

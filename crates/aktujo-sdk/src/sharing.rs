@@ -11,8 +11,11 @@ use aktujo_core::{
     SpaceEvent, SpaceSettings, role_id,
 };
 use aktujo_doc::{DocumentEvent, Documents};
-use kernoid_crypt::stream::PersonId;
-use kernoid_log::{Event, EventHash, Hlc, Log};
+use kernoid_base::log::{Event, EventHash, Hlc, Log};
+use kernoid_crypt::{
+    password,
+    stream::{Permission, PersonId},
+};
 use kernoid_spaces::{store::streams::Parent, streams::AUDIENCE};
 
 use crate::{AppError, DocumentId, FolderView, Sha256Hash, SpaceId, StreamId, Workspace, access::Access};
@@ -278,17 +281,12 @@ pub(crate) fn fold_links(
 
 /// A password as an Argon2id hash in the PHC format.
 fn hash_password(password: &str) -> String {
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    let salt: [u8; 16] = kernoid_base::random();
-    let salt = SaltString::encode_b64(&salt).expect("a salt of 16 bytes");
-    argon2::Argon2::default().hash_password(password.as_bytes(), &salt).expect("Argon2id hashes").to_string()
+    password::hash(password.as_bytes(), password::Cost::LOGIN).expect("Argon2id hashes")
 }
 
 /// Whether a password is the one an Argon2id hash in the PHC format was made of.
 pub(crate) fn password_matches(hash: &str, password: &str) -> bool {
-    use argon2::password_hash::{PasswordHash, PasswordVerifier};
-    PasswordHash::new(hash)
-        .is_ok_and(|hash| argon2::Argon2::default().verify_password(password.as_bytes(), &hash).is_ok())
+    password::verify(hash, password.as_bytes())
 }
 
 impl Workspace {
@@ -328,21 +326,57 @@ impl Workspace {
         self.write_space(space, &SpaceEvent::RoleRemoved { role: role.to_owned() })
     }
 
-    /// Gives a person a role. Needs `roles`. What kernoid enforces itself – writing, members, purging – stays as their
-    /// devices were given when they joined; changing that is kernoid's to add (OPEN).
+    /// Gives a person a role. Needs `roles`. What the relay enforces itself – writing, members, purging – follows the
+    /// role for every device of the person, if this device may manage the members of a space kept at a relay; it needs
+    /// the relay then, and gives no more than this device has itself. The devices of this device's own person stay as
+    /// they joined.
+    ///
+    /// A role defined anew later changes the rights of its persons, but not what the relay lets their devices do until
+    /// the role is given again.
     pub fn give_role(&mut self, space: &SpaceId, person: &PersonId, role: &str) -> Result<(), AppError> {
         self.may(space, Right::Roles)?;
         let view = self.view(space)?;
-        if !view.access.roles().contains_key(role) {
+        let Some(rights) = view.access.roles().get(role).map(|r| r.rights.clone()) else {
             return Err(AppError::NotFound(format!("no role {role:?}")));
-        }
+        };
         if self.streams.roster(space)?.person(person).is_none() {
             return Err(AppError::NotFound(format!("no person {person}")));
         }
-        if view.access.role_of(person, None) == role {
+        let given = view.access.role_of(person, None) == role;
+        self.permit(space, person, &rights)?;
+        if given {
             return Ok(());
         }
         self.write_space(space, &SpaceEvent::RoleGiven { person: person.clone(), role: role.to_owned() })
+    }
+
+    /// Lets the devices of another person do what `rights` say, as far as the relay enforces it.
+    fn permit(&mut self, space: &SpaceId, person: &PersonId, rights: &BTreeSet<Right>) -> Result<(), AppError> {
+        let mine = self.permissions(space)?.unwrap_or_default();
+        if self.me(space)? == *person || !mine.contains(&Permission::Members) || self.streams.relay(space)?.is_none() {
+            return Ok(());
+        }
+        let wanted: BTreeSet<Permission> = [
+            (Right::Write, Permission::Write),
+            (Right::Members, Permission::Members),
+            (Right::Purge, Permission::Purge),
+        ]
+        .into_iter()
+        .filter(|(right, _)| rights.contains(right))
+        .map(|(_, permission)| permission)
+        .collect();
+        let roster = self.streams.roster(space)?;
+        let has: BTreeSet<Permission> =
+            roster.devices_of(person).flat_map(|device| device.permissions.iter().copied()).collect();
+        if has == wanted {
+            return Ok(());
+        }
+        if let Some(more) = wanted.iter().find(|p| !mine.contains(p) && !has.contains(p)) {
+            return Err(AppError::NotAllowed(format!("this device may not give {more:?}: it has not got it")));
+        }
+        let wanted: Vec<Permission> = wanted.into_iter().collect();
+        self.streams.set_permissions(space, person, &wanted)?;
+        self.refresh(space)
     }
 
     /// The settings of a space.
