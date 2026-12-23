@@ -307,8 +307,11 @@ taking a permission away would take the rights from what they wrote before.
 - **SQLCipher** for the whole database, not `Store::open_sealed`: that seals kernoid's secrets, but not titles,
   read text and the search index.
 
-**OPEN:** whether `aktujo relay` returns. Decision 5 rested on kernoid's relay needing PostgreSQL; since 0.10.0 it runs in
-SQLite too (`Relay::alone`), without a second implementation of the protocol. **OPEN:** devices of a space that
+**`aktujo relay` stays gone** (maintainer, 2026-12-23): decision 5 holds. Since 0.10.0 kernoid's relay runs in SQLite too, as a
+library (`Relay::alone`); the program `kernoid` still needs PostgreSQL. A ready-made relay on SQLite is kernoid's to
+offer, for every program; the maintainer asks for it there.
+
+**OPEN:** devices of a space that
 synchronise directly, without a relay (KPR 0012, 16 to 22) – such a space cannot be brought to a relay later.
 
 ## Open
