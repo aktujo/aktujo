@@ -17,6 +17,7 @@ use std::{
 };
 
 use aktujo_doc::{DocumentId, Kind, TemplateRef, Value};
+use kernoid_codec::{deflate, zip::crc32::crc32};
 use serde::Deserialize;
 
 use crate::{AppError, NewFile, SpaceId, Workspace, exporting::FORMAT};
@@ -79,7 +80,8 @@ struct Entry {
     crc: u32,
 }
 
-/// An export as a ZIP – stored or deflated, ZIP64 too – read where its files are, not all at once. The files are
+/// An export as a ZIP – stored or deflated, ZIP64 too – read where its files are, not all at once: an export may be
+/// larger than the memory, and kernoid's reader takes an archive whole. The files are
 /// those under the folder that holds `space.json`.
 #[derive(Debug)]
 pub struct ZipFiles<R: Read + Seek> {
@@ -205,11 +207,11 @@ impl<R: Read + Seek> Files for ZipFiles<R> {
         self.input.read_exact(&mut compressed)?;
         let bytes = match entry.method {
             0 => compressed,
-            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(&compressed, entry.size as usize)
+            8 => deflate::inflate_at_most(&compressed, usize::try_from(entry.size).map_err(|_| bad("too large"))?)
                 .map_err(|_| bad("a damaged deflated file"))?,
             _ => return Err(bad("a file compressed in a way other than deflate")),
         };
-        if bytes.len() as u64 != entry.size || crc32fast::hash(&bytes) != entry.crc {
+        if bytes.len() as u64 != entry.size || crc32(&bytes) != entry.crc {
             return Err(bad(&format!("{path} is damaged")));
         }
         Ok(Some(bytes))
@@ -430,7 +432,7 @@ mod tests {
         let (workspace, space) = space();
         let mut zip = Zip::new(Vec::new(), "aktujo Home 2026-11-06");
         export(&workspace, &space, &mut zip).unwrap();
-        let mut files = ZipFiles::open(Cursor::new(zip.into_inner())).unwrap();
+        let mut files = ZipFiles::open(Cursor::new(zip.into_inner().unwrap())).unwrap();
         let imported = import(&workspace, &mut files, None).unwrap();
         check(&workspace, &imported);
         let w = workspace.lock().unwrap();
@@ -445,7 +447,7 @@ mod tests {
             zip.file(&format!("f{i}"), &i.to_le_bytes()).unwrap();
         }
         zip.finish().unwrap();
-        let bytes = zip.into_inner();
+        let bytes = zip.into_inner().unwrap();
         let end = &bytes[bytes.len() - 22..];
         assert_eq!(u16::from_le_bytes([end[10], end[11]]), 0xFFFF, "the count is in the ZIP64 end");
         let mut files = ZipFiles::open(Cursor::new(bytes)).unwrap();
@@ -458,9 +460,9 @@ mod tests {
     fn a_deflated_zip_reads_too() {
         // As a person might pack an export folder again: one file, deflated.
         let data = b"{\"format\": 1} {\"format\": 1} {\"format\": 1}".repeat(20);
-        let packed = miniz_oxide::deflate::compress_to_vec(&data, 6);
+        let packed = deflate::deflate(&data);
         let name = b"e/space.json";
-        let crc = crc32fast::hash(&data);
+        let crc = crc32(&data);
         let mut zip = vec![];
         let header = |zip: &mut Vec<u8>, signature: u32| {
             zip.extend_from_slice(&signature.to_le_bytes());

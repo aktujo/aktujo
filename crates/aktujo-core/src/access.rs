@@ -5,6 +5,7 @@
 
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use kernoid_base::ParseError;
 use kernoid_crypt::stream::{PersonId, StreamId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
@@ -231,56 +232,24 @@ impl Audience {
 
 /// Whether `text` is a day `YYYY-MM-DD` that exists.
 pub fn is_day(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
-        return false;
-    }
-    let number = |range: std::ops::Range<usize>| text[range].parse::<u32>().ok();
-    let (Some(year), Some(month), Some(day)) = (number(0..4), number(5..7), number(8..10)) else {
-        return false;
-    };
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => return false,
-    };
-    (1..=days).contains(&day)
+    date(text).is_some()
 }
 
-/// The day of a time in milliseconds since 1970, `YYYY-MM-DD` (UTC).
+/// The day `text` names, written `YYYY-MM-DD` and in no other way.
+fn date(text: &str) -> Option<Date> {
+    text.parse::<Date>().ok().filter(|day| day.to_string() == text)
+}
+
+/// The day of a time in milliseconds since 1970, `YYYY-MM-DD` (UTC); the last one a time can have for any after it.
 pub fn day_of(unix_ms: u64) -> String {
-    let days = (unix_ms / 86_400_000) as i64;
-    // Howard Hinnant's days_from_civil, backwards.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
+    let at = i64::try_from(unix_ms).ok().and_then(|ms| Timestamp::from_millisecond(ms).ok());
+    TimeZone::UTC.to_datetime(at.unwrap_or(Timestamp::MAX)).date().to_string()
 }
 
 /// The days from 1970-01-01 to a day `YYYY-MM-DD`; none for one that is not a day.
 pub fn days_of(day: &str) -> Option<i64> {
-    if !is_day(day) {
-        return None;
-    }
-    let year: i64 = day[0..4].parse().ok()?;
-    let month: i64 = day[5..7].parse().ok()?;
-    let d: i64 = day[8..10].parse().ok()?;
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = if month > 2 { month - 3 } else { month + 9 };
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some(era * 146_097 + doe - 719_468)
+    let start = TimeZone::UTC.to_timestamp(date(day)?.at(0, 0, 0, 0)).ok()?;
+    Some(start.as_second().div_euclid(86_400))
 }
 
 /// Whose a new document is when the space lets its adder choose.

@@ -15,6 +15,9 @@ categories = ["web-programming::http-server"]
 [dependencies]
 aktujo-sdk.workspace = true
 kernoid-base.workspace = true
+kernoid-codec = { workspace = true, features = ["base64", "percent"] }
+kernoid-config = { workspace = true, features = ["serve"] }
+kernoid-markup = { workspace = true, features = ["xml"] }
 aktujo-core.workspace = true
 axum.workspace = true
 futures-util.workspace = true

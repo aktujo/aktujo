@@ -94,7 +94,7 @@ impl Workspace {
         self.may_write(space)?;
         self.may(space, Right::Lock)?;
         let new_revisions = new_revisions.unwrap_or(self.settings(space)?.new_revisions);
-        let id = hex::encode(kernoid_base::random::<8>());
+        let id = kernoid_codec::base64::hex::encode(kernoid_base::random::<8>());
         self.write_lock(space, document, id, reason.trim(), new_revisions, None)
     }
 

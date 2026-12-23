@@ -389,8 +389,10 @@ impl Workspace {
                 let key: [u8; 16] = kernoid_base::random();
                 let info = DataFolder {
                     format: FORMAT,
-                    device: format!("device-{}", hex::encode(device)).parse().expect("a valid device name"),
-                    key: hex::encode(key),
+                    device: format!("device-{}", kernoid_codec::base64::hex::encode(device))
+                        .parse()
+                        .expect("a valid device name"),
+                    key: kernoid_codec::base64::hex::encode(key),
                 };
                 fs::write(&info_path, serde_json::to_vec_pretty(&info).expect("JSON"))?;
                 info

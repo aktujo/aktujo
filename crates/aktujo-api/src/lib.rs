@@ -22,6 +22,8 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
+use kernoid_codec::{base64::hex, percent};
+use kernoid_config::serve::{listener, shutdown_signal};
 use serde::Deserialize;
 use utoipa::OpenApi;
 
@@ -399,7 +401,7 @@ async fn import_space(
 ) -> Result<(StatusCode, Json<SpaceImported>), ApiError> {
     use futures_util::StreamExt;
     let random: [u8; 8] = kernoid_base::random();
-    let path = std::env::temp_dir().join(format!("aktujo-import-{}.zip", hex_of(&random)));
+    let path = std::env::temp_dir().join(format!("aktujo-import-{}.zip", hex::encode(random)));
     let received = async {
         let mut file = tokio::fs::File::create(&path).await?;
         let mut stream = body.into_data_stream();
@@ -740,15 +742,7 @@ struct Download {
 
 /// A file name as RFC 5987 gives it in `Content-Disposition`, so that any character survives.
 fn encoded_name(name: &str) -> String {
-    name.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
+    percent::encode(name, &percent::NOT_UNRESERVED)
 }
 
 /// Exports a space as a ZIP: `space.json` with every document's state, every version as it was added, what was read,
@@ -764,14 +758,17 @@ async fn export_space(State(shared): State<Shared>, Path(s): Path<String>) -> Re
     };
     // Written to a file of its own first – a large space is not held in memory – then sent and removed.
     let random: [u8; 8] = kernoid_base::random();
-    let path = std::env::temp_dir().join(format!("aktujo-export-{}.zip", hex_of(&random)));
+    let path = std::env::temp_dir().join(format!("aktujo-export-{}.zip", hex::encode(random)));
     let workspace = shared.workspace.clone();
     let (prefix, target) = (name.clone(), path.clone());
     let written = tokio::task::spawn_blocking(move || -> Result<std::fs::File, AppError> {
         let file = std::fs::File::create(&target)?;
         let mut zip = aktujo_sdk::Zip::new(std::io::BufWriter::new(file), &prefix);
         let exported = aktujo_sdk::export(&workspace, &space, &mut zip);
-        let file = zip.into_inner().into_inner().map_err(|e| AppError::Folder(e.to_string()));
+        let file = zip
+            .into_inner()
+            .and_then(|out| out.into_inner().map_err(|e| e.into_error()))
+            .map_err(|e| AppError::Folder(e.to_string()));
         if exported.is_err() || file.is_err() {
             let _ = std::fs::remove_file(&target);
         }
@@ -823,10 +820,6 @@ async fn export_space(State(shared): State<Shared>, Path(s): Path<String>) -> Re
 /// Milliseconds since 1970.
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
-
-fn hex_of(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Media types shown in the browser; every other file is downloaded.
@@ -1202,16 +1195,15 @@ pub fn guarded(app: Router) -> Router {
     app.layer(middleware::from_fn(guard))
 }
 
+/// How long open connections may go on once the program is told to stop.
+const GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Serves `app` – the [`routes`] of a workspace, with the web app around them – on the device itself, at `port`, behind
 /// the guard, until interrupted; `ready` is told the address.
 pub async fn serve(app: Router, port: u16, ready: impl FnOnce(SocketAddr)) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
     ready(listener.local_addr()?);
-    axum::serve(listener, guarded(app))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await
+    listener::serve(listener, None, guarded(app), shutdown_signal(), GRACE).await
 }
 
 #[cfg(test)]

@@ -6,8 +6,8 @@
 
 use aktujo_core::Shows;
 use aktujo_doc::{Original, Revision};
+use kernoid_crypt::secret;
 use kernoid_spaces::now_ms;
-use sha2::{Digest, Sha256};
 
 use crate::{AppError, LinkView, SpaceId, Target, Workspace, sharing};
 
@@ -111,19 +111,21 @@ fn shown(workspace: &Workspace, space: &SpaceId, link: &LinkView) -> Result<(Str
 
 fn proof_of(link: &LinkView) -> Option<String> {
     let password = link.link.password.as_ref()?;
-    Some(hex::encode(Sha256::digest(format!("{}\n{password}", link.link.secret))))
+    Some(kernoid_codec::base64::hex::encode(secret::lookup_hash(format!("{}\n{password}", link.link.secret))))
 }
 
 impl Workspace {
     /// The link with this identity and secret in any space, if it holds today and the password – or its proof –
     /// is right.
-    fn guest_link(&self, id: &str, secret: &str, password: Option<&str>) -> Result<(SpaceId, LinkView), GuestError> {
+    fn guest_link(
+        &self,
+        id: &str,
+        given_secret: &str,
+        password: Option<&str>,
+    ) -> Result<(SpaceId, LinkView), GuestError> {
         let found = self.views.iter().find_map(|(space, view)| view.links.get(id).map(|l| (space.clone(), l.clone())));
         let Some((space, link)) = found else { return Err(GuestError::Gone) };
-        // Compared without stopping at the first difference.
-        let same = link.link.secret.len() == secret.len()
-            && link.link.secret.bytes().zip(secret.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0;
-        if !same {
+        if !secret::eq(link.link.secret.as_bytes(), given_secret.as_bytes()) {
             return Err(GuestError::Gone);
         }
         if let Some(expires) = &link.link.expires
@@ -133,7 +135,7 @@ impl Workspace {
         }
         if let Some(hash) = &link.link.password {
             let given = password.unwrap_or_default();
-            let proven = proof_of(&link).is_some_and(|proof| proof == given);
+            let proven = proof_of(&link).is_some_and(|proof| secret::eq(proof.as_bytes(), given.as_bytes()));
             if !proven && !sharing::password_matches(hash, given) {
                 return Err(GuestError::Password);
             }

@@ -31,10 +31,13 @@ aktujo-test-relay = { path = "crates/aktujo-test-relay" }
 # kernoid's foundation (docs/rfc/0012-on-kernoid.md): releases of the same maintainer, like the models.
 kernoid-base = "0.10.0"
 kernoid-db = "0.10.0"
-kernoid-relay = "0.10.0"
+kernoid-relay = { version = "0.10.0", default-features = false }
 kernoid-blob = "0.10.0"
+kernoid-codec = "0.10.0"
+kernoid-config = "0.10.0"
 kernoid-crypt = "0.10.0"
 kernoid-http = "0.10.0"
+kernoid-markup = "0.10.0"
 kernoid-search = "0.10.0"
 kernoid-spaces = { version = "0.10.0", default-features = false }
 # The OCR models, from aktujo/models – a version of their own.
@@ -42,14 +45,12 @@ aktujo-extract-det = "1.0.0"
 aktujo-extract-latin = "1.0.0"
 anyhow = "1.0.104"
 axum = "0.8.9"
-crc32fast = "1.5.3"
 futures-util = { version = "0.3.34", default-features = false }
 hayro = "0.8.0"
-hex = "0.4.3"
 hkdf = "0.13.0"
 http-body-util = "0.1.5"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "tiff"] }
-keyring = "4.2.0"
+jiff = "1.0.1"
 miniz_oxide = "0.8.9"
 ratatui = "0.30.2"
 regex = "1.13.1"

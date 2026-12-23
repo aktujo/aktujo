@@ -16,6 +16,9 @@ use std::{
 };
 
 use hkdf::Hkdf;
+use kernoid_codec::base64::hex;
+#[cfg(feature = "system-keys")]
+use kernoid_crypt::keystore;
 use sha2::Sha256;
 
 /// The service name entries are kept under in the key store of the operating system.
@@ -41,28 +44,15 @@ pub trait KeyStore: Send + Sync {
 pub struct SystemKeys;
 
 #[cfg(feature = "system-keys")]
-impl SystemKeys {
-    fn entry(name: &str) -> Result<keyring::Entry, KeyError> {
-        keyring::Entry::new(SERVICE, name).map_err(|e| KeyError(e.to_string()))
-    }
-}
-
-#[cfg(feature = "system-keys")]
 impl KeyStore for SystemKeys {
     fn get(&self, name: &str) -> Result<Option<[u8; 32]>, KeyError> {
-        match Self::entry(name)?.get_secret() {
-            Ok(secret) => {
-                let secret: [u8; 32] =
-                    secret.try_into().map_err(|_| KeyError(format!("the entry {name:?} is not 32 bytes")))?;
-                Ok(Some(secret))
-            }
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(error) => Err(KeyError(error.to_string())),
-        }
+        let Some(secret) = keystore::get(SERVICE, name).map_err(KeyError)? else { return Ok(None) };
+        let secret = secret.try_into().map_err(|_| KeyError(format!("the entry {name:?} is not 32 bytes")))?;
+        Ok(Some(secret))
     }
 
     fn set(&self, name: &str, secret: &[u8; 32]) -> Result<(), KeyError> {
-        Self::entry(name)?.set_secret(secret).map_err(|e| KeyError(e.to_string()))
+        keystore::set(SERVICE, name, secret).map_err(KeyError)
     }
 }
 

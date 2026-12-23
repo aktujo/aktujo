@@ -55,15 +55,31 @@ the data folder and its backups: whoever has both can read everything. OPEN: the
 ## A relay
 
 A space lives on the device first. To synchronise it between devices and share it with other people, bring it to a
-relay: a [kernoid](https://kernoid.org) that keeps relays, run by yourself on a small server or in your home network.
-The relay keeps sealed records and originals only – never a key. kernoid's `deploy/compose/relay.yaml` runs one with
-PostgreSQL and nothing else (large originals in PostgreSQL too, no object storage), keeping the spaces of the programs
-named in `relay.domains` – `aktujo` among them. Put it behind TLS when it is reached from outside. Spaces are founded
-there by accounts of the installation; to let any device found one, open the relay for a tenant
-(`KERNOID__RELAY__OPEN_FOR_TENANT`, see the comments in `relay.yaml`).
-Use kernoid 0.10.0, which this version is built on, or later: giving a member another role changes what the relay lets
-their devices do, which relays before 0.8.3 do not know. Update every device of a space, too: aktujo 0.5 does not know
-it either.
+relay, run by yourself on a small server or in your home network. The relay keeps sealed records and originals only –
+never a key. aktujo has none of its own; there are two, both from [kernoid](https://kernoid.org):
+
+- **[`kernoid-relay`](https://kernoid.dev/relay/)** – a relay by itself: one program, one file, no accounts and no other
+  database. For a family, a club, a small team.
+- **kernoid** with its service `relay`, on PostgreSQL – where accounts are to found the spaces, or several organisations
+  share it (`deploy/compose/relay.yaml` there).
+
+With the first, on the machine that is to be the relay:
+
+```sh
+cargo install kernoid-relay --locked --no-default-features --features program
+KERNOID_RELAY__FOUNDING=anyone kernoid-relay --data relay-data --domain aktujo serve
+```
+
+In aktujo, its address is then `http://127.0.0.1:8480/relay/aktujo`. For other machines to reach it, it needs HTTPS –
+its documentation says how, and how to back it up.
+
+`KERNOID_RELAY__FOUNDING=anyone` lets everyone who reaches the relay found spaces; aktujo cannot use the founding keys of
+`kernoid-relay` yet (OPEN). Start it with `nobody` instead once your spaces are there: they go on, and members are still
+invited. In a kernoid, open the relay for a tenant (`KERNOID__RELAY__OPEN_FOR_TENANT`).
+
+Use version 0.10.0, which this version of aktujo is built on, or later: giving a member another role changes what the
+relay lets their devices do, which relays before 0.8.3 do not know. Update every device of a space, too: aktujo 0.5
+does not know it either.
 
 More:
 
@@ -72,7 +88,7 @@ aktujo spaces                            # the spaces, with --found <name> to fo
 aktujo templates                         # the templates of the catalogs you use
 aktujo templates take aktujo/paperwork --space <space>
 aktujo export --space <space> --to <folder>       # a space as files, or with --zip as a ZIP
-aktujo import --to <space name> <folder or ZIP>   # an export read back in, as a new space
+aktujo import --name <space name> <folder or ZIP>   # an export read back in, as a new space
 ```
 
 An export is **not encrypted**: keep it as safe as the papers in it.

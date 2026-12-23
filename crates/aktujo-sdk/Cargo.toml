@@ -16,7 +16,8 @@ categories = ["filesystem","database"]
 kernoid-base = { workspace = true, features = ["log"] }
 kernoid-blob.workspace = true
 aktujo-core.workspace = true
-kernoid-crypt = { workspace = true, features = ["password"] }
+kernoid-codec = { workspace = true, features = ["base64", "zip"] }
+kernoid-crypt = { workspace = true, features = ["password", "secret"] }
 kernoid-http.workspace = true
 kernoid-search.workspace = true
 aktujo-doc.workspace = true
@@ -26,12 +27,9 @@ aktujo-extract-latin = { workspace = true, optional = true }
 aktujo-rules.workspace = true
 aktujo-scan = { workspace = true, optional = true }
 kernoid-spaces = { workspace = true, features = ["native", "sqlcipher"] }
-crc32fast.workspace = true
-miniz_oxide.workspace = true
-hex.workspace = true
 hkdf.workspace = true
 image = { workspace = true, optional = true }
-keyring = { workspace = true, optional = true }
+jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -45,7 +43,7 @@ aktujo-test-relay.workspace = true
 default = ["system-keys"]
 # SystemKeys: the key in the key store of the operating system (Keychain, Credential Manager, Secret Service). Apps
 # that keep the key themselves – on iOS and Android, through Flutter – leave it out.
-system-keys = ["dep:keyring"]
+system-keys = ["kernoid-crypt/keystore"]
 # OCR with the models built in, and improving scans; without it, text layers only (aktujo-minimal).
 ocr = ["aktujo-extract/pure", "scan", "dep:aktujo-extract-det", "dep:aktujo-extract-latin"]
 # Improving scans and photos (aktujo-scan).

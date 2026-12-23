@@ -16,6 +16,12 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::get,
 };
+use kernoid_codec::percent;
+use kernoid_config::serve::{
+    listener::{self, Connections, IDLE},
+    shutdown_signal,
+};
+use kernoid_markup::xml::escape;
 use serde::Deserialize;
 
 use aktujo_sdk::{GuestError, GuestView, Workspace};
@@ -23,6 +29,14 @@ use aktujo_sdk::{GuestError, GuestView, Workspace};
 /// What every guest page may load: nothing but itself, its own style and its own files.
 const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src 'self'; \
                       form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+/// The most connections open at the guests' address, which may face the internet: in all, and of one address – more
+/// than a browser opens. A proxy in front has every guest's connections, so for the addresses in [`PROXIES`] only the
+/// total counts.
+const TOTAL: usize = 1000;
+const PER_ADDRESS: usize = 100;
+/// This machine and private networks, where a proxy is.
+const PROXIES: [&str; 5] = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
 
 type Shared = Arc<Mutex<Workspace>>;
 
@@ -38,32 +52,6 @@ struct Given {
 #[derive(Debug, Deserialize)]
 struct Typed {
     password: String,
-}
-
-/// Text made safe for HTML.
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
-
-/// A value for a query, percent-encoded.
-fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            b => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 fn page(status: StatusCode, title: &str, body: &str) -> Response {
@@ -122,7 +110,11 @@ fn size(bytes: u64) -> String {
 }
 
 fn shown(view: &GuestView, id: &str, secret: &str) -> Response {
-    let proof = view.proof.as_deref().map(|p| format!("?p={}", encode(p))).unwrap_or_default();
+    let proof = view
+        .proof
+        .as_deref()
+        .map(|p| format!("?p={}", percent::encode(p, &percent::NOT_UNRESERVED)))
+        .unwrap_or_default();
     let mut body = format!("<h1>{}</h1>", escape(&view.title));
     if view.documents.is_empty() {
         body.push_str("<p>Nothing here.</p>");
@@ -237,11 +229,9 @@ pub fn guest_routes(workspace: Arc<Mutex<Workspace>>) -> Router {
 pub async fn serve_guests(app: Router, address: SocketAddr, ready: impl FnOnce(SocketAddr)) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     ready(listener.local_addr()?);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await
+    let proxies = PROXIES.iter().map(|network| network.parse().expect("a network")).collect();
+    let limits = Connections { total: TOTAL, per_address: PER_ADDRESS, proxies, idle: IDLE };
+    listener::serve_within(listener, None, app, limits, shutdown_signal(), crate::GRACE).await
 }
 
 #[cfg(test)]

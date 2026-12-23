@@ -287,8 +287,15 @@ kernoid's RFCs are called KPR since 2026-12-20, with the same numbers: kernoid R
 | `argon2` for the passwords of guest links | `kernoid-crypt`, feature `password`; passwords set before stay valid |
 | `clap` | `kernoid-base`, feature `cli`; the commands are the same |
 | a kernoid in containers for the tests of syncing, on Linux only | `kernoid-relay` in the tests' own process, in memory (`aktujo-test-relay`), on every platform |
+| `keyring` for the key of a data folder | `kernoid-crypt`, feature `keystore`; the entries of 0.5 are found (checked on macOS both ways; on Windows and Linux the names are the same in the source of both) |
+| the ZIP writer of the export, `crc32fast`, `hex` | `kernoid-codec`, features `zip` and `base64` |
+| percent-encoding and HTML escaping in the API | `kernoid-codec`, feature `percent`; `kernoid-markup`, feature `xml` |
+| comparing the secrets of guest links, their proofs | `kernoid-crypt`, feature `secret`; links made before stay valid |
+| `axum::serve` | `kernoid-config`, feature `serve`: a limit of connections for the guests' address, idle ones closed, an end on SIGTERM too |
 
-**The data folder** stays in format 2; kernoid brings its tables in the database from schema 3 to 5 when the folder is
+The calendar of days (`day_of`, `days_of`) is `jiff`'s now, which kernoid uses as well.
+
+**The data folder** stays in format 2; kernoid brings its tables in the database from schema 3 to 6 when the folder is
 opened first. aktujo 0.5 refuses it from then on. Checked 2026-12-23 with a folder written by 0.5.0: document, search,
 export.
 
@@ -301,15 +308,23 @@ taking a permission away would take the rights from what they wrote before.
 
 - **Rights and roles** as data of the space stream, not `kernoid-access`: a space defines roles of its own, and every
   event is checked against the rights at its time – the format of 0.5.
-- **ZIP** written and read by aktujo: exports may be larger than the memory, and originals are stored as they are.
-- **The key store** (`keyring`): kernoid's is part of `kernoid-client`, which brings OpenPGP and more. Wished for: a crate
-  or a feature of its own.
+- **Reading a ZIP:** an import reads one file of the archive at a time, since an export may be larger than the memory;
+  kernoid's reader takes an archive whole. CRC and inflating are kernoid's. Wished for: a reader on `Read + Seek`.
+- **`miniz_oxide`** for the pictures in the PDFs of `aktujo-scan`: kernoid's deflate writes the fixed Huffman codes only.
+  A page of text at 300 dpi took 60 KB instead of 9 KB in grey, 7.5 KB instead of 1.2 KB in black and white (measured
+  2026-12-23). Wished for: dynamic codes.
+- **`hkdf`** for the key of the database: the derivation must stay what it is, and kernoid's is private.
+- **The threads** that read, synchronise and watch folders, not `kernoid-jobs`: what waits follows from the state of the
+  documents, so there is no queue to keep.
 - **SQLCipher** for the whole database, not `Store::open_sealed`: that seals kernoid's secrets, but not titles,
   read text and the search index.
 
-**`aktujo relay` stays gone** (maintainer, 2026-12-23): decision 5 holds. Since 0.10.0 kernoid's relay runs in SQLite too, as a
-library (`Relay::alone`); the program `kernoid` still needs PostgreSQL. A ready-made relay on SQLite is kernoid's to
-offer, for every program; the maintainer asks for it there.
+**`aktujo relay` stays gone** (maintainer, 2026-12-23): decision 5 holds. It is not missed: since 0.10.0 kernoid has the
+program `kernoid-relay`, a relay by itself on one file of SQLite, without accounts, PostgreSQL or object storage
+([kernoid.dev/relay](https://kernoid.dev/relay/)). By default a space is founded there with a founding key.
+
+**OPEN:** aktujo does not pass a founding key yet (`Streams::publish` takes one), so such a relay must let anyone found
+spaces while a space is brought to it (`docs/install.md`).
 
 **OPEN:** devices of a space that
 synchronise directly, without a relay (KPR 0012, 16 to 22) – such a space cannot be brought to a relay later.

@@ -664,10 +664,10 @@ impl Workspace {
                 Shows::Revision { revision: self.keep_original(space, folder, &bytes)? }
             }
         };
-        let id = hex::encode(kernoid_base::random::<12>());
+        let id = kernoid_codec::base64::hex::encode(kernoid_base::random::<12>());
         let link = Link {
             id: id.clone(),
-            secret: hex::encode(kernoid_base::random::<32>()),
+            secret: kernoid_codec::base64::hex::encode(kernoid_base::random::<32>()),
             shows,
             expires: expires.map(str::to_owned),
             password: password.filter(|p| !p.is_empty()).map(hash_password),

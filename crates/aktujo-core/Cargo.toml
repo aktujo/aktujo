@@ -15,6 +15,7 @@ categories = ["data-structures"]
 [dependencies]
 kernoid-base.workspace = true
 kernoid-crypt.workspace = true
+jiff.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

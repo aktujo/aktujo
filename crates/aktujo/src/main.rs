@@ -235,7 +235,7 @@ kernoid_base::commands! {
             data: Data,
         },
         /// Reads an export – a folder or a ZIP – back in, as a new space: the kinds, the documents with their versions,
-        /// titles, confirmed kinds and fields, labels and the bin. The history starts anew; the text is read again.
+        /// titles, confirmed kinds and fields, folders and the bin. The history starts anew; the text is read again.
         Import {
             /// The export: its folder, the folder it is in, or the ZIP.
             from: PathBuf,

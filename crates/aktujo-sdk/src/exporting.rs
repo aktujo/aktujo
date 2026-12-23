@@ -23,6 +23,7 @@ use std::{
 };
 
 use kernoid_base::Sha256Hash;
+use kernoid_codec::zip::ZipWriter;
 use serde_json::{Value as Json, json};
 
 use crate::{AppError, SpaceId, Workspace, search::day_of};
@@ -68,132 +69,56 @@ impl Sink for Folder {
     }
 }
 
-/// An export as a ZIP: the files stored as they are – documents are compressed already – under `prefix/`. Beyond
-/// 4 GiB or 65,535 files it is a ZIP64, which every current unzip reads.
+/// An export as a ZIP, its files under `prefix/` – kernoid's writer: deflated where that makes them smaller, stored as
+/// they are otherwise, as most documents are compressed already. Beyond 4 GiB or 65,535 files it is a ZIP64, which
+/// every current unzip reads.
 #[derive(Debug)]
 pub struct Zip<W: Write> {
-    out: W,
+    state: ZipState<W>,
     prefix: String,
-    offset: u64,
-    central: Vec<u8>,
-    count: u64,
+}
+
+#[derive(Debug)]
+enum ZipState<W: Write> {
+    Open(Box<ZipWriter<W>>),
+    Finished(W),
+    /// Ending it failed.
+    Broken,
 }
 
 impl<W: Write> Zip<W> {
     /// A ZIP written to `out`, its files in the folder `prefix`.
     pub fn new(out: W, prefix: &str) -> Self {
-        Zip { out, prefix: prefix.to_owned(), offset: 0, central: Vec::new(), count: 0 }
+        Zip { state: ZipState::Open(Box::new(ZipWriter::new(out, jiff::Timestamp::now()))), prefix: prefix.to_owned() }
     }
 
-    /// What was written to.
-    pub fn into_inner(self) -> W {
-        self.out
+    /// What was written to, once the export is finished; an error before, or when finishing failed.
+    pub fn into_inner(self) -> io::Result<W> {
+        match self.state {
+            ZipState::Finished(out) => Ok(out),
+            _ => Err(io::Error::other("the ZIP is not finished")),
+        }
     }
 }
 
-/// The largest size and offset a ZIP holds without ZIP64; it stands for "in the ZIP64 field".
-const MAX32: u64 = 0xFFFF_FFFF;
-/// The most files a ZIP holds without ZIP64.
-const MAX16: u64 = 0xFFFF;
-
 impl<W: Write> Sink for Zip<W> {
     fn file(&mut self, path: &str, bytes: &[u8]) -> io::Result<()> {
-        let name = format!("{}/{path}", self.prefix);
-        let name = name.as_bytes();
-        let size = bytes.len() as u64;
-        let offset = self.offset;
-        self.count += 1;
-        let crc = crc32fast::hash(bytes);
-        let name_len = u16::try_from(name.len()).map_err(|_| io::Error::other("a path too long"))?;
-        let large = size >= MAX32;
-        // The ZIP64 field of the local header: both sizes.
-        let mut local_extra = Vec::new();
-        if large {
-            local_extra.extend_from_slice(&1u16.to_le_bytes());
-            local_extra.extend_from_slice(&16u16.to_le_bytes());
-            local_extra.extend_from_slice(&size.to_le_bytes());
-            local_extra.extend_from_slice(&size.to_le_bytes());
+        match &mut self.state {
+            ZipState::Open(zip) => zip.add(&format!("{}/{path}", self.prefix), bytes),
+            _ => Err(io::Error::other("the ZIP is finished")),
         }
-        // The ZIP64 field of the central directory: the sizes and the offset, those that do not fit.
-        let mut central_extra = Vec::new();
-        if large {
-            central_extra.extend_from_slice(&size.to_le_bytes());
-            central_extra.extend_from_slice(&size.to_le_bytes());
-        }
-        if offset >= MAX32 {
-            central_extra.extend_from_slice(&offset.to_le_bytes());
-        }
-        if !central_extra.is_empty() {
-            let mut field = 1u16.to_le_bytes().to_vec();
-            field.extend_from_slice(&(central_extra.len() as u16).to_le_bytes());
-            field.extend_from_slice(&central_extra);
-            central_extra = field;
-        }
-        let version: u16 = if central_extra.is_empty() { 20 } else { 45 };
-        let size32 = size.min(MAX32) as u32;
-        // The name in UTF-8 (bit 11), stored, no time (1980-01-01).
-        let common = |header: &mut Vec<u8>, extra: usize| {
-            header.extend_from_slice(&version.to_le_bytes());
-            header.extend_from_slice(&0x0800u16.to_le_bytes());
-            header.extend_from_slice(&0u16.to_le_bytes());
-            header.extend_from_slice(&0u16.to_le_bytes());
-            header.extend_from_slice(&0x0021u16.to_le_bytes());
-            header.extend_from_slice(&crc.to_le_bytes());
-            header.extend_from_slice(&size32.to_le_bytes());
-            header.extend_from_slice(&size32.to_le_bytes());
-            header.extend_from_slice(&name_len.to_le_bytes());
-            header.extend_from_slice(&(extra as u16).to_le_bytes());
-        };
-        let mut local = 0x0403_4b50u32.to_le_bytes().to_vec();
-        common(&mut local, local_extra.len());
-        local.extend_from_slice(name);
-        local.extend_from_slice(&local_extra);
-        self.out.write_all(&local)?;
-        self.out.write_all(bytes)?;
-        self.offset += (local.len() + bytes.len()) as u64;
-
-        self.central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-        self.central.extend_from_slice(&version.to_le_bytes());
-        common(&mut self.central, central_extra.len());
-        self.central.extend_from_slice(&[0; 6]); // comment length, disk, internal attributes
-        self.central.extend_from_slice(&0u32.to_le_bytes()); // external attributes
-        self.central.extend_from_slice(&(offset.min(MAX32) as u32).to_le_bytes());
-        self.central.extend_from_slice(name);
-        self.central.extend_from_slice(&central_extra);
-        Ok(())
     }
 
     fn finish(&mut self) -> io::Result<()> {
-        let start = self.offset;
-        let length = self.central.len() as u64;
-        self.out.write_all(&self.central)?;
-        if self.count > MAX16 || start >= MAX32 || length >= MAX32 {
-            // The ZIP64 end of the central directory, and where it is.
-            let at = start + length;
-            let mut record = 0x0606_4b50u32.to_le_bytes().to_vec();
-            record.extend_from_slice(&44u64.to_le_bytes());
-            record.extend_from_slice(&45u16.to_le_bytes());
-            record.extend_from_slice(&45u16.to_le_bytes());
-            record.extend_from_slice(&[0; 8]); // this disk, the disk of the directory
-            record.extend_from_slice(&self.count.to_le_bytes());
-            record.extend_from_slice(&self.count.to_le_bytes());
-            record.extend_from_slice(&length.to_le_bytes());
-            record.extend_from_slice(&start.to_le_bytes());
-            record.extend_from_slice(&0x0706_4b50u32.to_le_bytes());
-            record.extend_from_slice(&0u32.to_le_bytes());
-            record.extend_from_slice(&at.to_le_bytes());
-            record.extend_from_slice(&1u32.to_le_bytes());
-            self.out.write_all(&record)?;
+        match std::mem::replace(&mut self.state, ZipState::Broken) {
+            ZipState::Open(zip) => {
+                let mut out = zip.finish()?;
+                out.flush()?;
+                self.state = ZipState::Finished(out);
+                Ok(())
+            }
+            _ => Err(io::Error::other("the ZIP is finished")),
         }
-        let mut end = 0x0605_4b50u32.to_le_bytes().to_vec();
-        end.extend_from_slice(&[0; 4]); // this disk, the disk of the directory
-        end.extend_from_slice(&(self.count.min(MAX16) as u16).to_le_bytes());
-        end.extend_from_slice(&(self.count.min(MAX16) as u16).to_le_bytes());
-        end.extend_from_slice(&(length.min(MAX32) as u32).to_le_bytes());
-        end.extend_from_slice(&(start.min(MAX32) as u32).to_le_bytes());
-        end.extend_from_slice(&0u16.to_le_bytes());
-        self.out.write_all(&end)?;
-        self.out.flush()
     }
 }
 
@@ -255,6 +180,12 @@ impl Workspace {
                     Some(hash) => match self.stored_text(&hash)? {
                         Some(read) => {
                             let path = format!("{folder}/v{} text.txt", n + 1);
+                            // The original may have that very name (also on a system that does not tell capitals apart).
+                            let path = if path.eq_ignore_ascii_case(&file) {
+                                format!("{folder}/v{} text read.txt", n + 1)
+                            } else {
+                                path
+                            };
                             let pages: Vec<String> = read.pages.iter().map(|p| p.text()).collect();
                             files.push((path.clone(), pages.join("\n\u{c}\n").into_bytes()));
                             Some(path)
@@ -417,7 +348,7 @@ mod tests {
         let (workspace, space) = workspace();
         let mut zip = Zip::new(Vec::new(), "aktujo Home 2026-11-06");
         export(&workspace, &space, &mut zip).unwrap();
-        let bytes = zip.into_inner();
+        let bytes = zip.into_inner().unwrap();
         // The end of the central directory: six files, and each name in it.
         let end = &bytes[bytes.len() - 22..];
         assert_eq!(&end[..4], &[0x50, 0x4b, 0x05, 0x06]);
