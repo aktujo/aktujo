@@ -16,6 +16,36 @@ use aktujo_core::{
 use kernoid_base::log::{DeviceId, Event, Hlc, Log};
 use kernoid_crypt::stream::{Permission, PersonId, Roster, StreamId};
 
+/// The member of an event that names the person it was written for (`docs/rfc/0011-servers-and-accounts.md`, section 5).
+pub(crate) const FOR: &str = "for";
+
+/// Who wrote an event, and when: the person of the device that wrote it, or the one it was written for by a server.
+#[derive(Debug, Clone)]
+pub(crate) struct Author {
+    /// The time of the event.
+    pub(crate) at: Hlc,
+    /// The person whose event it is – or why it is nobody's: then it is refused.
+    pub(crate) person: Result<PersonId, String>,
+}
+
+impl Author {
+    /// Whether it is this person.
+    pub(crate) fn is(&self, person: &PersonId) -> bool {
+        self.person.as_ref() == Ok(person)
+    }
+}
+
+/// A device as it came into the space.
+#[derive(Debug, Clone)]
+struct Known {
+    person: PersonId,
+    /// What kernoid let it do when it joined – not what it may do now: that changes with a role given later, and what
+    /// was written before must keep its rights.
+    permissions: BTreeSet<Permission>,
+    /// Whether it is marked as a server's. It says so itself; what it may write for others needs [`Right::Act`].
+    server: bool,
+}
+
 /// A change of the space stream that rights depend on, at its time.
 #[derive(Debug, Clone)]
 enum Change {
@@ -28,9 +58,10 @@ enum Change {
 /// Rights, roles, settings and rules of a space as its space stream says, with their history.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Access {
-    /// The person of each device that ever was in the space, and what kernoid let it do when it joined – not what it may
-    /// do now: that changes with a role given later, and what was written before must keep its rights.
-    devices: BTreeMap<DeviceId, (PersonId, BTreeSet<Permission>)>,
+    /// Each device that ever was in the space.
+    devices: BTreeMap<DeviceId, Known>,
+    /// Each person who ever was in the space.
+    persons: BTreeSet<PersonId>,
     /// The person who founded the space: an admin until given another role.
     founder: Option<PersonId>,
     /// Changes in the order of their time.
@@ -54,16 +85,13 @@ impl Access {
     pub(crate) fn fold(roster: &Roster, space_log: &Log) -> Access {
         let mut access = Access::default();
         for device in roster.records().iter().flat_map(|record| &record.add_devices) {
-            access.devices.insert(device.device.clone(), (device.person.clone(), device.permissions.clone()));
+            let known =
+                Known { person: device.person.clone(), permissions: device.permissions.clone(), server: device.server };
+            access.devices.insert(device.device.clone(), known);
         }
         let present: BTreeSet<PersonId> = roster.persons().map(|p| p.id.clone()).collect();
-        access.removed = roster
-            .records()
-            .iter()
-            .flat_map(|record| &record.add_persons)
-            .map(|p| p.id.clone())
-            .filter(|p| !present.contains(p))
-            .collect();
+        access.persons = roster.records().iter().flat_map(|r| &r.add_persons).map(|p| p.id.clone()).collect();
+        access.removed = access.persons.difference(&present).cloned().collect();
         access.founder = roster
             .records()
             .first()
@@ -74,7 +102,8 @@ impl Access {
                 continue;
             }
             let Ok(payload) = event.payload::<SpaceEvent>() else { continue };
-            if let Err(reason) = access.check_space(event, &payload) {
+            let author = access.author(event);
+            if let Err(reason) = access.check_space(&author, &payload) {
                 access.refused.push((hash, reason));
                 continue;
             }
@@ -101,8 +130,7 @@ impl Access {
                     access.name_streams.insert(person, stream);
                 }
                 SpaceEvent::Purged { stream } => {
-                    let by = access.person_of(&event.time.device);
-                    access.purged.entry(stream).or_insert((by, at));
+                    access.purged.entry(stream).or_insert((author.person.ok(), at));
                 }
             }
         }
@@ -110,7 +138,7 @@ impl Access {
     }
 
     /// Whether the author of an event of the space stream was allowed to write it then.
-    fn check_space(&self, event: &Event, payload: &SpaceEvent) -> Result<(), String> {
+    pub(crate) fn check_space(&self, author: &Author, payload: &SpaceEvent) -> Result<(), String> {
         let needs = match payload {
             SpaceEvent::SpaceNamed { .. } | SpaceEvent::Purged { .. } => Right::Write,
             SpaceEvent::SpaceSettings { .. }
@@ -120,18 +148,55 @@ impl Access {
             SpaceEvent::LockRuleDefined { .. } | SpaceEvent::LockRuleRemoved { .. } => Right::Lock,
             SpaceEvent::GroupListed { .. } | SpaceEvent::GroupUnlisted { .. } => Right::Groups,
             SpaceEvent::PersonNameKept { person, .. } => {
-                if self.person_of(&event.time.device).as_ref() == Some(person) {
+                if author.is(person) {
                     return Ok(());
                 }
                 Right::Members
             }
         };
-        self.may_at(&event.time, needs)
+        self.may_at(author, needs)?;
+        // Whoever writes for others can be anyone: only who has that – or the founder – gives it, changes it or takes it.
+        let at = Some(&author.at);
+        let roles = self.roles_at(at);
+        let acts = |role: &str| roles.get(role).is_some_and(|role| role.rights.contains(&Right::Act));
+        let about_acting = match payload {
+            SpaceEvent::RoleDefined { role } => role.rights.contains(&Right::Act) || acts(&role.id),
+            SpaceEvent::RoleRemoved { role } => acts(role),
+            SpaceEvent::RoleGiven { person, role } => acts(role) || acts(&self.role_of(person, at)),
+            _ => false,
+        };
+        if about_acting && !self.founder.as_ref().is_some_and(|founder| author.is(founder)) {
+            self.may_at(author, Right::Act)?;
+        }
+        Ok(())
     }
 
-    /// The person of a device that writes events under `device`.
-    pub(crate) fn person_of(&self, device: &DeviceId) -> Option<PersonId> {
-        self.devices.get(device).map(|(person, _)| person.clone())
+    /// Whose an event is: the person of the device that wrote it – or, if it names another with [`FOR`], that person,
+    /// provided the device is a server's and its person could act for others then. An event that names somebody without
+    /// that is nobody's: it does not count as the device's own either.
+    pub(crate) fn author(&self, event: &Event) -> Author {
+        let at = event.time.clone();
+        let person = match (self.devices.get(&at.device), event.members.get(FOR)) {
+            (None, _) => Err(format!("{} is no device of the space", at.device)),
+            (Some(known), None) => Ok(known.person.clone()),
+            (Some(known), Some(_)) if !known.server => {
+                Err(format!("{} wrote for another person, but is no server's device", at.device))
+            }
+            (Some(known), Some(_)) if !self.rights_of(&known.person, Some(&at)).contains(&Right::Act) => {
+                Err(format!("{} could not write for others then", known.person))
+            }
+            (Some(_), Some(named)) => named
+                .as_str()
+                .and_then(|named| named.parse().ok())
+                .filter(|named| self.persons.contains(named))
+                .ok_or_else(|| format!("{} wrote for someone who never was in the space", at.device)),
+        };
+        Author { at, person }
+    }
+
+    /// When the roles or settings changed last.
+    pub(crate) fn last_change(&self) -> Option<&Hlc> {
+        self.changes.last().map(|(at, _)| at)
     }
 
     /// The roles of the space at `at`: those aktujo comes with, as the space changed them.
@@ -203,8 +268,8 @@ impl Access {
         let permissions: BTreeSet<Permission> = self
             .devices
             .values()
-            .filter(|(of, _)| of == person)
-            .flat_map(|(_, permissions)| permissions.iter().copied())
+            .filter(|known| known.person == *person)
+            .flat_map(|known| known.permissions.iter().copied())
             .collect();
         if permissions.contains(&Permission::Members) {
             ADMIN.into()
@@ -221,28 +286,26 @@ impl Access {
         self.roles_at(at).get(&role).map(|role| role.rights.clone()).unwrap_or_default()
     }
 
-    /// Whether the author of an event written at `at` had `right` then.
-    pub(crate) fn may_at(&self, at: &Hlc, right: Right) -> Result<(), String> {
-        let Some(person) = self.person_of(&at.device) else {
-            return Err(format!("{} is no device of the space", at.device));
-        };
-        if self.rights_of(&person, Some(at)).contains(&right) {
+    /// Whether the author of an event had `right` when it was written.
+    pub(crate) fn may_at(&self, author: &Author, right: Right) -> Result<(), String> {
+        let person = author.person.as_ref().map_err(Clone::clone)?;
+        if self.rights_of(person, Some(&author.at)).contains(&right) {
             Ok(())
         } else {
             Err(format!("{person} could not {right:?} then"))
         }
     }
 
-    /// Whether an owner was one the author of an event at `at` could give a new document: the space – unless private
+    /// Whether an owner was one the author of an event could give a new document: the space – unless private
     /// documents of a person are all there is –, or its own person, unless the space fixes that everything is its.
-    pub(crate) fn may_own(&self, at: &Hlc, owner: &Owner) -> Result<(), String> {
+    pub(crate) fn may_own(&self, author: &Author, owner: &Owner) -> Result<(), String> {
         match owner {
             Owner::Space => Ok(()),
             Owner::Person(person) => {
-                if self.settings_at(Some(at)).owners == Owners::Space {
+                if self.settings_at(Some(&author.at)).owners == Owners::Space {
                     return Err("the space owns every document added to it".into());
                 }
-                if self.person_of(&at.device).as_ref() != Some(person) {
+                if !author.is(person) {
                     return Err("a document added belongs to the space or to its adder".into());
                 }
                 Ok(())

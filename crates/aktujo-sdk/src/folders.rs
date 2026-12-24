@@ -16,7 +16,11 @@ use aktujo_doc::{DocumentEvent, Documents, Origin, Source};
 use kernoid_base::log::{EventHash, Log};
 use kernoid_spaces::{now_ms, store::streams::Parent};
 
-use crate::{AppError, DocumentId, SpaceId, StreamId, Workspace, access::Access, sharing};
+use crate::{
+    AppError, DocumentId, SpaceId, StreamId, Workspace,
+    access::{Access, Author},
+    sharing,
+};
 
 /// A folder as its stream says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,19 +60,19 @@ pub(crate) fn fold(
                 continue;
             }
             let Ok(payload) = event.payload::<FolderEvent>() else { continue };
-            let author = access.person_of(&event.time.device);
+            let author = access.author(event);
             let check = |folder: &FolderView, right: Right| -> Result<(), String> {
                 match &folder.owner {
-                    Owner::Person(person) if author.as_ref() == Some(person) => Ok(()),
+                    Owner::Person(person) if author.is(person) => Ok(()),
                     Owner::Person(_) => Err("a person's folder is changed by that person".into()),
-                    Owner::Space => access.may_at(&event.time, right),
+                    Owner::Space => access.may_at(&author, right),
                 }
             };
             let Some(f) = folder.as_mut() else {
                 let result = match payload {
                     FolderEvent::FolderMade { owner } => access
-                        .may_at(&event.time, Right::Write)
-                        .and_then(|()| access.may_own(&event.time, &owner))
+                        .may_at(&author, Right::Write)
+                        .and_then(|()| access.may_own(&author, &owner))
                         .map(|()| owner),
                     _ => Err("not the first event of a folder".into()),
                 };
@@ -99,22 +103,22 @@ pub(crate) fn fold(
                 }),
                 FolderEvent::FolderRemoved => check(f, Right::Share).map(|()| removed = true),
                 FolderEvent::DocumentFiled { document } if !widens(f, documents, by_stream, &document, &today) => {
-                    access.may_at(&event.time, Right::Write).map(|()| {
+                    access.may_at(&author, Right::Write).map(|()| {
                         f.documents.insert(document);
                     })
                 }
                 FolderEvent::DocumentUnfiled { document } if !widens(f, documents, by_stream, &document, &today) => {
-                    access.may_at(&event.time, Right::Write).map(|()| {
+                    access.may_at(&author, Right::Write).map(|()| {
                         f.documents.remove(&document);
                     })
                 }
                 FolderEvent::DocumentFiled { document } => check(f, Right::Share)
-                    .and_then(|()| may_widen(access, documents, by_stream, &document, event))
+                    .and_then(|()| may_widen(access, documents, by_stream, &document, &author))
                     .map(|()| {
                         f.documents.insert(document);
                     }),
                 FolderEvent::DocumentUnfiled { document } => check(f, Right::Share)
-                    .or_else(|_| may_widen(access, documents, by_stream, &document, event))
+                    .or_else(|_| may_widen(access, documents, by_stream, &document, &author))
                     .map(|()| {
                         f.documents.remove(&document);
                     }),
@@ -165,10 +169,10 @@ fn may_widen(
     documents: &Documents,
     by_stream: &BTreeMap<StreamId, DocumentId>,
     document: &StreamId,
-    event: &kernoid_base::log::Event,
+    author: &Author,
 ) -> Result<(), String> {
     match by_stream.get(document).and_then(|id| documents.get(id)) {
-        Some(document) => sharing::may_change_audience(access, &document.owner, &event.time),
+        Some(document) => sharing::may_change_audience(access, &document.owner, author),
         // A document this device cannot open: whoever filed it could, and the folder's side was checked.
         None => Ok(()),
     }
@@ -258,11 +262,11 @@ impl Workspace {
             Owner::Person(person) => Parent::Person(person.clone()),
         };
         let stream = self.streams.new_stream(space, &first)?;
-        self.streams.write(space, &stream, &FolderEvent::FolderMade { owner: owner.clone() })?;
-        self.streams.write(space, &stream, &FolderEvent::FolderNamed { name: folder_name })?;
+        self.put(space, &stream, &FolderEvent::FolderMade { owner: owner.clone() })?;
+        self.put(space, &stream, &FolderEvent::FolderNamed { name: folder_name })?;
         if owner == Owner::Space {
             let settings = FolderSettings { audience: aktujo_core::Audience::space(), ..FolderSettings::default() };
-            self.streams.write(space, &stream, &FolderEvent::FolderSettings { settings })?;
+            self.put(space, &stream, &FolderEvent::FolderSettings { settings })?;
         }
         self.refresh(space)?;
         if let Some(inside) = inside {
@@ -292,7 +296,7 @@ impl Workspace {
             Owner::Space => self.may_write(space)?,
             Owner::Person(_) => self.may_change_folder(space, folder)?,
         }
-        self.streams.write(space, folder, &FolderEvent::FolderNamed { name: folder_name })?;
+        self.put(space, folder, &FolderEvent::FolderNamed { name: folder_name })?;
         self.refresh(space)
     }
 
@@ -320,7 +324,7 @@ impl Workspace {
                 return Err(aktujo_core::AccessError::NoDays.into());
             }
         }
-        self.streams.write(space, folder, &FolderEvent::FolderSettings { settings })?;
+        self.put(space, folder, &FolderEvent::FolderSettings { settings })?;
         self.refresh(space)?;
         self.relink(space, folder)
     }
@@ -331,10 +335,10 @@ impl Workspace {
         let above: Vec<StreamId> =
             self.folders(space)?.into_iter().filter(|f| f.folders.contains(folder)).map(|f| f.id.clone()).collect();
         let held: Vec<StreamId> = self.folder(space, folder)?.documents.iter().cloned().collect();
-        self.streams.write(space, folder, &FolderEvent::FolderRemoved)?;
+        self.put(space, folder, &FolderEvent::FolderRemoved)?;
         for parent in above {
             if self.may_change_folder(space, &parent).is_ok() {
-                self.streams.write(space, &parent, &FolderEvent::FolderUnplaced { folder: folder.clone() })?;
+                self.put(space, &parent, &FolderEvent::FolderUnplaced { folder: folder.clone() })?;
             }
         }
         self.refresh(space)?;
@@ -360,7 +364,7 @@ impl Workspace {
             self.may_change_folder(space, folder)?;
             self.may_change_audience(space, document)?;
         }
-        self.streams.write(space, folder, &FolderEvent::DocumentFiled { document: stream.clone() })?;
+        self.put(space, folder, &FolderEvent::DocumentFiled { document: stream.clone() })?;
         self.refresh(space)?;
         self.relink(space, &stream)?;
         let doc = self.document(space, document)?;
@@ -393,7 +397,7 @@ impl Workspace {
         {
             self.may_change_audience(space, document)?;
         }
-        self.streams.write(space, folder, &FolderEvent::DocumentUnfiled { document: stream.clone() })?;
+        self.put(space, folder, &FolderEvent::DocumentUnfiled { document: stream.clone() })?;
         self.refresh(space)?;
         self.relink(space, &stream)
     }
@@ -411,7 +415,7 @@ impl Workspace {
         }
         self.may_change_folder(space, into)?;
         self.may_change_folder(space, folder)?;
-        self.streams.write(space, into, &FolderEvent::FolderPlaced { folder: folder.clone() })?;
+        self.put(space, into, &FolderEvent::FolderPlaced { folder: folder.clone() })?;
         self.refresh(space)?;
         self.relink(space, folder)
     }
@@ -422,7 +426,7 @@ impl Workspace {
             return Ok(());
         }
         self.may_change_folder(space, from)?;
-        self.streams.write(space, from, &FolderEvent::FolderUnplaced { folder: folder.clone() })?;
+        self.put(space, from, &FolderEvent::FolderUnplaced { folder: folder.clone() })?;
         self.refresh(space)?;
         self.relink(space, folder)
     }

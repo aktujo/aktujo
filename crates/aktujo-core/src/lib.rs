@@ -14,7 +14,7 @@ pub mod access;
 
 pub use access::{
     ADMIN, AccessError, Audience, FolderSettings, GUEST, Grant, LockRule, Offer, Owner, Owners, RetentionRule, Right,
-    Role, Scope, Since, SpaceSettings, To, USER, builtin_roles, day_of, days_of, is_day, role_id,
+    Role, SERVER, Scope, Since, SpaceSettings, To, USER, builtin_roles, day_of, days_of, is_day, role_id, server_role,
 };
 
 /// aktujo's labels of key derivation, wrapping and signed requests (`docs/rfc/0012-on-kernoid.md`): keys of aktujo open

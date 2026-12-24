@@ -338,14 +338,18 @@ impl Workspace {
         if *person == self.me(space)? {
             return Err(AppError::NotAllowed("a person does not remove themselves".into()));
         }
+        if *person == self.streams.person(space)? {
+            return Err(AppError::NotAllowed("the server that keeps the space is not removed from it".into()));
+        }
         if self.streams.roster(space)?.person(person).is_none() {
             return Err(AppError::NotFound(format!("no person {person}")));
         }
+        // All of them, also those a server does not show to whoever removes the person.
         let owned: Vec<(DocumentId, bool)> = self
-            .view(space)?
+            .whole(space)?
             .documents
             .active()
-            .chain(self.view(space)?.documents.trashed())
+            .chain(self.whole(space)?.documents.trashed())
             .filter(|d| d.owner == Owner::Person(person.clone()))
             .map(|d| (d.id.clone(), d.is_locked()))
             .collect();

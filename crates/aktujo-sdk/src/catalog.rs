@@ -334,6 +334,7 @@ impl Workspace {
 
     /// Adds a source, switched on. Returns its address as it is kept.
     pub fn add_source(&mut self, url: &str) -> Result<String, AppError> {
+        self.not_acting()?;
         let url = source_url(url)?;
         let mut sources = self.sources()?;
         if !sources.iter().any(|s| s.url == url) {
@@ -345,6 +346,7 @@ impl Workspace {
 
     /// Switches a source on or off – the official catalog too.
     pub fn set_source(&mut self, url: &str, on: bool) -> Result<(), AppError> {
+        self.not_acting()?;
         let url = source_url(url)?;
         let mut sources = self.sources()?;
         let source =
@@ -355,6 +357,7 @@ impl Workspace {
 
     /// Removes a source; the official catalog cannot be removed, only switched off.
     pub fn remove_source(&mut self, url: &str) -> Result<(), AppError> {
+        self.not_acting()?;
         let url = source_url(url)?;
         if url == DEFAULT_SOURCE {
             return Err(AppError::NotAllowed("the official catalog can be switched off, not removed".into()));

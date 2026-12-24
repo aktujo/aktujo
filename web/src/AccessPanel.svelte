@@ -12,7 +12,7 @@
 
   let { space, members, onchange }: { space: Space; members: Member[]; onchange: () => void } = $props();
 
-  const RIGHTS: Right[] = ["read", "write", "members", "roles", "groups", "share", "link", "lock", "unlock", "purge"];
+  const RIGHTS: Right[] = ["read", "write", "members", "roles", "groups", "share", "link", "lock", "unlock", "purge", "act"];
 
   const path = $derived({ space: space.id });
   let settings = $state<Settings | null>(null);

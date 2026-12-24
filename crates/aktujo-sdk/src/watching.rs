@@ -149,6 +149,7 @@ impl Workspace {
         after: After,
         subfolders: bool,
     ) -> Result<PathBuf, AppError> {
+        self.not_acting()?;
         self.may_write(space)?;
         if !folder.is_absolute() {
             return Err(AppError::Watch(format!("{} is not an absolute path", folder.display())));
@@ -180,6 +181,7 @@ impl Workspace {
         after: After,
         subfolders: bool,
     ) -> Result<(), AppError> {
+        self.not_acting()?;
         let mut watches = self.watches()?;
         let watch = watches
             .iter_mut()
@@ -193,6 +195,7 @@ impl Workspace {
 
     /// Stops watching a folder; what was taken from it stays, and so do its files.
     pub fn remove_watch(&mut self, space: &SpaceId, folder: &Path) -> Result<(), AppError> {
+        self.not_acting()?;
         let mut watches = self.watches()?;
         let before = watches.len();
         watches.retain(|w| !(&w.space == space && w.folder == folder));

@@ -6999,7 +6999,8 @@
           "link",
           "lock",
           "unlock",
-          "purge"
+          "purge",
+          "act"
         ]
       },
       "RoleChoice": {

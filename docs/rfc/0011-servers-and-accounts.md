@@ -139,7 +139,8 @@ A person in a browser holds no key. The server does everything for them and must
   it does not fall back to the rights of the device. The mark alone would not do, since a device sets it itself.
 - **`act`** is a right like the others ([0009](0009-streams.md), section 6), but no role has it from the start, `admin`
   neither: whoever has it can write as anyone. A server gives itself the role `server` – every right and `act` – when it
-  founds a space; nobody it acts for can change that role or take it away.
+  founds a space. A role with `act` is defined, given, changed and taken away only by whoever has `act`, or by the
+  founder of the space; so nobody the server acts for can make themselves one, or take the role from the server.
 - **What the server does on its own** – reading, rules by time, erasing an account – it writes without `for`, as itself.
 - **Apps of the same person** sign in to the server and get their person key as [0009](0009-streams.md) decided; from
   then on they write as themselves, end to end, and work offline.

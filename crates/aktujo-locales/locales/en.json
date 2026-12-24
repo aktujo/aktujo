@@ -377,5 +377,6 @@
   "right.link": "make guest links",
   "right.lock": "lock",
   "right.unlock": "unlock",
-  "right.purge": "delete for good"
+  "right.purge": "delete for good",
+  "right.act": "write for others (servers only)"
 }
