@@ -20,7 +20,7 @@ These are the platforms of falkOSS: macOS on Intel is not built; Windows on ARM6
 (an issue).
 
 - **`aktujo`** has everything: reading scans by OCR, improving scans, object stores.
-- **`aktujo-minimal`** leaves out scanning, OCR and object stores – smaller, for a server or an old computer. It
+- **`aktujo-minimal`** leaves out scanning, OCR and object stores – smaller, for a small machine or an old computer. It
   still reads the text layer of PDFs.
 
 Both read and write the same data folder: you can start with one and change to the other.
@@ -51,6 +51,10 @@ an export.
 On a server or in a container, where there is no key store, keep the key in a file of its own:
 `--key-file <file>` or `AKTUJO_KEY_FILE=<file>` – made with a new key at the first start. Keep that file apart from
 the data folder and its backups: whoever has both can read everything. OPEN: the file protected by a passphrase.
+
+Ten wrong passwords for a guest link from one address close it to that address for a while.
+
+For many people with accounts, there is a [server mode](server.md): `aktujo serve --config server.toml`.
 
 ## A relay
 

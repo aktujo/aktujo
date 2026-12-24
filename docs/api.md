@@ -1,6 +1,6 @@
 ---
 title: API
-nav_order: 4
+nav_order: 5
 ---
 
 # The API
@@ -13,6 +13,9 @@ own pages – not from other sites open in the same browser.
 The full description in OpenAPI is [`api/openapi.json`](https://github.com/aktujo/aktujo/blob/main/api/openapi.json)
 – generated from the code by `aktujo openapi`, and checked by CI to match it. A running server gives the same at
 `/api/v1/openapi.json`.
+
+A [server for many people](server.md) has the same API below `/aktujo/api/v1`, for whoever is signed in – see
+[At a server](#at-a-server).
 
 Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` stands for
 `/spaces/{space}/documents/{document}`.
@@ -87,3 +90,24 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 `/g/{id}/{secret}` shows what a link shows, asks for its password if it has one, and gives its files (to download only
 where the link allows it). The pages are made by the server, without scripts. A relay alone serves no guest links.
 OPEN: TLS – put a proxy in front.
+
+Ten wrong passwords from one address, or a hundred for one link, within an hour are answered with `429` and
+`Retry-After` from then on, the right one too.
+
+## At a server
+
+A request needs the cookie of a session – changes then also the header `kernoid-csrf: 1`, from a page of the server – or
+`Authorization: Bearer …` with a token of kernoid's or of the provider's. Without, the answer is `401`; `/aktujo/sign-in`
+leads to the page to sign in. Everything is answered for the person who asks: what they may not see is not there (`404`),
+what they may not do is `403`.
+
+- `GET /status` says who is signed in (`account`), and where the account is managed (`managed_at`), if that is here.
+- `POST /spaces` founds a space, and whoever asks is its admin.
+- `POST /spaces/{space}/accounts` adds an account of the organisation: `{"address": "…", "role": "admin" | "user" |
+  "guest"}`, or a role of the space.
+- `DELETE /spaces/{space}/members/{person}?leaving=…` removes a person, as above.
+- Guest links are at `/aktujo/links/{organisation}/g/{id}/{secret}`.
+- What is about a device is not there: `/watches`, `/space-import`, `/device`, `/join`, `/recover`, `/spaces/{space}/sync/start`,
+  invitations, and changing `/sources`.
+
+`aktujo openapi --server` prints the description, and a server has it at `/aktujo/api/v1/openapi.json`.

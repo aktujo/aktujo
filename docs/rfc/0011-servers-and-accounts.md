@@ -130,6 +130,11 @@ its own, or any other (`kernoid-auth`). Then aktujo signs no one in itself; it m
 and an organisation is a tenant of the provider. Deleting an account there tells aktujo nothing: the person is taken out
 of the spaces by hand (kernoid's API for erasure and export comes only with its server).
 
+As built: one provider for a server, and the file says which role lets people in, or that everyone may come. A provider
+lists nobody, so the server notes the name and the checked address of whoever signs in, and an account can be added to a
+space from then on. A provider without tenants has one organisation. The rows and the relay are in a file of SQLite,
+large originals in a folder beside it.
+
 ## 5. The server acts for people
 
 A person in a browser holds no key. The server does everything for them and must say so:
@@ -148,6 +153,9 @@ A person in a browser holds no key. The server does everything for them and must
   founds a space. A role with `act` is defined, given, changed and taken away only by whoever has `act`, or by the
   founder of the space; so nobody the server acts for can make themselves one, or take the role from the server.
 - **What the server does on its own** – reading, rules by time, erasing an account – it writes without `for`, as itself.
+- **Guest links** of a server are at `/aktujo/links/<organisation>/g/<id>/<secret>`, one address for all. Wrong passwords
+  are counted by address and by link; over the limit even the right one is refused for a while. If the count cannot be
+  kept, no password is taken.
 - **Apps of the same person** sign in to the server and get their person key as [0009](0009-streams.md) decided; from
   then on they write as themselves, end to end, and work offline.
 
@@ -207,7 +215,11 @@ What kernoid has is taken from it:
 - **Devices of a person at a server's space**: the relay of a server is reached from inside its process only for now;
   the apps connect later.
 - **One organisation alone**: backing it up, moving it.
+- **The page to sign in** with accounts of the server's own shows kernoid's brand – a wish to kernoid.
+- **A space whose founding was cut off** by a crash may be left without the link to the account that asked for it.
+- **Importing an export** into an organisation, and **sources of templates** of an organisation's own.
 - **Load**: a node folds the state of a space in memory again after every change; to be measured with many documents.
+  Files are taken into memory whole, up to 256 MiB each; how many people read scans at once is not limited by the server.
 - **The server's keys** in a key management service or hardware.
 - **Guests** ([0008](0008-visibility.md), section 8) and signing guests ([0010](0010-signatures.md)): no accounts; whether
   a server keeps anything about them beyond the link.
