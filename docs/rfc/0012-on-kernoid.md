@@ -142,16 +142,18 @@ What aktujo keeps – `aktujo-doc`, `-extract`, `-rules`, `-scan`, `-core`, `-sd
   (`kernoid_server::embedded::Embedded`, `kernoid-server` without default features), its tables in the schema
   `kernoid` of aktujo's PostgreSQL database, aktujo's routes behind kernoid's layers. kernoid's paths (`/login`, `/app`,
   `/v1`, `/graphql`, `/oauth/v2`, `/oidc/v1`, `/idp`, `/scim/v2`, `/.well-known/…`) are not aktujo's; aktujo's API moves
-  below `/aktujo/` in server mode. **OPEN:** `kernoid-server` is taken by git at a tag (kernoid RFC 0009, section 3) –
-  `aktujo` is on crates.io and cannot publish with a git dependency.
+  below `/aktujo/` in server mode. `kernoid-server` comes from crates.io since
+  kernoid 0.6.0; before, it was taken by git at a tag, and `aktujo` could not have been published with it.
 - **Licence:** kernoid RFC 0009, section 6, had the program distributed under AGPL-3.0-only with kernoid's identity
   built in; since kernoid 0.6.0 every crate of kernoid's server is AGPL-3.0-or-later, and so the program stays
   AGPL-3.0-or-later as distributed.
 - **Personal mode** ([0011](0011-servers-and-accounts.md), section 1) stays without accounts, on `localhost`.
 
 Decided (maintainer, 2026-11-20): **built in.** aktujo's server is AGPL anyway; with kernoid's identity since
-kernoid 0.6.0 it stays AGPL-3.0-or-later. Beside a kernoid (`kernoid-auth`) may follow later. It needs `kernoid-server` on crates.io
-(section 8, item 2) – until then the server mode cannot ship in the `aktujo` crate.
+kernoid 0.6.0 it stays AGPL-3.0-or-later. `kernoid-server` is on crates.io since 0.6.0.
+
+Decided (maintainer, 2026-12-24): **beside a kernoid as well**, in the same version. Built in needs PostgreSQL for the
+accounts; beside another provider everything a server keeps can be in SQLite.
 
 ## 5. The apps
 
@@ -227,8 +229,8 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
 6. **Version 0.5.0** of aktujo's crates and the program; the core's crates as section 6 decides. Prepared
    2026-12-19, before step 8: the server mode comes in a later version.
 7. **The apps:** the bridge spike, then `aktujo_documents` on kernoid's shell (needs the start without an account).
-8. **The server mode** ([0011](0011-servers-and-accounts.md)), kernoid's identity built in. kernoid has what it needs
-   since 0.7.0 (section 8).
+8. **The server mode** ([0011](0011-servers-and-accounts.md)), with kernoid's identity built in and, since the
+   maintainer decided so on 2026-12-24, with `kernoid-auth` beside it. Built on kernoid 0.10.0.
 9. **kernoid 0.10.0** (section 9) – on its release of 2026-12-24, as **version 0.6.0** of aktujo's crates and the
    program. The apps (step 7) and the server mode (step 8) follow.
 

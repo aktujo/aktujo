@@ -169,6 +169,7 @@ A server – `aktujo serve` with PostgreSQL, notenwart – is a **node of the sp
 | `link` | make guest links |
 | `lock`, `unlock` | lock and unlock ([0007](0007-erasure-and-locks.md)) |
 | `purge` | purge what belongs to the space |
+| `act` | write for other persons, from a device marked as a server's ([0011](0011-servers-and-accounts.md), section 5) |
 
 What one owns needs no permission beyond `write`: one's own documents, folders and branches
 ([0007](0007-erasure-and-locks.md)).
@@ -179,7 +180,7 @@ aktujo comes with three roles, which a space can change like any other:
 
 | Role | Permissions |
 |---|---|
-| **Admin** | all |
+| **Admin** | all but `act` |
 | **User** | `read`, `write`, `link` |
 | **Guest** | `read` |
 
