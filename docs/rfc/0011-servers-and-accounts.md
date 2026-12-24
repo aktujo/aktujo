@@ -10,7 +10,8 @@ State: draft. Builds on [0009](0009-streams.md) (a server as one more node, pers
 [0008](0008-visibility.md) (audiences). Changes [0004](0004-archive-0.1.md) only in that `aktujo serve` gets a second
 mode. The direction was decided by the maintainer on 2026-11-19; the mechanism is a proposal. kernoid 0.5.1 has since
 given the crate this document asks for, in two forms – `kernoid-auth` beside a kernoid, and kernoid's identity built in
-([0012](0012-on-kernoid.md), section 4); what a server as a node still needs from kernoid is there too (section 8).
+([0012](0012-on-kernoid.md), section 4). Since kernoid 0.10.0 nothing is missing any more; the plan of 2026-12-24, which
+the maintainer accepted that day, is worked in below (decisions 6 to 9, section 8).
 
 ## Summary
 
@@ -41,6 +42,16 @@ By the maintainer, 2026-11-19:
 5. The **web app of a server trusts the server**: no keys in the browser. End to end stays with the apps and with
    spaces that have no server.
 
+By the maintainer, 2026-12-24:
+
+6. **One node for an organisation** writes for its people with the member `for`; that holds only from a device marked as
+   a server's whose person has the new right **`act`** (section 5).
+7. **One process for a database** at first; several come later (section 6).
+8. **The web app in a small scope** at first: signing in, documents, adding accounts to spaces. Accounts themselves are
+   managed in kernoid's web app.
+9. **Both ways of signing in**: kernoid's identity built in, and `kernoid-auth` against another provider – the second
+   also lets a server run without PostgreSQL (section 4).
+
 ## 1. Two modes of `aktujo serve`
 
 | | **Personal** (as today) | **Server** (new) |
@@ -48,7 +59,7 @@ By the maintainer, 2026-11-19:
 | Who | one person, on their computer | many people, through their browsers and apps |
 | Reached at | `localhost` only | a host name, over TLS (itself or behind a proxy) |
 | Accounts | none – whoever reaches it is the person | kernoid's, per organisation |
-| Data | a data folder, SQLite, SQLCipher | PostgreSQL and S3 – or SQLite and a folder for a small one |
+| Data | a data folder, SQLite, SQLCipher | PostgreSQL – or SQLite, with accounts from another provider –; originals in a folder or S3 |
 | Keys | the person's, in the system's key store | the server's own, as a node with every key |
 
 The personal mode stays as [0004](0004-archive-0.1.md) describes it. The server mode is switched on by configuration
@@ -66,9 +77,10 @@ server
 
 - An **organisation** has a name, its accounts, its spaces, and its own rules of sign-in (which ways, which provider
   for single sign-on, whether accounts are made only by invitation). It maps one to one onto a tenant of kernoid.
-- Organisations are kept apart in storage: a **schema per organisation** in PostgreSQL and a **prefix** in the object
-  store (`ObjectBlobs::with_prefix`), so that one can be backed up, moved or deleted on its own. Proposal; a column
-  per row is the alternative.
+- Organisations are kept apart by **tenant and node**: each has a node of its own (its spaces, keys and events, under
+  the node's name) and founds its spaces at the relay as a tenant of its own. The tables are shared: those of accounts,
+  nodes and the relay are kernoid's, and it makes them once for a database. The schema per organisation this document
+  proposed first is therefore not possible; backing up or moving one organisation alone is OPEN.
 - **Server administrators** make and remove organisations; **organisation administrators** manage its accounts and
   make spaces. Both are roles of kernoid (instance and tenant); rights *within* a space stay the roles of
   [0009](0009-streams.md), section 6.
@@ -79,7 +91,7 @@ An **account** is kernoid's: an identity, its ways of signing in, its sessions. 
 to persons:
 
 - In each space an account belongs to, it is a **person** ([0007](0007-erasure-and-locks.md)) with a pseudonym of that
-  space. The server keeps the link `(organisation, account) → (space, person)` in its own tables, **not** in any space's
+  space. The server keeps the link `(organisation, account) → (space, person)` in tables of its own, **not** in any space's
   streams: members of one space cannot tell that a person of theirs is the same as one of another space.
 - **Adding** an account to a space makes a person there with a role; the server writes it into the space stream as
   any member would. **Invitations** are kernoid's (a link); an organisation can say that accounts
@@ -87,8 +99,12 @@ to persons:
   minors).
 - The person's **name** in a space is sealed as [0007](0007-erasure-and-locks.md) says; the server fills it from the
   account's name and keeps it current.
+- **The server founds the spaces**, not the person who asks for one: the founder at the relay is a service account of the
+  organisation, since a space goes with the account of its founder. Whoever asked becomes its first admin.
 - **Deleting an account** erases the person in every space of it, as [0007](0007-erasure-and-locks.md) ("When a person
-  leaves") says, with the choices made there, and then the account in kernoid. **Export** of everything about an
+  leaves", forgetting) says: kernoid deletes the account and asks aktujo to erase what it holds
+  (`kernoid_server::embedded::Program::holder`). Taking an account out of one space leaves the choices made there.
+  **Export** of everything about an
   account (GDPR, Articles 15 and 20) gathers its persons' documents, branches and records across spaces.
 
 ## 4. Signing in
@@ -104,7 +120,9 @@ All of it is kernoid's crate:
   apps and the command line.
 
 Besides the crate, a server can **trust an OpenID Connect provider** for an organisation instead – a kernoid running on
-its own, or any other. Then aktujo signs no one in itself; it maps the provider's subject to an account.
+its own, or any other (`kernoid-auth`). Then aktujo signs no one in itself; it maps the provider's subject to an account,
+and an organisation is a tenant of the provider. Deleting an account there tells aktujo nothing: the person is taken out
+of the spaces by hand (kernoid's API for erasure and export comes only with its server).
 
 ## 5. The server acts for people
 
@@ -113,9 +131,16 @@ A person in a browser holds no key. The server does everything for them and must
 - **Reading**: the server opens what the person's audience allows ([0008](0008-visibility.md)) and nothing else – lists,
   search, originals, exports are filtered per request.
 - **Writing**: what a person does in the browser, the server writes into the streams with its own device key and a
-  member **`for`** naming the person: `{"type": "event", …, "for": "p-…"}`. Rights are checked for the person, at the
-  position the server had seen ([0009](0009-streams.md), section 1). Every member sees that the server wrote it, and
-  for whom; the audit log shows both.
+  member **`for`** naming the person: `{"type": "event", …, "for": "p-…"}`. Every member sees that the server wrote it,
+  and for whom; the audit log shows both.
+- **When `for` holds.** Every device checks it alike, at the time of the event: the device that wrote it is marked as a
+  server's in the roster, its person had the right **`act`** then, and the person named is or was one of the space. Then
+  the event counts as that person's: their rights, their documents, not the server's. Otherwise the event is refused –
+  it does not fall back to the rights of the device. The mark alone would not do, since a device sets it itself.
+- **`act`** is a right like the others ([0009](0009-streams.md), section 6), but no role has it from the start, `admin`
+  neither: whoever has it can write as anyone. A server gives itself the role `server` – every right and `act` – when it
+  founds a space; nobody it acts for can change that role or take it away.
+- **What the server does on its own** – reading, rules by time, erasing an account – it writes without `for`, as itself.
 - **Apps of the same person** sign in to the server and get their person key as [0009](0009-streams.md) decided; from
   then on they write as themselves, end to end, and work offline.
 
@@ -124,37 +149,58 @@ leave the server – take its streams to devices and a relay – but what the se
 
 ## 6. Running it
 
-- **One binary, one container**: the server, the web app, the relay for the organisation's devices, the background
-  work (reading, rules, keys due, renewals, lock and retention rules).
-- **Small**: Compose with PostgreSQL and a single-node object store – or SQLite and a folder, with one instance.
-- **Large**: several instances on one PostgreSQL and one object store. Work in the background is a queue in PostgreSQL
-  (taken with `FOR UPDATE SKIP LOCKED`); instances tell each other of changes with `LISTEN`/`NOTIFY`; the store's locks
-  ([0001](0001-architecture.md), `PgStore`) keep writers apart. A Kubernetes operator gets a document of its own.
-- **The server's keys** – its device seed, from which it opens everything – are a secret mounted into the container,
-  as [0004](0004-archive-0.1.md) does for a key file. Losing it is losing access; stealing it is reading everything.
-  Keeping it in a key management service or hardware: OPEN.
-- **Backups**: PostgreSQL and the object store together, per organisation (schema and prefix); restoring brings back
-  sealed data, which only the server's keys open.
+- **One binary, one container**: the server, the web app, the relay its spaces are kept at, the background work
+  (reading, rules, keys due, renewals, lock and retention rules).
+- **One process for a database** at first: a node's state is in the memory of its process. The process holds a lease in
+  the database and renews it; a second one refuses to start. The originals are in a folder of the same machine, or in S3.
+- **Several processes** on one PostgreSQL and one object store come later, with a document of their own, like a
+  Kubernetes operator.
+- **The server's key** – under which its nodes seal their seeds, the keys of streams and the events – is a secret mounted
+  into the container, as [0004](0004-archive-0.1.md) does for a key file. Losing it is losing access; stealing it is
+  reading everything. Keeping it in a key management service or hardware: OPEN.
+- **Backups**: the database and the originals together, for all organisations at once; restoring brings back sealed data,
+  which only the server's key opens.
 - **Email** for invitations and links: through kernoid's crate, to a mail server the operator names; what else is
   sent by email belongs to notifications (a document of its own).
 
 ## 7. What changes for the program
 
-- `aktujo-api` gets the server mode: sign-in routes from kernoid's crate, sessions, organisations, the link from
-  accounts to persons, filtering by audience, writing `for` a person. The API stays one API; in personal mode the
-  session is the one person.
-- The web app gets sign-in and an organisation's administration (accounts, spaces, roles).
-- The SDK and the apps do not change for this: they reach a server as a relay and node of the space
-  ([0009](0009-streams.md)), with a bearer token.
+- **`aktujo-server`** is a crate of its own (AGPL-3.0-or-later): settings, accounts and persons, nodes, background work,
+  kernoid's holder for erasure and export. The program has it, `aktujo-minimal` does not.
+- `aktujo-api` stays one API: each request is answered for the person who asks – in personal mode that of the device –,
+  and the server mode serves it below `/aktujo/api/v1`, since `/v1` and `/app` are kernoid's.
+- **Not in server mode**, since they are about a device or reach beyond the organisation: watched folders, changing the
+  sources of catalogs, joining a space, recovering one, the device's name, bringing a space to a relay, invitations.
+- The web app gets sign-in and the persons of a space from the accounts of the organisation.
+- The SDK holds its spaces in a store the program chooses, and can act for a person; it stays MIT, without anything of
+  the server below it. The apps do not change.
+
+## 8. Building blocks
+
+What kernoid has is taken from it:
+
+| Part | From kernoid | aktujo's own |
+|---|---|---|
+| Settings | `kernoid_config::read`, its `Config` as a section | its own few keys |
+| HTTP, TLS, certificates by ACME, ending | `Embedded::serve`; without it `kernoid_config::serve` | – |
+| Large uploads | `Embedded::router_with` | the limit, 256 MiB |
+| Accounts, signing in, organisations, their web app | `kernoid_server::embedded` | – |
+| Signing in at another provider | `kernoid_auth::{relying, web, sessions}` | one type for who asks, over both ways |
+| Spaces in the server | `kernoid_relay::node` | – |
+| The relay in the process | `kernoid_relay::Relay`, `node::InProcess`, `node::OnlyInProcess` | – |
+| Account to person, the lease | `kernoid-db`, collections | what is in them |
+| Background work | `kernoid_platform::jobs` | what is done |
+| Wrong passwords at guest links | `kernoid_platform::limits` | the limits |
+| Erasure and export of an account | `Program::holder` | what aktujo holds of a person |
+| Search | `kernoid-search`, in memory | leaving out what the person does not see |
 
 ## Open
 
-- **Taking the crate out of kernoid**: done in kernoid 0.5.1 (kernoid RFC 0009) – `kernoid-auth` on crates.io,
-  `kernoid_server::embedded` by git; identity on PostgreSQL only, SQLite OPEN there. See [0012](0012-on-kernoid.md),
-  section 4.
-- **Organisation and kernoid's levels**: kernoid has installation → instance (per host) → tenant; an organisation is a
-  tenant ([0012](0012-on-kernoid.md), section 4); whether one aktujo server is one instance: OPEN.
-- **Schema per organisation or a column**: proposal schema; to be measured with many organisations.
+- **Private documents made on a person's own device** are not opened by the server: it has no key of them.
+- **Devices of a person at a server's space**: the relay of a server is reached from inside its process only for now;
+  the apps connect later.
+- **One organisation alone**: backing it up, moving it.
+- **Load**: a node folds the state of a space in memory again after every change; to be measured with many documents.
 - **The server's keys** in a key management service or hardware.
 - **Guests** ([0008](0008-visibility.md), section 8) and signing guests ([0010](0010-signatures.md)): no accounts; whether
   a server keeps anything about them beyond the link.
