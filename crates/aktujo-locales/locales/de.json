@@ -378,5 +378,19 @@
   "right.lock": "sperren",
   "right.unlock": "entsperren",
   "right.purge": "endgültig löschen",
-  "right.act": "für andere schreiben (nur Server)"
+  "right.act": "für andere schreiben (nur Server)",
+  "account.title": "Konto",
+  "account.hint": "Name, Passwort und Sitzungen – und für Administratoren die Konten der Organisation – werden auf einer eigenen Seite verwaltet.",
+  "account.open": "Öffnen",
+  "account.signOut": "Abmelden",
+  "account.askToBeAdded": "Oder bitte einen Admin eines Space, dich hinzuzufügen.",
+  "account.sharing": "Personen und Rechte",
+  "account.readOnly": "Du darfst in diesem Space nur lesen.",
+  "account.you": "du",
+  "account.add": "Hinzufügen",
+  "account.addHint": "Mit der Adresse, mit der sich das Konto anmeldet. Es ist ein Konto deiner Organisation.",
+  "account.address": "Adresse des Kontos",
+  "account.removeConfirm": "{name} aus diesem Space entfernen? Was davon sonst niemand sieht, wird endgültig gelöscht.",
+  "account.linkMade": "Der Link zum Weitergeben: {path}",
+  "account.linkHint": "Für Leute ohne Konto. Wer den Link hat, sieht, was er zeigt – bis er widerrufen wird."
 }

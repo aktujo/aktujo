@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { api, type Schemas } from "./lib/api";
+  import { api, atServer, send, type Schemas } from "./lib/api";
   import { choose, i18n, languages, t } from "./lib/i18n.svelte";
 
   let { onclose, onjoined }: { onclose: () => void; onjoined: (space: string) => void } = $props();
@@ -137,7 +137,7 @@
     importNote = "";
     const query = importName.trim() ? `?name=${encodeURIComponent(importName.trim())}` : "";
     // Fetch, not openapi-fetch: the body is the ZIP as it is.
-    const response = await fetch(`/api/v1/space-import${query}`, {
+    const response = await send(`/api/v1/space-import${query}`, {
       method: "POST",
       headers: { "Content-Type": "application/zip" },
       body: importFile,
@@ -188,6 +188,10 @@
     {/each}
   </div>
 
+  {#if atServer}
+  <h2>{t("account.title")}</h2>
+  <p class="note">{t("account.hint")} <a href="/app/">{t("account.open")}</a></p>
+  {:else}
   <h2>{t("settings.deviceName")}</h2>
   <form class="row" onsubmit={saveName}>
     <input bind:value={deviceName} oninput={() => (saved = false)} aria-label={t("settings.deviceName")} />
@@ -288,14 +292,17 @@
     <input class="wide" bind:value={newSource} placeholder="https://github.com/…/catalog" aria-label={t("sources.add")} />
     <button type="submit" disabled={!newSource.trim()}>{t("sources.add")}</button>
   </form>
+  {/if}
 
   {#if status}
     <h2>{t("settings.about")}</h2>
     <dl>
       <dt>{t("settings.version")}</dt>
       <dd>aktujo {status.version}</dd>
-      <dt>{t("settings.device")}</dt>
-      <dd>{status.device}</dd>
+      {#if !atServer}
+        <dt>{t("settings.device")}</dt>
+        <dd>{status.device}</dd>
+      {/if}
       <dt>{t("settings.ocr")}</dt>
       <dd>{status.ocr ? t("value.yes") : t("value.no")}</dd>
     </dl>

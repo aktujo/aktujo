@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { api, upload, type Folder, type Kind, type Space, type Summary } from "./lib/api";
+  import { api, at, atServer, signOut, upload, type Folder, type Kind, type Schemas, type Space, type Summary } from "./lib/api";
   import { byName, i18n, kindName, nameOf, t } from "./lib/i18n.svelte";
   import { setTheme, theme, type Theme } from "./lib/theme.svelte";
   import DocumentPanel from "./DocumentPanel.svelte";
@@ -38,6 +38,7 @@
   let readingProblem = $state<string | null>(null);
   let picker = $state<HTMLInputElement>();
   let settings = $state(false);
+  let account = $state<Schemas["AccountView"] | null>(null);
   let sharing = $state(false);
   let editingKinds = $state(false);
 
@@ -163,6 +164,7 @@
     ocr = data?.ocr ?? true;
     canImprove = data?.improve ?? false;
     readingProblem = data?.reading_problem ?? null;
+    account = data?.account ?? null;
   }
 
   // The first loading, and again while documents wait to be read.
@@ -221,10 +223,17 @@
 
 <header>
   <span class="brand">
-    <img class="on-dark" src="/aktujo-lockup-on-dark.svg" alt="aktujo" />
-    <img class="on-light" src="/aktujo-lockup-on-light.svg" alt="aktujo" />
+    <img class="on-dark" src={at("/aktujo-lockup-on-dark.svg")} alt="aktujo" />
+    <img class="on-light" src={at("/aktujo-lockup-on-light.svg")} alt="aktujo" />
   </span>
-  <span class="tagline">{t("tagline")}</span>
+  <!-- At a server it is not end to end: the server reads what people do in their browsers. -->
+  {#if !atServer}<span class="tagline">{t("tagline")}</span>{/if}
+  {#if account}
+    <span class="account">
+      <a href="/app/" title={account.address}>{account.name || account.address}</a>
+      <button type="button" class="link" onclick={signOut}>{t("account.signOut")}</button>
+    </span>
+  {/if}
   <div class="theme" role="group" aria-label={t("theme")}>
     {#each THEMES as value (value)}
       <button
@@ -284,7 +293,8 @@
       <button type="submit">{t("space.found")}</button>
     </form>
     {#if error}<p class="error">{error}</p>{/if}
-    <p><button class="link" onclick={() => (settings = true)}>{t("settings.join")}</button></p>
+    {#if atServer}<p class="note">{t("account.askToBeAdded")}</p>
+    {:else}<p><button class="link" onclick={() => (settings = true)}>{t("settings.join")}</button></p>{/if}
   </main>
 {:else if loaded}
   <div class="layout">
@@ -296,7 +306,7 @@
             <button class:active={s.id === space} onclick={() => (space = s.id)}>
               <span>
                 {s.name ?? "…"}
-                {#if s.sync_problem}<span class="sync-mark" title={t("sync.problem", { problem: s.sync_problem })}>!</span>
+                {#if atServer}{:else if s.sync_problem}<span class="sync-mark" title={t("sync.problem", { problem: s.sync_problem })}>!</span>
                 {:else if s.relay}<span class="sync-mark" title={t("sync.via", { relay: s.relay })}>⇅</span>{/if}
               </span>
               <span class="count">{s.documents}</span>
@@ -312,7 +322,7 @@
             sharing = !sharing;
             editingKinds = false;
             chosen = null;
-          }}>{t("sync.title")}</button
+          }}>{t(atServer ? "account.sharing" : "sync.title")}</button
         >
         <button
           class="link"
@@ -325,7 +335,7 @@
         >
         <a
           class="link-button"
-          href={`/api/v1/spaces/${encodeURIComponent(current.id)}/export`}
+          href={at(`/api/v1/spaces/${encodeURIComponent(current.id)}/export`)}
           download
           title={t("space.exportHint")}>{t("space.export")}</a
         >
@@ -393,7 +403,7 @@
       </div>
       {#if !ocr}<p class="note">{t("reading.noOcr")}</p>{/if}
       {#if current?.waiting}<p class="note">{t("sync.waiting")}</p>
-      {:else if readOnly}<p class="note">{t("sync.readOnly")}</p>{/if}
+      {:else if readOnly}<p class="note">{t(atServer ? "account.readOnly" : "sync.readOnly")}</p>{/if}
       {#if readingProblem}<p class="error">{t("reading.problem", { problem: readingProblem })}</p>{/if}
       {#if message}<p class="note">{message}</p>{/if}
       {#if error}<p class="error">{error}</p>{/if}

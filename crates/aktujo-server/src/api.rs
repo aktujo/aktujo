@@ -13,7 +13,7 @@ use axum::{
     extract::{FromRef, Path, Query, Request, State},
     http::StatusCode,
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::{delete, get, post},
 };
 use kernoid_accounts::{Address, account::AccountInfo};
@@ -81,11 +81,24 @@ pub(crate) fn routes(kernoid: AppState, organisations: Arc<Organisations>) -> (R
         .route("/spaces/{space}/accounts", post(add_account))
         .route("/spaces/{space}/members/{person}", delete(remove_person))
         .fallback(aktujo_api::no_route);
+    let app = Router::new()
+        .route(PATH, get(async || Redirect::permanent(&format!("{PATH}/"))))
+        .route(&format!("{PATH}/"), get(async || aktujo_web::answer(&format!("{PATH}/"), "")))
+        .route(&format!("{PATH}/{{*file}}"), get(web_app));
     let below = format!("{PATH}/api/v1");
     let asked = |routes: Router| routes.layer(middleware::from_fn_with_state(api.clone(), ask));
-    let quick = Router::new().nest(&below, asked(quick));
+    let quick = app.nest(&below, asked(quick));
     let transfers = Router::new().nest(&below, asked(shared.transfers));
     (quick, transfers.layer(middleware::from_fn_with_state(Arc::new(Gate::new(0, 1, TRANSFERS)), gate::layer)))
+}
+
+/// The web app; it sends whoever is not signed in to kernoid's page.
+async fn web_app(Path(file): Path<String>) -> Response {
+    // What the API and the guest links do not know is no page of the app.
+    if file == "api" || file.starts_with("api/") || file.starts_with("links/") {
+        return aktujo_api::no_route().await.into_response();
+    }
+    aktujo_web::answer(&format!("{PATH}/"), &file)
 }
 
 /// Finds out who asks, takes the body, and answers on a thread that may wait for the workspace.

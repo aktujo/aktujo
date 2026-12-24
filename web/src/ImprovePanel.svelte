@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { api, type DocumentView, type Schemas } from "./lib/api";
+  import { api, at, send, type DocumentView, type Schemas } from "./lib/api";
   import { t } from "./lib/i18n.svelte";
 
   type Improve = Schemas["ImproveView"];
@@ -16,7 +16,7 @@
   const COLOURS: Colour[] = ["keep", "grey", "black_white"];
   const number = $derived(document.versions.length);
   const base = $derived(
-    `/api/v1/spaces/${encodeURIComponent(space)}/documents/${encodeURIComponent(document.id)}`,
+    at(`/api/v1/spaces/${encodeURIComponent(space)}/documents/${encodeURIComponent(document.id)}`),
   );
 
   let count = $state(0);
@@ -61,7 +61,7 @@
     }
     const page = Math.min(shown, order.length - 1);
     // Fetch, not openapi-fetch: the answer is a picture.
-    const response = await fetch(`${base}/improve/preview?page=${page}&width=900`, {
+    const response = await send(`${base}/improve/preview?page=${page}&width=900`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(steps),

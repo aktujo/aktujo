@@ -17,14 +17,17 @@ anyhow.workspace = true
 kernoid-base = { workspace = true, features = ["cli"] }
 aktujo-api.workspace = true
 aktujo-sdk.workspace = true
+aktujo-server = { workspace = true, optional = true }
 aktujo-tui.workspace = true
 aktujo-web.workspace = true
 tokio.workspace = true
 
 [features]
-default = ["ocr"]
+default = ["ocr", "server"]
 # Scanning and OCR, the models built in; without the default features the program is aktujo-minimal.
 ocr = ["aktujo-sdk/ocr", "aktujo-api/scan", "aktujo-tui/scan"]
+# The server mode: organisations with accounts (docs/rfc/0011-servers-and-accounts.md).
+server = ["dep:aktujo-server"]
 
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { api, type Kind, type Space } from "./lib/api";
+  import { api, send, type Kind, type Space } from "./lib/api";
   import CatalogPanel from "./CatalogPanel.svelte";
   import { byName, i18n, nameOf, t } from "./lib/i18n.svelte";
 
@@ -191,7 +191,7 @@
     const file = files[0];
     if (!file) return;
     // The file as it is: a template remembers its SHA-256, so that it is found in a catalog later.
-    const response = await fetch(`/api/v1/spaces/${encodeURIComponent(space.id)}/kind-import`, {
+    const response = await send(`/api/v1/spaces/${encodeURIComponent(space.id)}/kind-import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: file,

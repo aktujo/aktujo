@@ -15,6 +15,7 @@ categories = ["web-programming::http-server"]
 [dependencies]
 aktujo-api = { workspace = true, features = ["scan"] }
 aktujo-sdk.workspace = true
+aktujo-web.workspace = true
 axum.workspace = true
 futures-executor.workspace = true
 jiff.workspace = true

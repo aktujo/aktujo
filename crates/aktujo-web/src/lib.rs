@@ -11,8 +11,11 @@ use axum::{
 
 /// `router` with the web app around it: every path it does not know is a file of the app or the app itself.
 pub fn around<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> {
-    router.fallback(web_app)
+    router.fallback(async |uri: axum::http::Uri| answer("/", uri.path()))
 }
+
+/// How the built page names its own files, and what it says about where it is: replaced by where that really is.
+const HERE: &str = "\"./";
 
 /// The web app, built by `pnpm build` in `web/` of the repository into this crate (`web/` here) and embedded; a build
 /// without it says so.
@@ -31,9 +34,10 @@ const NO_WEB_APP: &str = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8
 <p>The API runs at <code>/api/v1</code>, described at <code>/api/v1/openapi.json</code>. This build has no web app \
 – run <code>pnpm build</code> in <code>web/</code> and build again.</p>";
 
-/// A file of the web app; any other path is the app itself, which routes by the address.
-async fn web_app(uri: axum::http::Uri) -> Response {
-    let path = uri.path().trim_start_matches('/');
+/// The answer to `path` below `base` – `/`, or a path that begins and ends with one –: a file of the web app; any other
+/// path is the app itself, which routes by the address. The app finds the API below the same base.
+pub fn answer(base: &str, path: &str) -> Response {
+    let path = path.trim_start_matches('/');
     let (file, path) = match WebApp::get(path) {
         Some(file) if !path.is_empty() => (file, path),
         _ => match WebApp::get("index.html") {
@@ -43,6 +47,11 @@ async fn web_app(uri: axum::http::Uri) -> Response {
     };
     // Built files carry their hash in their name and never change; the page itself is asked for every time.
     let cache = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
+    let data = if path == "index.html" {
+        String::from_utf8_lossy(&file.data).replace(HERE, &format!("\"{base}")).into_bytes().into()
+    } else {
+        file.data
+    };
     (
         [
             (header::CONTENT_TYPE, file.metadata.mimetype().to_owned()),
@@ -51,7 +60,7 @@ async fn web_app(uri: axum::http::Uri) -> Response {
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
             (header::REFERRER_POLICY, "no-referrer".to_owned()),
         ],
-        file.data,
+        data,
     )
         .into_response()
 }
@@ -66,6 +75,19 @@ mod tests {
 
     async fn get_page(router: &Router, uri: &str) -> Response {
         router.clone().oneshot(Request::get(uri).body(Body::empty()).unwrap()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_page_knows_where_it_is() {
+        if WebApp::get("index.html").is_none() {
+            return;
+        }
+        for (base, path) in [("/", "spaces/x"), ("/aktujo/", "")] {
+            let page = answer(base, path).into_body().collect().await.unwrap().to_bytes();
+            let page = String::from_utf8(page.to_vec()).unwrap();
+            assert!(page.contains(&format!("content=\"{base}\"")), "{page}");
+            assert!(page.contains(&format!("src=\"{base}assets/")) && !page.contains(HERE), "{page}");
+        }
     }
 
     #[tokio::test]

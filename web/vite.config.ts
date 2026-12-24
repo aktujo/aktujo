@@ -5,6 +5,8 @@ import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 
 export default defineConfig({
+  // Relative: aktujo-web writes into the page where the app is – at the top, or below a path of a server.
+  base: "./",
   plugins: [svelte()],
   build: { outDir: "../crates/aktujo-web/web", emptyOutDir: true, assetsInlineLimit: 0 },
   // The texts are in ../crates/aktujo-locales/locales, shared with the terminal interface.

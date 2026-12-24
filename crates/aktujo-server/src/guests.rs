@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Guest links at a server (`docs/rfc/0011-servers-and-accounts.md`, section 5): the same pages as `aktujo serve
-//! --guests` has, for people without an account, below `/aktujo/<organisation>`. Wrong passwords are counted by kernoid's
+//! --guests` has, for people without an account, below `/aktujo/links/<organisation>`. Wrong passwords are counted by kernoid's
 //! limits, in the server's database: a restart forgets none.
 
 use std::{net::IpAddr, sync::Arc, time::Duration};
@@ -29,7 +29,7 @@ const UNKNOWN: Duration = Duration::from_secs(60);
 
 /// Where the pages of an organisation's guest links are; `/g/…` follows.
 pub(crate) fn path(organisation: &str) -> String {
-    format!("{PATH}/{organisation}")
+    format!("{PATH}/links/{organisation}")
 }
 
 /// The pages, for `kernoid.router_with`.

@@ -96,6 +96,7 @@ version = "0.6.0"
 dependencies = [
  "aktujo-api",
  "aktujo-sdk",
+ "aktujo-server",
  "aktujo-tui",
  "aktujo-web",
  "anyhow",
@@ -242,6 +243,7 @@ version = "0.6.0"
 dependencies = [
  "aktujo-api",
  "aktujo-sdk",
+ "aktujo-web",
  "axum",
  "futures-executor",
  "jiff",

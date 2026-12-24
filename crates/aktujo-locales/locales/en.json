@@ -378,5 +378,19 @@
   "right.lock": "lock",
   "right.unlock": "unlock",
   "right.purge": "delete for good",
-  "right.act": "write for others (servers only)"
+  "right.act": "write for others (servers only)",
+  "account.title": "Account",
+  "account.hint": "Your name, password and sessions – and, for administrators, the accounts of the organisation – are managed on a page of their own.",
+  "account.open": "Open it",
+  "account.signOut": "Sign out",
+  "account.askToBeAdded": "Or ask an admin of a space to add you.",
+  "account.sharing": "People and rights",
+  "account.readOnly": "You may only read in this space.",
+  "account.you": "you",
+  "account.add": "Add",
+  "account.addHint": "With the address the account signs in with. It is an account of your organisation.",
+  "account.address": "Address of the account",
+  "account.removeConfirm": "Remove {name} from this space? What nobody else sees of theirs is purged.",
+  "account.linkMade": "The link, to pass on: {path}",
+  "account.linkHint": "For people without an account. Whoever has the link sees what it shows – until it is revoked."
 }
