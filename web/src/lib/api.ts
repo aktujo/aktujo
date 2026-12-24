@@ -17,16 +17,24 @@ export function at(path: string): string {
 
 /** Signs in, and comes back here. */
 function signIn() {
-  location.assign(`/login/account?next=${encodeURIComponent(base)}`);
+  location.assign(at("/sign-in"));
 }
 
 /** What a server asks of a change that comes with the cookie of a session: that a page of its own sent it. */
 const FROM_HERE = "kernoid-csrf";
 
-/** Ends the session, and shows the page to sign in. */
-export async function signOut() {
-  await fetch("/v1/sessions/current", { method: "DELETE", headers: { [FROM_HERE]: "1" } });
-  signIn();
+/** Ends the session, and shows the page to sign in; at a provider, its session ends too if it can be asked to. */
+export async function signOut(account: components["schemas"]["AccountView"]) {
+  const headers = { [FROM_HERE]: "1" };
+  if (account.managed_at) {
+    await fetch("/v1/sessions/current", { method: "DELETE", headers });
+    signIn();
+    return;
+  }
+  const response = await fetch("/auth/logout", { method: "POST", headers });
+  const next = ((await response.json().catch(() => null)) as { next?: string | null } | null)?.next;
+  if (next) location.assign(next);
+  else signIn();
 }
 
 export const api = createClient<paths>({ baseUrl: base });

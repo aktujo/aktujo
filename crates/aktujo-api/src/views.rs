@@ -40,6 +40,8 @@ pub struct StatusView {
 /// An account of a server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct AccountView {
+    /// Where the account is managed, at this server; without it, at the provider people sign in at.
+    pub managed_at: Option<String>,
     /// The name people read.
     pub name: String,
     /// What it signs in with.

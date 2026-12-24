@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use aktujo_sdk::Sink;
-use kernoid_accounts::IdentityError;
+use kernoid_accounts::{Identity, IdentityError};
 use kernoid_platform::privacy::kernoid_privacy::holder::{
     ArchiveWriter, BoxFuture, DataKind, Erased, HeldBack, Holder, HolderError, Location, Scope, Subject,
 };
@@ -17,7 +17,10 @@ const KIND: &str = "aktujo.person";
 /// How many files wait to be written into an archive.
 const WAITING: usize = 2;
 
-pub(crate) struct Accounts(pub(crate) Arc<Organisations>);
+pub(crate) struct Accounts {
+    pub(crate) organisations: Arc<Organisations>,
+    pub(crate) identity: Identity,
+}
 
 impl Accounts {
     /// Runs `work` on the organisation of a subject where it may block; `None` if aktujo has none.
@@ -26,7 +29,7 @@ impl Accounts {
         subject: &Subject,
         work: impl FnOnce(&Organisation, &str) -> Result<T> + Send + 'static,
     ) -> std::result::Result<Option<T>, HolderError> {
-        let Some(organisation) = self.0.known(&subject.owner).await? else { return Ok(None) };
+        let Some(organisation) = self.organisations.known(&subject.owner).await? else { return Ok(None) };
         let account = subject.id.clone();
         let done = tokio::task::spawn_blocking(move || work(&organisation, &account)).await;
         Ok(Some(done.map_err(HolderError::new)??))
@@ -37,7 +40,7 @@ impl Accounts {
         let (Ok(tenant), Ok(account)) = (Uuid::parse_str(&subject.owner), Uuid::parse_str(&subject.id)) else {
             return Ok(false);
         };
-        let identity = self.0.identity();
+        let identity = &self.identity;
         match (identity.tenant_instance(tenant).await, identity.account(account).await) {
             (Ok(_), Ok(account)) => Ok(!account.removed),
             (Err(IdentityError::NotFound(_)), _) | (_, Err(IdentityError::NotFound(_))) => Ok(false),
@@ -47,7 +50,7 @@ impl Accounts {
 
     async fn organisation_lives(&self, subject: &Subject) -> Result<bool> {
         let Ok(tenant) = Uuid::parse_str(&subject.owner) else { return Ok(false) };
-        match self.0.identity().tenant_instance(tenant).await {
+        match self.identity.tenant_instance(tenant).await {
             Ok(_) => Ok(true),
             Err(IdentityError::NotFound(_)) => Ok(false),
             Err(error) => Err(error.into()),
@@ -70,9 +73,9 @@ impl Accounts {
 
     async fn erase_from(&self, subject: &Subject) -> std::result::Result<Erased, HolderError> {
         let lives = self.organisation_lives(subject).await?;
-        if !lives && self.0.founded_by(subject).await? {
+        if !lives && self.organisations.founded_by(subject).await? {
             // The last of a deleted organisation is what founded its spaces: with it goes everything.
-            self.0.remove(&subject.owner).await?;
+            self.organisations.remove(&subject.owner).await?;
             return Ok(Erased { erased: vec![KIND.into()], held: Vec::new() });
         }
         // What is locked is kept for the organisation; once that is deleted, for nobody.

@@ -63,7 +63,7 @@ async fn a_guest_opens_a_link_and_does_not_guess_its_password() {
     assert_eq!(page(&running, "GET", &open, "").await.0, StatusCode::OK);
 
     // Of an organisation that is deactivated nothing is shown.
-    let identity = running.server.kernoid().state().identity.clone();
+    let identity = running.server.kernoid().unwrap().state().identity.clone();
     let instance = identity.tenant_instance(tenant).await.unwrap();
     let off = kernoid_accounts::TenantUpdate { active: Some(false), ..Default::default() };
     identity.update_tenant(instance, tenant, &off, "test").await.unwrap();

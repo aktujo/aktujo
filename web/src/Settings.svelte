@@ -3,7 +3,16 @@
   import { api, atServer, send, type Schemas } from "./lib/api";
   import { choose, i18n, languages, t } from "./lib/i18n.svelte";
 
-  let { onclose, onjoined }: { onclose: () => void; onjoined: (space: string) => void } = $props();
+  let {
+    managedAt,
+    onclose,
+    onjoined,
+  }: {
+    /** Where the account is managed, at a server that has accounts of its own. */
+    managedAt: string | null;
+    onclose: () => void;
+    onjoined: (space: string) => void;
+  } = $props();
 
   let status = $state<{ version: string; device: string; ocr: boolean; device_name?: string | null } | null>(null);
   let deviceName = $state("");
@@ -190,7 +199,11 @@
 
   {#if atServer}
   <h2>{t("account.title")}</h2>
-  <p class="note">{t("account.hint")} <a href="/app/">{t("account.open")}</a></p>
+  {#if managedAt}
+    <p class="note">{t("account.hint")} <a href={managedAt}>{t("account.open")}</a></p>
+  {:else}
+    <p class="note">{t("account.elsewhere")}</p>
+  {/if}
   {:else}
   <h2>{t("settings.deviceName")}</h2>
   <form class="row" onsubmit={saveName}>

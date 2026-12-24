@@ -4969,6 +4969,13 @@
             "type": "string",
             "description": "What it signs in with."
           },
+          "managed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the account is managed, at this server; without it, at the provider people sign in at."
+          },
           "name": {
             "type": "string",
             "description": "The name people read."

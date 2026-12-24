@@ -18,20 +18,25 @@ aktujo-sdk.workspace = true
 aktujo-web.workspace = true
 axum.workspace = true
 futures-executor.workspace = true
+ipnet.workspace = true
 jiff.workspace = true
 kernoid-accounts.workspace = true
+kernoid-auth = { workspace = true, features = ["axum", "sqlite"] }
+kernoid-blob.workspace = true
 kernoid-config = { workspace = true, features = ["log", "serve"] }
 kernoid-crypt = { workspace = true, features = ["seal"] }
-kernoid-db = { workspace = true, features = ["postgres"] }
-kernoid-platform = { workspace = true, features = ["limits", "privacy"] }
-kernoid-relay = { workspace = true, features = ["installation", "node"] }
+kernoid-db = { workspace = true, features = ["postgres", "sqlite"] }
+kernoid-platform = { workspace = true, features = ["limits", "privacy", "sqlite"] }
+kernoid-relay = { workspace = true, features = ["installation", "node", "sqlite"] }
 kernoid-server.workspace = true
 kernoid-spaces.workspace = true
 kernoid-store.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
 tokio-util.workspace = true
 toml.workspace = true
 tracing.workspace = true
@@ -39,8 +44,9 @@ utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+kernoid-codec = { workspace = true, features = ["percent"] }
+kernoid-crypt = { workspace = true, features = ["jose", "pkce"] }
 kernoid-db = { workspace = true, features = ["memory"] }
-serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 

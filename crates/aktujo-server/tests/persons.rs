@@ -194,7 +194,7 @@ async fn a_deleted_organisation_leaves_nothing() {
     assert_eq!(status, StatusCode::OK, "{answer}");
     let (status, answer) = running.send("DELETE", &format!("{path}?with_content=true"), &token, Value::Null).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
-    let pool = running.server.kernoid().state().db.clone();
+    let pool = running.server.kernoid().unwrap().state().db.clone();
     until("the organisation's erasure", async || organisations.known(&tenant.to_string()).await.unwrap().is_none())
         .await;
     for table in ["aktujo_persons", "relay_spaces", "node_spaces"] {
