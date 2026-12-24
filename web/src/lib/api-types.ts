@@ -1223,6 +1223,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description An account of a server. */
+        AccountView: {
+            /** @description What it signs in with. */
+            address: string;
+            /** @description The name people read. */
+            name: string;
+        };
         /** @description What adding a file did. */
         AddedView: {
             /** @description The document the file is in. */
@@ -2160,6 +2167,7 @@ export interface components {
         };
         /** @description What this program is and can do. */
         StatusView: {
+            account?: components["schemas"]["AccountView"] | null;
             /** @description The device name this data folder writes under. */
             device: string;
             /** @description The name people read for this device, if it was given one. */

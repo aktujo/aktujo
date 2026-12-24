@@ -5,8 +5,10 @@
 //!
 //! It listens on the device itself and answers only requests addressed to it there: the `Host` must be `localhost`,
 //! `127.0.0.1` or `[::1]` (against pages that rebind their name to this device), and a request that changes
-//! something must not come from another site (`Origin`, `Sec-Fetch-Site`). OPEN: authentication and TLS before it
-//! listens anywhere else.
+//! something must not come from another site (`Origin`, `Sec-Fetch-Site`).
+//!
+//! A server for many people (`aktujo-server`, `docs/rfc/0011-servers-and-accounts.md`) takes the part that is not
+//! about a device ([`server_routes`]), finds out who asks and puts it before each request ([`Shared::of`]).
 
 use std::{
     net::SocketAddr,
@@ -16,7 +18,7 @@ use std::{
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, Query, Request, State},
+    extract::{DefaultBodyLimit, Path, Query, Request},
     http::{HeaderMap, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -27,7 +29,9 @@ use kernoid_config::serve::{listener, shutdown_signal};
 use serde::Deserialize;
 use utoipa::OpenApi;
 
-use aktujo_sdk::{AppError, DocumentId, NewFile, ReadState, Reader, SpaceId, Syncer, Watcher, Worker, Workspace};
+use aktujo_sdk::{
+    Acting, AppError, DocumentId, NewFile, Persons, ReadState, Reader, SpaceId, Syncer, Watcher, Worker, Workspace,
+};
 
 mod access;
 mod guests;
@@ -49,7 +53,6 @@ pub const UPLOAD_MAX: usize = 256 * 1024 * 1024;
     paths(
         status,
         spaces,
-        found_space,
         rename_space,
         kinds,
         add_kind,
@@ -57,18 +60,10 @@ pub const UPLOAD_MAX: usize = 256 * 1024 * 1024;
         remove_kind,
         import_kinds,
         sources,
-        add_source,
-        switch_source,
-        remove_source,
         catalog,
         plan_template,
         take_template,
         export_space,
-        import_space,
-        watches,
-        add_watch,
-        switch_watch,
-        remove_watch,
         search,
         add_document,
         document,
@@ -81,18 +76,35 @@ pub const UPLOAD_MAX: usize = 256 * 1024 * 1024;
         clear_field,
         trash,
         restore,
-        set_device_name,
-        start_sync,
-        sync,
-        invite,
-        join,
-        recover,
-        members,
-        remove_member
+        members
     ),
     components(schemas(Problem))
 )]
 pub struct ApiDoc;
+
+/// What is about a device: only where a person has the program for themselves, not at a server.
+#[derive(Debug, OpenApi)]
+#[openapi(paths(
+    found_space,
+    add_source,
+    switch_source,
+    remove_source,
+    import_space,
+    watches,
+    add_watch,
+    switch_watch,
+    remove_watch,
+    set_device_name,
+    start_sync,
+    sync,
+    invite,
+    join,
+    recover,
+    remove_member,
+    access::name_me,
+    access::erase_name
+))]
+struct DeviceDoc;
 
 /// The description of the API in OpenAPI, as pretty JSON – what `api/openapi.json` holds.
 pub fn openapi() -> String {
@@ -101,6 +113,13 @@ pub fn openapi() -> String {
 
 /// The description of the API of this build: improving only where it is built in.
 fn description() -> utoipa::openapi::OpenApi {
+    let mut description = server_description();
+    description.merge(DeviceDoc::openapi());
+    description
+}
+
+/// The description of what [`server_routes`] answer.
+pub fn server_description() -> utoipa::openapi::OpenApi {
     #[allow(unused_mut)]
     let mut description = ApiDoc::openapi();
     description.merge(access::AccessDoc::openapi());
@@ -112,6 +131,13 @@ fn description() -> utoipa::openapi::OpenApi {
 /// An answer that went wrong: a status and what to say.
 #[derive(Debug)]
 pub struct ApiError(StatusCode, String);
+
+impl ApiError {
+    /// With what to say to whoever asked.
+    pub fn new(status: StatusCode, problem: impl Into<String>) -> Self {
+        ApiError(status, problem.into())
+    }
+}
 
 impl From<AppError> for ApiError {
     fn from(error: AppError) -> Self {
@@ -161,19 +187,50 @@ pub struct Background {
     pub ocr: bool,
 }
 
-/// The state of the server.
+/// What a request works with, and for whom: an extension of each request.
 #[derive(Clone)]
-struct Shared {
+pub struct Shared {
     workspace: Arc<Mutex<Workspace>>,
     background: Background,
     /// For titles offered from what was read: the rules only, no models.
     titles: Arc<Reader>,
+    /// Who asks a server, and which person that is in each space; none: the person of this device.
+    asker: Option<(AccountView, Persons)>,
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared").field("asker", &self.asker).finish_non_exhaustive()
+    }
+}
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Shared {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, Self::Rejection> {
+        // Without it, nobody said who asks: nothing is answered.
+        let shared = parts.extensions.get::<Shared>().cloned();
+        shared.ok_or_else(|| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "it is not known who asks".into()))
+    }
 }
 
 impl Shared {
-    /// The workspace – also after a thread panicked while holding it: every command leaves it whole or not at all.
-    fn lock(&self) -> MutexGuard<'_, Workspace> {
-        self.workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    /// A workspace, answering for the person of its device.
+    pub fn new(workspace: Arc<Mutex<Workspace>>, background: Background) -> Self {
+        Shared { workspace, background, titles: Arc::new(Reader::text_layer()), asker: None }
+    }
+
+    /// The same, answering for an account, which is `persons` in the spaces it is in; other spaces are not there for
+    /// it.
+    pub fn of(&self, account: AccountView, persons: Persons) -> Self {
+        Shared { asker: Some((account, persons)), ..self.clone() }
+    }
+
+    /// The workspace, answering for who asks – also after a thread panicked while holding it: every command leaves it
+    /// whole or not at all.
+    fn lock(&self) -> Acting<MutexGuard<'_, Workspace>> {
+        let workspace = self.workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        Acting::new(workspace, self.asker.as_ref().map(|(_, persons)| persons.clone()))
     }
 
     /// Reads what was added and synchronises.
@@ -184,7 +241,6 @@ impl Shared {
         self.changed();
     }
 
-    /// Synchronises what changed.
     /// Looks at the watched folders now.
     fn look(&self) {
         if let Some(watcher) = &self.background.watcher {
@@ -192,6 +248,7 @@ impl Shared {
         }
     }
 
+    /// Synchronises what changed.
     fn changed(&self) {
         if let Some(syncer) = &self.background.syncer {
             syncer.wake();
@@ -234,7 +291,8 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Language {
     }
 }
 
-fn space(id: &str) -> Result<SpaceId, ApiError> {
+/// The identity of a space, as a path names it.
+pub fn space(id: &str) -> Result<SpaceId, ApiError> {
     id.parse().map_err(|_| not_found("such space"))
 }
 
@@ -267,7 +325,7 @@ fn document_view(
 
 /// What this program is and can do.
 #[utoipa::path(get, path = "/api/v1/status", responses((status = 200, body = StatusView)))]
-async fn status(State(shared): State<Shared>) -> Json<StatusView> {
+async fn status(shared: Shared) -> Json<StatusView> {
     let (device, device_name) = {
         let workspace = shared.lock();
         (workspace.device().to_owned(), workspace.device_name().ok().flatten())
@@ -277,24 +335,26 @@ async fn status(State(shared): State<Shared>) -> Json<StatusView> {
         device,
         ocr: shared.background.ocr,
         improve: cfg!(feature = "scan"),
-        reading_problem: shared.background.worker.as_ref().and_then(|w| w.problem()),
+        // What stopped it at a server is for who runs it.
+        reading_problem: match shared.asker {
+            Some(_) => None,
+            None => shared.background.worker.as_ref().and_then(|w| w.problem()),
+        },
         device_name,
+        account: shared.asker.map(|(account, _)| account),
     })
 }
 
 /// Every space on this device.
 #[utoipa::path(get, path = "/api/v1/spaces", responses((status = 200, body = Vec<SpaceView>)))]
-async fn spaces(State(shared): State<Shared>) -> Answer<Vec<SpaceView>> {
+async fn spaces(shared: Shared) -> Answer<Vec<SpaceView>> {
     Ok(Json(shared.lock().spaces()?.into_iter().map(SpaceView::from).collect()))
 }
 
 /// Founds a space.
 #[utoipa::path(post, path = "/api/v1/spaces", request_body = SpaceName,
     responses((status = 201, body = SpaceView), (status = 422, body = Problem)))]
-async fn found_space(
-    State(shared): State<Shared>,
-    Json(new): Json<SpaceName>,
-) -> Result<(StatusCode, Json<SpaceView>), ApiError> {
+async fn found_space(shared: Shared, Json(new): Json<SpaceName>) -> Result<(StatusCode, Json<SpaceView>), ApiError> {
     let mut workspace = shared.lock();
     let id = workspace.found_space(&new.name)?;
     let space = workspace.spaces()?.into_iter().find(|s| s.id == id).ok_or_else(|| not_found("such space"))?;
@@ -306,7 +366,7 @@ async fn found_space(
     params(("space" = String, Path, description = "the space")),
     responses((status = 204), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn rename_space(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path(id): Path<String>,
     Json(new): Json<SpaceName>,
 ) -> Result<StatusCode, ApiError> {
@@ -318,7 +378,7 @@ async fn rename_space(
 /// The kinds of documents a space has – none until someone defines or imports them.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/kinds", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Vec<KindView>), (status = 404, body = Problem)))]
-async fn kinds(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<Vec<KindView>> {
+async fn kinds(shared: Shared, Path(s): Path<String>) -> Answer<Vec<KindView>> {
     let kinds = shared.lock().kinds(&space(&s)?)?;
     Ok(Json(kinds.into_iter().map(KindView::from).collect()))
 }
@@ -327,7 +387,7 @@ async fn kinds(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<Ve
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/kinds", request_body = NewKind,
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = KindView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
-async fn add_kind(State(shared): State<Shared>, Path(s): Path<String>, Json(new): Json<NewKind>) -> Answer<KindView> {
+async fn add_kind(shared: Shared, Path(s): Path<String>, Json(new): Json<NewKind>) -> Answer<KindView> {
     let space = space(&s)?;
     let mut workspace = shared.lock();
     let id = workspace.add_kind(&space, &new.name)?;
@@ -340,7 +400,7 @@ async fn add_kind(State(shared): State<Shared>, Path(s): Path<String>, Json(new)
     params(("space" = String, Path, description = "the space"), ("kind" = String, Path, description = "the kind")),
     responses((status = 200, body = KindView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn define_kind(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, k)): Path<(String, String)>,
     Json(kind): Json<KindView>,
 ) -> Answer<KindView> {
@@ -359,10 +419,7 @@ async fn define_kind(
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/kinds/{kind}",
     params(("space" = String, Path, description = "the space"), ("kind" = String, Path, description = "the kind")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn remove_kind(
-    State(shared): State<Shared>,
-    Path((s, k)): Path<(String, String)>,
-) -> Result<StatusCode, ApiError> {
+async fn remove_kind(shared: Shared, Path((s, k)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     shared.lock().remove_kind(&space(&s)?, &k)?;
     shared.changed();
     Ok(StatusCode::NO_CONTENT)
@@ -375,7 +432,7 @@ async fn remove_kind(
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/kind-import", request_body = KindImport,
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Imported), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
-async fn import_kinds(State(shared): State<Shared>, Path(s): Path<String>, bytes: Bytes) -> Answer<Imported> {
+async fn import_kinds(shared: Shared, Path(s): Path<String>, bytes: Bytes) -> Answer<Imported> {
     let changed = shared.lock().import_file(&space(&s)?, &bytes)?;
     shared.changed();
     Ok(Json(Imported { changed }))
@@ -395,7 +452,7 @@ struct ImportName {
     request_body(content = Vec<u8>, content_type = "application/zip"),
     responses((status = 201, body = SpaceImported), (status = 422, body = Problem)))]
 async fn import_space(
-    State(shared): State<Shared>,
+    shared: Shared,
     Query(name): Query<ImportName>,
     body: axum::body::Body,
 ) -> Result<(StatusCode, Json<SpaceImported>), ApiError> {
@@ -433,14 +490,14 @@ async fn import_space(
 
 /// The sources of templates on this device: the official catalog first.
 #[utoipa::path(get, path = "/api/v1/sources", responses((status = 200, body = Vec<SourceView>)))]
-async fn sources(State(shared): State<Shared>) -> Answer<Vec<SourceView>> {
+async fn sources(shared: Shared) -> Answer<Vec<SourceView>> {
     Ok(Json(shared.lock().sources()?.into_iter().map(SourceView::from).collect()))
 }
 
 /// Adds a source, switched on.
 #[utoipa::path(post, path = "/api/v1/sources", request_body = NewSource,
     responses((status = 200, body = Vec<SourceView>), (status = 422, body = Problem)))]
-async fn add_source(State(shared): State<Shared>, Json(new): Json<NewSource>) -> Answer<Vec<SourceView>> {
+async fn add_source(shared: Shared, Json(new): Json<NewSource>) -> Answer<Vec<SourceView>> {
     let mut workspace = shared.lock();
     workspace.add_source(&new.url)?;
     Ok(Json(workspace.sources()?.into_iter().map(SourceView::from).collect()))
@@ -449,7 +506,7 @@ async fn add_source(State(shared): State<Shared>, Json(new): Json<NewSource>) ->
 /// Switches a source on or off – the official catalog too.
 #[utoipa::path(put, path = "/api/v1/sources", request_body = SourceSwitch,
     responses((status = 200, body = Vec<SourceView>), (status = 404, body = Problem), (status = 422, body = Problem)))]
-async fn switch_source(State(shared): State<Shared>, Json(switch): Json<SourceSwitch>) -> Answer<Vec<SourceView>> {
+async fn switch_source(shared: Shared, Json(switch): Json<SourceSwitch>) -> Answer<Vec<SourceView>> {
     let mut workspace = shared.lock();
     workspace.set_source(&switch.url, switch.on)?;
     Ok(Json(workspace.sources()?.into_iter().map(SourceView::from).collect()))
@@ -458,7 +515,7 @@ async fn switch_source(State(shared): State<Shared>, Json(switch): Json<SourceSw
 /// Removes a source; the official catalog can only be switched off.
 #[utoipa::path(delete, path = "/api/v1/sources", params(SourceQuery),
     responses((status = 200, body = Vec<SourceView>), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn remove_source(State(shared): State<Shared>, Query(query): Query<SourceQuery>) -> Answer<Vec<SourceView>> {
+async fn remove_source(shared: Shared, Query(query): Query<SourceQuery>) -> Answer<Vec<SourceView>> {
     let mut workspace = shared.lock();
     workspace.remove_source(&query.url)?;
     Ok(Json(workspace.sources()?.into_iter().map(SourceView::from).collect()))
@@ -472,7 +529,7 @@ fn blocking_failed(error: tokio::task::JoinError) -> ApiError {
 /// an update. A source that cannot be read is named with why.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/catalog", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = CatalogView), (status = 404, body = Problem)))]
-async fn catalog(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<CatalogView> {
+async fn catalog(shared: Shared, Path(s): Path<String>) -> Answer<CatalogView> {
     let space = space(&s)?;
     let sources: Vec<aktujo_sdk::Source> = {
         let workspace = shared.lock();
@@ -566,11 +623,7 @@ fn origin(choice: &TemplateChoice) -> Result<aktujo_sdk::TemplateOrigin, ApiErro
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/catalog/plan", request_body = TemplateChoice,
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = PlanView), (status = 404, body = Problem), (status = 502, body = Problem)))]
-async fn plan_template(
-    State(shared): State<Shared>,
-    Path(s): Path<String>,
-    Json(choice): Json<TemplateChoice>,
-) -> Answer<PlanView> {
+async fn plan_template(shared: Shared, Path(s): Path<String>, Json(choice): Json<TemplateChoice>) -> Answer<PlanView> {
     let space = space(&s)?;
     let template = fetched(&shared, &choice.source, &choice.template).await?;
     let plan = shared.lock().plan(&space, origin(&choice)?, &template)?;
@@ -586,11 +639,7 @@ async fn plan_template(
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/catalog/take", request_body = TemplateChoice,
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Imported), (status = 403, body = Problem), (status = 404, body = Problem), (status = 502, body = Problem)))]
-async fn take_template(
-    State(shared): State<Shared>,
-    Path(s): Path<String>,
-    Json(choice): Json<TemplateChoice>,
-) -> Answer<Imported> {
+async fn take_template(shared: Shared, Path(s): Path<String>, Json(choice): Json<TemplateChoice>) -> Answer<Imported> {
     let space = space(&s)?;
     let template = fetched(&shared, &choice.source, &choice.template).await?;
     let choices = choice.choices.iter().map(|(id, c)| (id.clone(), (*c).into())).collect();
@@ -616,14 +665,14 @@ fn watch_views(workspace: &Workspace) -> Result<Vec<WatchView>, ApiError> {
 
 /// The watched folders of this device: whose new files go into which space, and how the last look went.
 #[utoipa::path(get, path = "/api/v1/watches", responses((status = 200, body = Vec<WatchView>)))]
-async fn watches(State(shared): State<Shared>) -> Answer<Vec<WatchView>> {
+async fn watches(shared: Shared) -> Answer<Vec<WatchView>> {
     Ok(Json(watch_views(&shared.lock())?))
 }
 
 /// Watches a folder of this device for a space: its new files are taken in on their own.
 #[utoipa::path(post, path = "/api/v1/watches", request_body = NewWatch,
     responses((status = 200, body = Vec<WatchView>), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
-async fn add_watch(State(shared): State<Shared>, Json(new): Json<NewWatch>) -> Answer<Vec<WatchView>> {
+async fn add_watch(shared: Shared, Json(new): Json<NewWatch>) -> Answer<Vec<WatchView>> {
     let views = {
         let mut workspace = shared.lock();
         let folder = std::path::Path::new(new.folder.trim());
@@ -638,7 +687,7 @@ async fn add_watch(State(shared): State<Shared>, Json(new): Json<NewWatch>) -> A
 /// subfolders are looked at.
 #[utoipa::path(put, path = "/api/v1/watches", request_body = WatchSwitch,
     responses((status = 200, body = Vec<WatchView>), (status = 404, body = Problem)))]
-async fn switch_watch(State(shared): State<Shared>, Json(switch): Json<WatchSwitch>) -> Answer<Vec<WatchView>> {
+async fn switch_watch(shared: Shared, Json(switch): Json<WatchSwitch>) -> Answer<Vec<WatchView>> {
     let views = {
         let mut workspace = shared.lock();
         let folder = std::path::Path::new(&switch.folder);
@@ -652,7 +701,7 @@ async fn switch_watch(State(shared): State<Shared>, Json(switch): Json<WatchSwit
 /// Stops watching a folder; its files and what was taken from it stay.
 #[utoipa::path(delete, path = "/api/v1/watches", params(WatchQuery),
     responses((status = 200, body = Vec<WatchView>), (status = 404, body = Problem)))]
-async fn remove_watch(State(shared): State<Shared>, Query(query): Query<WatchQuery>) -> Answer<Vec<WatchView>> {
+async fn remove_watch(shared: Shared, Query(query): Query<WatchQuery>) -> Answer<Vec<WatchView>> {
     let mut workspace = shared.lock();
     workspace.remove_watch(&space(&query.space)?, std::path::Path::new(&query.folder))?;
     Ok(Json(watch_views(&workspace)?))
@@ -661,7 +710,7 @@ async fn remove_watch(State(shared): State<Shared>, Query(query): Query<WatchQue
 /// Finds documents: with words, the best hits first; without, the newest first.
 #[utoipa::path(post, path = "/api/v1/search", request_body = SearchRequest,
     responses((status = 200, body = Vec<DocumentSummary>), (status = 404, body = Problem), (status = 422, body = Problem)))]
-async fn search(State(shared): State<Shared>, Json(request): Json<SearchRequest>) -> Answer<Vec<DocumentSummary>> {
+async fn search(shared: Shared, Json(request): Json<SearchRequest>) -> Answer<Vec<DocumentSummary>> {
     let query = request.query().ok_or_else(|| not_found("such space"))?;
     let workspace = shared.lock();
     let mut found = Vec::new();
@@ -700,7 +749,7 @@ fn media_type(headers: &HeaderMap) -> &str {
     responses((status = 201, body = AddedView), (status = 200, body = AddedView, description = "the same bytes were there already"),
         (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn add_document(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path(id): Path<String>,
     Query(file): Query<FileName>,
     headers: HeaderMap,
@@ -724,7 +773,7 @@ async fn add_document(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 404, body = Problem)))]
 async fn document(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path((s, d)): Path<(String, String)>,
 ) -> Answer<DocumentView> {
@@ -749,7 +798,7 @@ fn encoded_name(name: &str) -> String {
 /// and the events as they are – aktujo's own open form, readable without it. Nothing in it is encrypted.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/export", params(("space" = String, Path, description = "the space")),
     responses((status = 200, content_type = "application/zip", body = Vec<u8>), (status = 404, body = Problem)))]
-async fn export_space(State(shared): State<Shared>, Path(s): Path<String>) -> Result<Response, ApiError> {
+async fn export_space(shared: Shared, Path(s): Path<String>) -> Result<Response, ApiError> {
     let space = space(&s)?;
     let name = {
         let workspace = shared.lock();
@@ -759,12 +808,11 @@ async fn export_space(State(shared): State<Shared>, Path(s): Path<String>) -> Re
     // Written to a file of its own first – a large space is not held in memory – then sent and removed.
     let random: [u8; 8] = kernoid_base::random();
     let path = std::env::temp_dir().join(format!("aktujo-export-{}.zip", hex::encode(random)));
-    let workspace = shared.workspace.clone();
     let (prefix, target) = (name.clone(), path.clone());
     let written = tokio::task::spawn_blocking(move || -> Result<std::fs::File, AppError> {
         let file = std::fs::File::create(&target)?;
         let mut zip = aktujo_sdk::Zip::new(std::io::BufWriter::new(file), &prefix);
-        let exported = aktujo_sdk::export(&workspace, &space, &mut zip);
+        let exported = aktujo_sdk::export_from(|| shared.lock(), &space, &mut zip);
         let file = zip
             .into_inner()
             .and_then(|out| out.into_inner().map_err(|e| e.into_error()))
@@ -831,7 +879,7 @@ const SHOWN: [&str; 5] = ["application/pdf", "image/png", "image/jpeg", "image/w
         ("number" = usize, Path, description = "the version, the first 1"), Download),
     responses((status = 200, content_type = "application/octet-stream", body = Vec<u8>), (status = 404, body = Problem)))]
 async fn original(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, d, number)): Path<(String, String, usize)>,
     Query(download): Query<Download>,
 ) -> Result<Response, ApiError> {
@@ -870,7 +918,7 @@ async fn original(
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/documents/{document}/text",
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = Vec<PageText>), (status = 404, body = Problem, description = "no document, or not read yet")))]
-async fn text(State(shared): State<Shared>, Path((s, d)): Path<(String, String)>) -> Answer<Vec<PageText>> {
+async fn text(shared: Shared, Path((s, d)): Path<(String, String)>) -> Answer<Vec<PageText>> {
     let (space, id) = ids(&s, &d)?;
     let extraction = shared.lock().read_text(&space, &id)?.ok_or_else(|| not_found("text read yet"))?;
     Ok(Json(
@@ -894,7 +942,7 @@ async fn text(State(shared): State<Shared>, Path((s, d)): Path<(String, String)>
     request_body(content = Vec<u8>, content_type = "application/octet-stream", description = "the file"),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn add_version(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path((s, d)): Path<(String, String)>,
     Query(file): Query<FileName>,
@@ -928,7 +976,7 @@ fn change(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn set_title(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path(path): Path<(String, String)>,
     Json(change_to): Json<TitleChange>,
@@ -941,7 +989,7 @@ async fn set_title(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn set_kind(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path(path): Path<(String, String)>,
     Json(change_to): Json<KindChange>,
@@ -955,7 +1003,7 @@ async fn set_kind(
         ("key" = String, Path, description = "the field")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn set_field(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path((s, d, key)): Path<(String, String, String)>,
     Json(change_to): Json<FieldChange>,
@@ -969,7 +1017,7 @@ async fn set_field(
         ("key" = String, Path, description = "the field")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn clear_field(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path((s, d, key)): Path<(String, String, String)>,
 ) -> Answer<DocumentView> {
@@ -981,7 +1029,7 @@ async fn clear_field(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn trash(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path(path): Path<(String, String)>,
 ) -> Answer<DocumentView> {
@@ -993,7 +1041,7 @@ async fn trash(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn restore(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path(path): Path<(String, String)>,
 ) -> Answer<DocumentView> {
@@ -1005,7 +1053,7 @@ async fn restore(
 /// Gives this device a name people read – the other members of a space see it.
 #[utoipa::path(put, path = "/api/v1/device", request_body = DeviceName,
     responses((status = 204), (status = 422, body = Problem)))]
-async fn set_device_name(State(shared): State<Shared>, Json(new): Json<DeviceName>) -> Result<StatusCode, ApiError> {
+async fn set_device_name(shared: Shared, Json(new): Json<DeviceName>) -> Result<StatusCode, ApiError> {
     shared.lock().set_device_name(&new.name)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1015,11 +1063,7 @@ async fn set_device_name(State(shared): State<Shared>, Json(new): Json<DeviceNam
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/sync/start", request_body = StartSync,
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = RecoveryCodeView), (status = 404, body = Problem), (status = 502, body = Problem)))]
-async fn start_sync(
-    State(shared): State<Shared>,
-    Path(id): Path<String>,
-    Json(start): Json<StartSync>,
-) -> Answer<RecoveryCodeView> {
+async fn start_sync(shared: Shared, Path(id): Path<String>, Json(start): Json<StartSync>) -> Answer<RecoveryCodeView> {
     let space = space(&id)?;
     let code = shared.blocking(move |w| w.start_sync(&space, &start.relay, start.founding_key.as_deref())).await?;
     Ok(Json(RecoveryCodeView { recovery_code: code }))
@@ -1028,7 +1072,7 @@ async fn start_sync(
 /// Synchronises a space now.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/sync", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = SyncReportView), (status = 404, body = Problem), (status = 502, body = Problem)))]
-async fn sync(State(shared): State<Shared>, Path(id): Path<String>) -> Answer<SyncReportView> {
+async fn sync(shared: Shared, Path(id): Path<String>) -> Answer<SyncReportView> {
     let space = space(&id)?;
     Ok(Json(shared.blocking(move |w| w.sync(&space)).await?.into()))
 }
@@ -1039,11 +1083,7 @@ async fn sync(State(shared): State<Shared>, Path(id): Path<String>) -> Answer<Sy
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = InvitationView), (status = 403, body = Problem), (status = 404, body = Problem),
         (status = 502, body = Problem)))]
-async fn invite(
-    State(shared): State<Shared>,
-    Path(id): Path<String>,
-    Json(new): Json<NewInvitation>,
-) -> Answer<InvitationView> {
+async fn invite(shared: Shared, Path(id): Path<String>, Json(new): Json<NewInvitation>) -> Answer<InvitationView> {
     let space = space(&id)?;
     let permissions: Vec<aktujo_sdk::Permission> = new.permissions.into_iter().map(Into::into).collect();
     let invitation = shared.lock().invite(&space, new.another_person, &permissions)?;
@@ -1053,7 +1093,7 @@ async fn invite(
 /// Asks to join a space with an invitation; its documents arrive once a device of the space took this one in.
 #[utoipa::path(post, path = "/api/v1/join", request_body = Join,
     responses((status = 200, body = SpaceView), (status = 422, body = Problem), (status = 502, body = Problem)))]
-async fn join(State(shared): State<Shared>, Json(request): Json<Join>) -> Answer<SpaceView> {
+async fn join(shared: Shared, Json(request): Json<Join>) -> Answer<SpaceView> {
     let space = shared
         .blocking(move |w| {
             let id = w.join(&request.invitation, None)?;
@@ -1066,7 +1106,7 @@ async fn join(State(shared): State<Shared>, Json(request): Json<Join>) -> Answer
 /// Brings a space back to this device with its recovery code, when no other device of it is left.
 #[utoipa::path(post, path = "/api/v1/recover", request_body = Recover,
     responses((status = 200, body = SpaceView), (status = 404, body = Problem), (status = 502, body = Problem)))]
-async fn recover(State(shared): State<Shared>, Json(request): Json<Recover>) -> Answer<SpaceView> {
+async fn recover(shared: Shared, Json(request): Json<Recover>) -> Answer<SpaceView> {
     let id = space(request.space.trim())?;
     let space = shared
         .blocking(move |w| {
@@ -1080,7 +1120,7 @@ async fn recover(State(shared): State<Shared>, Json(request): Json<Recover>) -> 
 /// The persons of a space with their devices.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/members", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Vec<MemberView>), (status = 404, body = Problem), (status = 502, body = Problem)))]
-async fn members(State(shared): State<Shared>, Path(id): Path<String>) -> Answer<Vec<MemberView>> {
+async fn members(shared: Shared, Path(id): Path<String>) -> Answer<Vec<MemberView>> {
     let space = space(&id)?;
     let members = shared.blocking(move |w| w.members(&space)).await?;
     Ok(Json(members.into_iter().map(MemberView::from).collect()))
@@ -1093,7 +1133,7 @@ async fn members(State(shared): State<Shared>, Path(id): Path<String>) -> Answer
         LeavingQuery),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 502, body = Problem)))]
 async fn remove_member(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((id, member)): Path<(String, String)>,
     Query(leaving): Query<LeavingQuery>,
 ) -> Result<StatusCode, ApiError> {
@@ -1136,53 +1176,86 @@ async fn guard(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
-/// The routes of the API under `/api/v1`, with what runs in the background – without the guard, which [`serve`]
-/// puts around everything it serves (and [`router`] around the API alone). The program puts the web app around them
-/// (`aktujo-web`).
-pub fn routes(workspace: Arc<Mutex<Workspace>>, background: Background) -> Router {
-    let shared = Shared { workspace, background, titles: Arc::new(Reader::text_layer()) };
+/// The routes a server has too, below `/api/v1`; each takes a [`Shared`] from the request's extensions.
+#[derive(Debug)]
+pub struct ServerRoutes {
+    /// What is small and answered soon.
+    pub quick: Router,
+    /// What brings or fetches files, or works on them: large bodies – up to [`UPLOAD_MAX`] – and longer waits.
+    pub transfers: Router,
+}
+
+/// The part of the API that is not about a device, for a server: who asks is put before each request
+/// ([`Shared::of`]). Handlers wait for the workspace, so each request needs a thread that may block.
+pub fn server_routes() -> ServerRoutes {
     let document = "/spaces/{space}/documents/{document}";
-    let api = Router::new()
-        .route("/openapi.json", get(openapi_json))
+    let quick = Router::new()
         .route("/status", get(status))
-        .route("/spaces", get(spaces).post(found_space))
+        .route("/spaces", get(spaces))
         .route("/spaces/{space}", put(rename_space))
         .route("/spaces/{space}/kinds", get(kinds).post(add_kind))
         .route("/spaces/{space}/kind-import", post(import_kinds))
-        .route("/sources", get(sources).post(add_source).put(switch_source).delete(remove_source))
+        .route("/sources", get(sources))
         .route("/spaces/{space}/catalog", get(catalog))
         .route("/spaces/{space}/catalog/plan", post(plan_template))
         .route("/spaces/{space}/catalog/take", post(take_template))
-        .route("/spaces/{space}/export", get(export_space))
-        .route("/space-import", post(import_space).layer(DefaultBodyLimit::disable()))
-        .route("/watches", get(watches).post(add_watch).put(switch_watch).delete(remove_watch))
         .route("/spaces/{space}/kinds/{kind}", put(define_kind).delete(remove_kind))
         .route("/search", post(search))
-        .route("/spaces/{space}/documents", post(add_document))
         .route(document, get(self::document))
-        .route(&format!("{document}/versions"), post(add_version))
-        .route(&format!("{document}/versions/{{number}}/file"), get(original))
         .route(&format!("{document}/text"), get(text))
         .route(&format!("{document}/title"), put(set_title))
         .route(&format!("{document}/kind"), put(set_kind))
         .route(&format!("{document}/fields/{{key}}"), put(set_field).delete(clear_field))
         .route(&format!("{document}/trash"), post(trash))
         .route(&format!("{document}/restore"), post(restore))
+        .route("/spaces/{space}/members", get(members));
+    let quick = access::routes(quick);
+    let transfers = Router::new()
+        .route("/spaces/{space}/documents", post(add_document))
+        .route(&format!("{document}/versions"), post(add_version))
+        .route(&format!("{document}/versions/{{number}}/file"), get(original))
+        .route("/spaces/{space}/export", get(export_space));
+    #[cfg(feature = "scan")]
+    let transfers = improving::routes(transfers);
+    ServerRoutes { quick, transfers: transfers.layer(DefaultBodyLimit::max(UPLOAD_MAX)) }
+}
+
+/// What is about a device ([`DeviceDoc`]).
+fn device_routes() -> Router {
+    Router::new()
+        .route("/openapi.json", get(openapi_json))
+        .route("/spaces", post(found_space))
+        .route("/sources", post(add_source).put(switch_source).delete(remove_source))
+        .route("/space-import", post(import_space).layer(DefaultBodyLimit::disable()))
+        .route("/watches", get(watches).post(add_watch).put(switch_watch).delete(remove_watch))
         .route("/device", put(set_device_name))
         .route("/spaces/{space}/sync/start", post(start_sync))
         .route("/spaces/{space}/sync", post(sync))
         .route("/spaces/{space}/invitations", post(invite))
-        .route("/spaces/{space}/members", get(members))
         .route("/spaces/{space}/members/{member}", axum::routing::delete(remove_member))
+        .route("/spaces/{space}/name", put(access::name_me))
+        .route("/spaces/{space}/members/{person}/name", axum::routing::delete(access::erase_name))
         .route("/join", post(join))
-        .route("/recover", post(recover));
-    let api = access::routes(api);
-    #[cfg(feature = "scan")]
-    let api = improving::routes(api);
-    let api = api
-        .fallback(|| async { ApiError(StatusCode::NOT_FOUND, "no such route of the API".into()) })
-        .layer(DefaultBodyLimit::max(UPLOAD_MAX));
-    Router::new().nest("/api/v1", api).with_state(shared)
+        .route("/recover", post(recover))
+}
+
+/// What answers where the API has no route.
+pub async fn no_route() -> ApiError {
+    ApiError(StatusCode::NOT_FOUND, "no such route of the API".into())
+}
+
+/// The routes of the API under `/api/v1`, with what runs in the background – without the guard, which [`serve`]
+/// puts around everything it serves (and [`router`] around the API alone). The program puts the web app around them
+/// (`aktujo-web`).
+pub fn routes(workspace: Arc<Mutex<Workspace>>, background: Background) -> Router {
+    let ServerRoutes { quick, transfers } = server_routes();
+    let api = quick
+        .merge(transfers)
+        .merge(device_routes())
+        .fallback(no_route)
+        .layer(DefaultBodyLimit::max(UPLOAD_MAX))
+        .layer(axum::Extension(Shared::new(workspace, background)));
+    Router::new().nest("/api/v1", api)
 }
 
 /// The API alone, guarded: it answers only requests addressed to this device, and changes only for its own pages.

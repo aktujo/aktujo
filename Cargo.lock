@@ -240,8 +240,10 @@ dependencies = [
 name = "aktujo-server"
 version = "0.6.0"
 dependencies = [
+ "aktujo-api",
  "aktujo-sdk",
  "axum",
+ "futures-executor",
  "jiff",
  "kernoid-accounts",
  "kernoid-config",
@@ -261,6 +263,7 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tower",
  "tracing",
+ "utoipa",
  "uuid",
 ]
 

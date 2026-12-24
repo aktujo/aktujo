@@ -6,6 +6,7 @@
 //! organisation one node ([`Organisation`]) that holds every key of its spaces, answers for whoever asks, and writes
 //! what they do in their name. A server is one process on one database ([`Server::start`]).
 
+mod api;
 mod holder;
 mod lease;
 mod organisations;
@@ -21,6 +22,7 @@ use kernoid_server::embedded::{Embedded, Program};
 use kernoid_server::stores::Stores;
 use tokio_util::sync::CancellationToken;
 
+pub use api::{AddedPerson, NewAccount, PATH, description, openapi};
 pub use organisations::{Organisation, Organisations};
 pub use persons::{Account, Left};
 pub use settings::{Settings, SettingsError};
@@ -113,7 +115,8 @@ impl Server {
 
     /// Everything the server answers.
     pub fn router(&self) -> Router {
-        self.kernoid.router(Router::new())
+        let (quick, transfers) = api::routes(self.kernoid.state().clone(), self.organisations.clone());
+        self.kernoid.router_with(quick, transfers)
     }
 
     /// Serves until the server is shut down, then ends the work in the background and gives the database free.

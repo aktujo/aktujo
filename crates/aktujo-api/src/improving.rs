@@ -4,7 +4,7 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -22,7 +22,7 @@ use crate::{ApiError, DocumentView, Language, Problem, Shared, document_view, id
 pub(crate) struct ScanDoc;
 
 /// These routes on `api`.
-pub(crate) fn routes(api: Router<Shared>) -> Router<Shared> {
+pub(crate) fn routes(api: Router) -> Router {
     let document = "/spaces/{space}/documents/{document}";
     api.route(&format!("{document}/versions/{{number}}/pages"), get(pages))
         .route(&format!("{document}/versions/{{number}}/pages/{{page}}"), get(page))
@@ -177,7 +177,7 @@ fn png(bytes: Vec<u8>) -> Response {
         ("number" = usize, Path, description = "the version, the first 1")),
     responses((status = 200, body = PagesView), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn pages(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, d, number)): Path<(String, String, usize)>,
 ) -> Result<Json<PagesView>, ApiError> {
     let file = file_of(&shared, &s, &d, Some(number))?;
@@ -190,7 +190,7 @@ async fn pages(
         ("number" = usize, Path, description = "the version, the first 1"), ("page" = usize, Path, description = "the page, the first 0"), Width),
     responses((status = 200, content_type = "image/png", body = Vec<u8>), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn page(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, d, number, page)): Path<(String, String, usize, usize)>,
     Query(width): Query<Width>,
 ) -> Result<Response, ApiError> {
@@ -204,7 +204,7 @@ async fn page(
         ("number" = usize, Path, description = "the version, the first 1"), ("page" = usize, Path, description = "the page, the first 0")),
     responses((status = 200, body = CornersView), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn corners(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, d, number, page)): Path<(String, String, usize, usize)>,
 ) -> Result<Json<CornersView>, ApiError> {
     let file = file_of(&shared, &s, &d, Some(number))?;
@@ -217,7 +217,7 @@ async fn corners(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document"), PreviewQuery),
     responses((status = 200, content_type = "image/png", body = Vec<u8>), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn preview(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, d)): Path<(String, String)>,
     Query(query): Query<PreviewQuery>,
     Json(view): Json<ImproveView>,
@@ -232,7 +232,7 @@ async fn preview(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn improve(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path((s, d)): Path<(String, String)>,
     Json(view): Json<ImproveView>,
@@ -254,7 +254,7 @@ async fn improve(
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn combine(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path(s): Path<String>,
     Json(request): Json<Combine>,

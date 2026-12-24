@@ -33,6 +33,17 @@ pub struct StatusView {
     pub reading_problem: Option<String>,
     /// The name people read for this device, if it was given one.
     pub device_name: Option<String>,
+    /// Who is signed in – at a server for many people; none where the program is one person's.
+    pub account: Option<AccountView>,
+}
+
+/// An account of a server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AccountView {
+    /// The name people read.
+    pub name: String,
+    /// What it signs in with.
+    pub address: String,
 }
 
 /// A space.

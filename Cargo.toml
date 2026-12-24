@@ -50,6 +50,7 @@ aktujo-extract-det = "1.0.0"
 aktujo-extract-latin = "1.0.0"
 anyhow = "1.0.104"
 axum = "0.8.9"
+futures-executor = "0.3.34"
 futures-util = { version = "0.3.34", default-features = false }
 hayro = "0.8.0"
 hkdf = "0.13.0"
