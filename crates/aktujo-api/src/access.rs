@@ -5,7 +5,7 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::Path,
     http::StatusCode,
     routing::{delete, get, post, put},
 };
@@ -49,8 +49,6 @@ use crate::{Answer, ApiError, DocumentView, Language, Problem, Shared, ValueView
         give_role,
         settings,
         set_settings,
-        name_me,
-        erase_name,
         groups,
         make_group,
         change_group,
@@ -569,7 +567,7 @@ fn group_view(group: &aktujo_sdk::GroupView) -> GroupApiView {
 /// The folders of a space this device can read.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/folders", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Vec<FolderApiView>), (status = 404, body = Problem)))]
-async fn folders(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<Vec<FolderApiView>> {
+async fn folders(shared: Shared, Path(s): Path<String>) -> Answer<Vec<FolderApiView>> {
     let space = space(&s)?;
     let workspace = shared.lock();
     let mut views = Vec::new();
@@ -583,11 +581,7 @@ async fn folders(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/folders", request_body = NewFolder,
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = FolderApiView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
-async fn make_folder(
-    State(shared): State<Shared>,
-    Path(s): Path<String>,
-    Json(new): Json<NewFolder>,
-) -> Answer<FolderApiView> {
+async fn make_folder(shared: Shared, Path(s): Path<String>, Json(new): Json<NewFolder>) -> Answer<FolderApiView> {
     let space = space(&s)?;
     let owner = owner(new.owner.as_deref().unwrap_or("space"))?;
     let inside = new.inside.as_deref().map(|f| stream(f, "such folder")).transpose()?;
@@ -602,7 +596,7 @@ async fn make_folder(
     params(("space" = String, Path, description = "the space"), ("folder" = String, Path, description = "the folder")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn change_folder(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, f)): Path<(String, String)>,
     Json(new): Json<FolderName>,
 ) -> Result<StatusCode, ApiError> {
@@ -616,7 +610,7 @@ async fn change_folder(
     params(("space" = String, Path, description = "the space"), ("folder" = String, Path, description = "the folder")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn set_folder_settings(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, f)): Path<(String, String)>,
     Json(new): Json<FolderSettingsView>,
 ) -> Result<StatusCode, ApiError> {
@@ -630,10 +624,7 @@ async fn set_folder_settings(
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/folders/{folder}",
     params(("space" = String, Path, description = "the space"), ("folder" = String, Path, description = "the folder")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn remove_folder(
-    State(shared): State<Shared>,
-    Path((s, f)): Path<(String, String)>,
-) -> Result<StatusCode, ApiError> {
+async fn remove_folder(shared: Shared, Path((s, f)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     shared.lock().remove_folder(&space(&s)?, &stream(&f, "such folder")?)?;
     shared.changed();
     Ok(StatusCode::NO_CONTENT)
@@ -644,7 +635,7 @@ async fn remove_folder(
     params(("space" = String, Path, description = "the space"), ("folder" = String, Path, description = "the folder to place into")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn place_folder(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, f)): Path<(String, String)>,
     Json(choice): Json<FolderChoice>,
 ) -> Result<StatusCode, ApiError> {
@@ -660,7 +651,7 @@ async fn place_folder(
         ("inner" = String, Path, description = "the folder to take out")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn unplace_folder(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, f, inner)): Path<(String, String, String)>,
 ) -> Result<StatusCode, ApiError> {
     shared.lock().unplace(&space(&s)?, &stream(&inner, "such folder")?, &stream(&f, "such folder")?)?;
@@ -673,7 +664,7 @@ async fn unplace_folder(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn file_document(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path(path): Path<(String, String)>,
     Json(choice): Json<FolderChoice>,
@@ -688,7 +679,7 @@ async fn file_document(
         ("folder" = String, Path, description = "the folder")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn unfile_document(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path((s, d, f)): Path<(String, String, String)>,
 ) -> Answer<DocumentView> {
@@ -703,7 +694,7 @@ async fn unfile_document(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn set_owner(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path(path): Path<(String, String)>,
     Json(new): Json<OwnerChange>,
@@ -717,7 +708,7 @@ async fn set_owner(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn set_audience(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path(path): Path<(String, String)>,
     Json(new): Json<AudienceView>,
@@ -733,7 +724,7 @@ async fn set_audience(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn lock(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path(path): Path<(String, String)>,
     Json(new): Json<NewLock>,
@@ -747,7 +738,7 @@ async fn lock(
         ("lock" = String, Path, description = "the lock")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn unlock(
-    State(shared): State<Shared>,
+    shared: Shared,
     Language(language): Language,
     Path((s, d, lock)): Path<(String, String, String)>,
 ) -> Answer<DocumentView> {
@@ -759,10 +750,7 @@ async fn unlock(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document"),
         ("revision" = String, Path, description = "the hash of the revision, `sha256:…`")),
     responses((status = 200, body = RevisionView), (status = 404, body = Problem)))]
-async fn revision(
-    State(shared): State<Shared>,
-    Path((s, d, r)): Path<(String, String, String)>,
-) -> Answer<RevisionView> {
+async fn revision(shared: Shared, Path((s, d, r)): Path<(String, String, String)>) -> Answer<RevisionView> {
     let (space, id) = ids(&s, &d)?;
     let hash = r.parse().map_err(|_| not_found("such revision"))?;
     let revision = shared.lock().revision(&space, &id, &hash)?;
@@ -792,7 +780,7 @@ async fn revision(
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/documents/{document}/purge",
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn purge(State(shared): State<Shared>, Path((s, d)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
+async fn purge(shared: Shared, Path((s, d)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     let (space, id) = ids(&s, &d)?;
     shared.lock().purge(&space, &id)?;
     shared.changed();
@@ -822,10 +810,7 @@ fn make(shared: &Shared, space: &SpaceId, target: &Target, new: NewLink) -> Answ
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/documents/{document}/links",
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = Vec<LinkApiView>), (status = 404, body = Problem)))]
-async fn document_links(
-    State(shared): State<Shared>,
-    Path((s, d)): Path<(String, String)>,
-) -> Answer<Vec<LinkApiView>> {
+async fn document_links(shared: Shared, Path((s, d)): Path<(String, String)>) -> Answer<Vec<LinkApiView>> {
     let (space, id) = ids(&s, &d)?;
     links_of(&shared, &space, &Target::Document(id))
 }
@@ -835,7 +820,7 @@ async fn document_links(
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = LinkApiView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn make_document_link(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, d)): Path<(String, String)>,
     Json(new): Json<NewLink>,
 ) -> Answer<LinkApiView> {
@@ -847,7 +832,7 @@ async fn make_document_link(
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/folders/{folder}/links",
     params(("space" = String, Path, description = "the space"), ("folder" = String, Path, description = "the folder")),
     responses((status = 200, body = Vec<LinkApiView>), (status = 404, body = Problem)))]
-async fn folder_links(State(shared): State<Shared>, Path((s, f)): Path<(String, String)>) -> Answer<Vec<LinkApiView>> {
+async fn folder_links(shared: Shared, Path((s, f)): Path<(String, String)>) -> Answer<Vec<LinkApiView>> {
     links_of(&shared, &space(&s)?, &Target::Folder(stream(&f, "such folder")?))
 }
 
@@ -856,7 +841,7 @@ async fn folder_links(State(shared): State<Shared>, Path((s, f)): Path<(String, 
     params(("space" = String, Path, description = "the space"), ("folder" = String, Path, description = "the folder")),
     responses((status = 200, body = LinkApiView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn make_folder_link(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, f)): Path<(String, String)>,
     Json(new): Json<NewLink>,
 ) -> Answer<LinkApiView> {
@@ -867,10 +852,7 @@ async fn make_folder_link(
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/links/{link}",
     params(("space" = String, Path, description = "the space"), ("link" = String, Path, description = "the link")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn revoke_link(
-    State(shared): State<Shared>,
-    Path((s, link)): Path<(String, String)>,
-) -> Result<StatusCode, ApiError> {
+async fn revoke_link(shared: Shared, Path((s, link)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     shared.lock().revoke_link(&space(&s)?, &link)?;
     shared.changed();
     Ok(StatusCode::NO_CONTENT)
@@ -881,7 +863,7 @@ async fn revoke_link(
 /// The roles of a space and what this device's person may do.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/roles", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = RolesView), (status = 404, body = Problem)))]
-async fn roles(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<RolesView> {
+async fn roles(shared: Shared, Path(s): Path<String>) -> Answer<RolesView> {
     let space = space(&s)?;
     let workspace = shared.lock();
     let roles = workspace.roles(&space)?.iter().map(role_view).collect::<Result<_, _>>()?;
@@ -894,7 +876,7 @@ async fn roles(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<Ro
     params(("space" = String, Path, description = "the space"), ("role" = String, Path, description = "the role")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn define_role(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, r)): Path<(String, String)>,
     Json(new): Json<RoleView>,
 ) -> Result<StatusCode, ApiError> {
@@ -909,10 +891,7 @@ async fn define_role(
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/roles/{role}",
     params(("space" = String, Path, description = "the space"), ("role" = String, Path, description = "the role")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn remove_role(
-    State(shared): State<Shared>,
-    Path((s, r)): Path<(String, String)>,
-) -> Result<StatusCode, ApiError> {
+async fn remove_role(shared: Shared, Path((s, r)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     shared.lock().remove_role(&space(&s)?, &r)?;
     shared.changed();
     Ok(StatusCode::NO_CONTENT)
@@ -923,7 +902,7 @@ async fn remove_role(
     params(("space" = String, Path, description = "the space"), ("person" = String, Path, description = "the person")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn give_role(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, p)): Path<(String, String)>,
     Json(choice): Json<RoleChoice>,
 ) -> Result<StatusCode, ApiError> {
@@ -935,7 +914,7 @@ async fn give_role(
 /// The settings of a space.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/settings", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = SettingsView), (status = 404, body = Problem)))]
-async fn settings(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<SettingsView> {
+async fn settings(shared: Shared, Path(s): Path<String>) -> Answer<SettingsView> {
     Ok(Json(mirror(&shared.lock().settings(&space(&s)?)?)?))
 }
 
@@ -944,7 +923,7 @@ async fn settings(State(shared): State<Shared>, Path(s): Path<String>) -> Answer
     params(("space" = String, Path, description = "the space")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn set_settings(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path(s): Path<String>,
     Json(new): Json<SettingsView>,
 ) -> Result<StatusCode, ApiError> {
@@ -958,8 +937,8 @@ async fn set_settings(
 #[utoipa::path(put, path = "/api/v1/spaces/{space}/name", request_body = PersonName,
     params(("space" = String, Path, description = "the space")),
     responses((status = 204), (status = 404, body = Problem), (status = 422, body = Problem)))]
-async fn name_me(
-    State(shared): State<Shared>,
+pub(crate) async fn name_me(
+    shared: Shared,
     Path(s): Path<String>,
     Json(new): Json<PersonName>,
 ) -> Result<StatusCode, ApiError> {
@@ -972,10 +951,7 @@ async fn name_me(
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/members/{person}/name",
     params(("space" = String, Path, description = "the space"), ("person" = String, Path, description = "the person")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn erase_name(
-    State(shared): State<Shared>,
-    Path((s, p)): Path<(String, String)>,
-) -> Result<StatusCode, ApiError> {
+pub(crate) async fn erase_name(shared: Shared, Path((s, p)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     shared.lock().erase_name(&space(&s)?, &person(&p)?)?;
     shared.changed();
     Ok(StatusCode::NO_CONTENT)
@@ -986,7 +962,7 @@ async fn erase_name(
 /// The groups of a space this device sees.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/groups", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Vec<GroupApiView>), (status = 404, body = Problem)))]
-async fn groups(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<Vec<GroupApiView>> {
+async fn groups(shared: Shared, Path(s): Path<String>) -> Answer<Vec<GroupApiView>> {
     Ok(Json(shared.lock().groups(&space(&s)?)?.into_iter().map(group_view).collect()))
 }
 
@@ -994,11 +970,7 @@ async fn groups(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<V
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/groups", request_body = NewGroup,
     params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = GroupApiView), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
-async fn make_group(
-    State(shared): State<Shared>,
-    Path(s): Path<String>,
-    Json(new): Json<NewGroup>,
-) -> Answer<GroupApiView> {
+async fn make_group(shared: Shared, Path(s): Path<String>, Json(new): Json<NewGroup>) -> Answer<GroupApiView> {
     let space = space(&s)?;
     let persons = new.persons.iter().map(|p| person(p)).collect::<Result<Vec<_>, _>>()?;
     let mut workspace = shared.lock();
@@ -1012,7 +984,7 @@ async fn make_group(
     params(("space" = String, Path, description = "the space"), ("group" = String, Path, description = "the group")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn change_group(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, g)): Path<(String, String)>,
     Json(change_to): Json<GroupChange>,
 ) -> Result<StatusCode, ApiError> {
@@ -1032,10 +1004,7 @@ async fn change_group(
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/groups/{group}",
     params(("space" = String, Path, description = "the space"), ("group" = String, Path, description = "the group")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn remove_group(
-    State(shared): State<Shared>,
-    Path((s, g)): Path<(String, String)>,
-) -> Result<StatusCode, ApiError> {
+async fn remove_group(shared: Shared, Path((s, g)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     shared.lock().remove_group(&space(&s)?, &stream(&g, "such group")?)?;
     shared.changed();
     Ok(StatusCode::NO_CONTENT)
@@ -1046,7 +1015,7 @@ async fn remove_group(
     params(("space" = String, Path, description = "the space"), ("group" = String, Path, description = "the group")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn add_to_group(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, g)): Path<(String, String)>,
     Json(choice): Json<PersonChoice>,
 ) -> Result<StatusCode, ApiError> {
@@ -1061,7 +1030,7 @@ async fn add_to_group(
         ("person" = String, Path, description = "the person")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn remove_from_group(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, g, p)): Path<(String, String, String)>,
 ) -> Result<StatusCode, ApiError> {
     shared.lock().remove_from_group(&space(&s)?, &stream(&g, "such group")?, &person(&p)?)?;
@@ -1074,7 +1043,7 @@ async fn remove_from_group(
 /// The lock rules of a space.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/lock-rules", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Vec<LockRuleView>), (status = 404, body = Problem)))]
-async fn lock_rules(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<Vec<LockRuleView>> {
+async fn lock_rules(shared: Shared, Path(s): Path<String>) -> Answer<Vec<LockRuleView>> {
     let rules = shared.lock().lock_rules(&space(&s)?)?;
     Ok(Json(rules.iter().map(mirror).collect::<Result<_, _>>()?))
 }
@@ -1084,7 +1053,7 @@ async fn lock_rules(State(shared): State<Shared>, Path(s): Path<String>) -> Answ
     params(("space" = String, Path, description = "the space"), ("rule" = String, Path, description = "the rule")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn define_lock_rule(
-    State(shared): State<Shared>,
+    shared: Shared,
     Path((s, r)): Path<(String, String)>,
     Json(new): Json<LockRuleView>,
 ) -> Result<StatusCode, ApiError> {
@@ -1099,10 +1068,7 @@ async fn define_lock_rule(
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/lock-rules/{rule}",
     params(("space" = String, Path, description = "the space"), ("rule" = String, Path, description = "the rule")),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
-async fn remove_lock_rule(
-    State(shared): State<Shared>,
-    Path((s, r)): Path<(String, String)>,
-) -> Result<StatusCode, ApiError> {
+async fn remove_lock_rule(shared: Shared, Path((s, r)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     shared.lock().remove_lock_rule(&space(&s)?, &r)?;
     shared.changed();
     Ok(StatusCode::NO_CONTENT)
@@ -1111,7 +1077,7 @@ async fn remove_lock_rule(
 /// What is due today under the rules of a space.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/due", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Vec<DueView>), (status = 404, body = Problem)))]
-async fn due(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<Vec<DueView>> {
+async fn due(shared: Shared, Path(s): Path<String>) -> Answer<Vec<DueView>> {
     let due = shared.lock().due(&space(&s)?)?;
     Ok(Json(
         due.into_iter()
@@ -1138,7 +1104,7 @@ async fn due(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<Vec<
 /// Writes what is due and this device may write.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/due", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = AppliedView), (status = 404, body = Problem)))]
-async fn apply_rules(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<AppliedView> {
+async fn apply_rules(shared: Shared, Path(s): Path<String>) -> Answer<AppliedView> {
     let applied = shared.lock().apply_rules(&space(&s)?)?;
     shared.changed();
     let ids = |list: Vec<DocumentId>| list.into_iter().map(|d| d.to_string()).collect();
@@ -1148,12 +1114,12 @@ async fn apply_rules(State(shared): State<Shared>, Path(s): Path<String>) -> Ans
 /// What was written but refused – by a lock or for want of a right – for people to look at.
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/conflicts", params(("space" = String, Path, description = "the space")),
     responses((status = 200, body = Vec<String>), (status = 404, body = Problem)))]
-async fn conflicts(State(shared): State<Shared>, Path(s): Path<String>) -> Answer<Vec<String>> {
+async fn conflicts(shared: Shared, Path(s): Path<String>) -> Answer<Vec<String>> {
     Ok(Json(shared.lock().conflicts(&space(&s)?)?))
 }
 
 /// These routes, added to the API's.
-pub(crate) fn routes(api: Router<Shared>) -> Router<Shared> {
+pub(crate) fn routes(api: Router) -> Router {
     let document = "/spaces/{space}/documents/{document}";
     let folder = "/spaces/{space}/folders/{folder}";
     api.route("/spaces/{space}/folders", get(folders).post(make_folder))
@@ -1175,9 +1141,7 @@ pub(crate) fn routes(api: Router<Shared>) -> Router<Shared> {
         .route("/spaces/{space}/roles", get(roles))
         .route("/spaces/{space}/roles/{role}", put(define_role).delete(remove_role))
         .route("/spaces/{space}/members/{person}/role", put(give_role))
-        .route("/spaces/{space}/members/{person}/name", delete(erase_name))
         .route("/spaces/{space}/settings", get(settings).put(set_settings))
-        .route("/spaces/{space}/name", put(name_me))
         .route("/spaces/{space}/groups", get(groups).post(make_group))
         .route("/spaces/{space}/groups/{group}", put(change_group).delete(remove_group))
         .route("/spaces/{space}/groups/{group}/persons", post(add_to_group))

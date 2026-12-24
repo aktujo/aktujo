@@ -198,13 +198,18 @@ impl Workspace {
         Ok(space)
     }
 
+    /// Whether who asks may add persons to a space.
+    pub fn may_add_persons(&self, space: &SpaceId) -> Result<(), AppError> {
+        self.may(space, Right::Members)?;
+        self.may(space, Right::Roles)
+    }
+
     /// Adds a person to a space without asking them, with a name – erasable, in a stream of its own – and a role. For
     /// the accounts of a server: the person has no device yet; a recovery code for the first one is kept with the space.
     /// Needs `members` and `roles`.
     pub fn add_person(&mut self, space: &SpaceId, name: &str, role: &str) -> Result<PersonId, AppError> {
         aktujo_core::access::name(name)?;
-        self.may(space, Right::Members)?;
-        self.may(space, Right::Roles)?;
+        self.may_add_persons(space)?;
         let Some(rights) = self.view(space)?.access.roles().get(role).map(|role| role.rights.clone()) else {
             return Err(AppError::NotFound(format!("no role {role:?}")));
         };

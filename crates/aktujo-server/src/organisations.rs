@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+use aktujo_api::{Background, Shared};
 use aktujo_sdk::{AppError, FileKeys, KeyStore, Reader, SpaceId, Syncer, Worker, Workspace};
 use kernoid_accounts::Identity;
 use kernoid_crypt::seal::Key;
@@ -45,6 +46,7 @@ pub struct Organisation {
     workspace: Arc<Mutex<Workspace>>,
     worker: Arc<Worker>,
     syncer: Arc<Syncer>,
+    api: Shared,
 }
 
 impl Organisation {
@@ -63,6 +65,11 @@ impl Organisation {
 
     pub fn syncer(&self) -> &Arc<Syncer> {
         &self.syncer
+    }
+
+    /// What the API works with, for nobody yet.
+    pub(crate) fn api(&self) -> &Shared {
+        &self.api
     }
 
     /// The workspace as the server itself – also after a thread panicked while holding it: every command leaves it whole
@@ -200,9 +207,15 @@ impl Organisations {
         let (name, db, runtime) = (name.to_owned(), self.db.clone(), self.runtime.clone());
         let opened = tokio::task::spawn_blocking(move || {
             let workspace = Arc::new(Mutex::new(Workspace::on_server(Box::new(node), transport, DEVICE)?));
+            let ocr = reader.ocr();
             let worker = Arc::new(Worker::start(workspace.clone(), reader));
             let syncer = Arc::new(Syncer::start(workspace.clone(), Some(worker.clone()), SYNC_EVERY));
-            Ok::<_, AppError>(Organisation { name, db, runtime, relay, founder, relay_url, workspace, worker, syncer })
+            let background =
+                Background { worker: Some(worker.clone()), syncer: Some(syncer.clone()), watcher: None, ocr };
+            let api = Shared::new(workspace.clone(), background);
+            let organisation =
+                Organisation { name, db, runtime, relay, founder, relay_url, workspace, worker, syncer, api };
+            Ok::<_, AppError>(organisation)
         });
         Ok(opened.await??)
     }

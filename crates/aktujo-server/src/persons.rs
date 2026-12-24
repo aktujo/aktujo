@@ -49,8 +49,8 @@ impl Organisation {
         rows.iter().map(|row| Ok((id(row.get("space")?)?, id(row.get("person")?)?))).collect()
     }
 
-    /// The workspace as an account sees it, and writing as its persons – whose names are the account's.
-    pub fn act_as(&self, account: &Account) -> Result<Acting<MutexGuard<'_, Workspace>>> {
+    /// The persons an account is, each with the name the account has now.
+    pub(crate) fn seen_by(&self, account: &Account) -> Result<Persons> {
         let persons = self.persons(&account.id)?;
         let mut workspace = self.lock();
         let name = account.person_name();
@@ -60,7 +60,13 @@ impl Organisation {
                 tracing::warn!(%space, %error, "a person's name was not brought up to date");
             }
         }
-        Ok(Acting::new(workspace, Some(persons)))
+        Ok(persons)
+    }
+
+    /// The workspace as an account sees it, and writing as its persons – whose names are the account's.
+    pub fn act_as(&self, account: &Account) -> Result<Acting<MutexGuard<'_, Workspace>>> {
+        let persons = self.seen_by(account)?;
+        Ok(Acting::new(self.lock(), Some(persons)))
     }
 
     /// Founds a space for an account, which becomes its first admin.

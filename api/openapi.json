@@ -4267,7 +4267,9 @@
     },
     "/api/v1/spaces/{space}/members/{person}/name": {
       "delete": {
-        "tags": [],
+        "tags": [
+          "access"
+        ],
         "summary": "Erases a person's name for good: their own, or – with `members` – anyone's.",
         "operationId": "erase_name",
         "parameters": [
@@ -4373,7 +4375,9 @@
     },
     "/api/v1/spaces/{space}/name": {
       "put": {
-        "tags": [],
+        "tags": [
+          "access"
+        ],
         "summary": "Gives the person of this device a name the others read – erasable later.",
         "operationId": "name_me",
         "parameters": [
@@ -4953,6 +4957,24 @@
   },
   "components": {
     "schemas": {
+      "AccountView": {
+        "type": "object",
+        "description": "An account of a server.",
+        "required": [
+          "name",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "What it signs in with."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name people read."
+          }
+        }
+      },
       "AddedView": {
         "type": "object",
         "description": "What adding a file did.",
@@ -7397,6 +7419,17 @@
           "improve"
         ],
         "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountView",
+                "description": "Who is signed in – at a server for many people; none where the program is one person's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "device": {
             "type": "string",
             "description": "The device name this data folder writes under."
