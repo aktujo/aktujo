@@ -208,13 +208,13 @@ fn audiences_groups_locks_and_purges_reach_every_device() {
 
     // A guest link to the part, and a purge that reaches every device.
     let link = laptop.make_link(&space, &Target::Document(part.clone()), false, None, None, false).unwrap();
-    assert!(laptop.guest(&link.link.id, &link.link.secret, None).is_ok());
+    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_sdk::Pass::None).is_ok());
     laptop.trash(&space, &part).unwrap();
     laptop.purge(&space, &part).unwrap();
     laptop.sync(&space).unwrap();
     pupil.sync(&space).unwrap();
     assert_eq!(titles(&pupil, &space), ["Notice"], "the part is purged there too");
-    assert!(laptop.guest(&link.link.id, &link.link.secret, None).is_err());
+    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_sdk::Pass::None).is_err());
 }
 
 /// A role given later is what the relay lets the person's devices do, too – and what was written before keeps the

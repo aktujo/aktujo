@@ -153,7 +153,7 @@ fn folders_groups_and_links_are_seen_by_those_they_are_shown_to() {
 
     // A guest link is not a person's: the server answers it for whoever has it.
     let secret = link.path().rsplit('/').next().unwrap().to_owned();
-    assert_eq!(server.workspace.guest(&link.link.id, &secret, None).unwrap().documents.len(), 1);
+    assert_eq!(server.workspace.guest(&link.link.id, &secret, aktujo_sdk::Pass::None).unwrap().documents.len(), 1);
 
     server.act(&ada).list_group(&space, &choir, true).unwrap();
     let as_eve = server.act(&eve);

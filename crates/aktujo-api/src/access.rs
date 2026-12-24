@@ -394,7 +394,8 @@ pub struct RevisionFile {
 pub struct LinkApiView {
     /// Its identity.
     pub id: String,
-    /// Its address on a server of the space that serves guests (`aktujo serve --guests`): `/g/<id>/<secret>`.
+    /// The path of its address on a server of the space that serves guests: `/g/<id>/<secret>` at the address of
+    /// `aktujo serve --guests`; a server for many people has it below a path of its own.
     pub path: String,
     /// The revision it shows, `sha256:…`; none: always the current one.
     pub revision: Option<String>,
@@ -410,11 +411,11 @@ pub struct LinkApiView {
     pub made: u64,
 }
 
-impl From<&aktujo_sdk::LinkView> for LinkApiView {
-    fn from(link: &aktujo_sdk::LinkView) -> Self {
+impl LinkApiView {
+    fn of(shared: &Shared, link: &aktujo_sdk::LinkView) -> Self {
         LinkApiView {
             id: link.link.id.clone(),
-            path: link.path(),
+            path: format!("{}{}", shared.links, link.path()),
             revision: match &link.link.shows {
                 aktujo_sdk::Shows::Current => None,
                 aktujo_sdk::Shows::Revision { revision } => Some(revision.to_string()),
@@ -790,7 +791,7 @@ async fn purge(shared: Shared, Path((s, d)): Path<(String, String)>) -> Result<S
 // Guest links
 
 fn links_of(shared: &Shared, space: &SpaceId, target: &Target) -> Answer<Vec<LinkApiView>> {
-    Ok(Json(shared.lock().links(space, target)?.into_iter().map(LinkApiView::from).collect()))
+    Ok(Json(shared.lock().links(space, target)?.into_iter().map(|link| LinkApiView::of(shared, link)).collect()))
 }
 
 fn make(shared: &Shared, space: &SpaceId, target: &Target, new: NewLink) -> Answer<LinkApiView> {
@@ -803,7 +804,7 @@ fn make(shared: &Shared, space: &SpaceId, target: &Target, new: NewLink) -> Answ
         new.download,
     )?;
     shared.changed();
-    Ok(Json(LinkApiView::from(&link)))
+    Ok(Json(LinkApiView::of(shared, &link)))
 }
 
 /// The guest links of a document.

@@ -10,7 +10,7 @@ use std::{
 
 use aktujo_api::{Background, Shared};
 use aktujo_sdk::{AppError, FileKeys, KeyStore, Reader, SpaceId, Syncer, Worker, Workspace};
-use kernoid_accounts::Identity;
+use kernoid_accounts::{Identity, IdentityError};
 use kernoid_crypt::seal::Key;
 use kernoid_db::{Db, Object};
 use kernoid_platform::privacy::kernoid_privacy::holder::Subject;
@@ -23,7 +23,7 @@ use kernoid_spaces::transport::Transport;
 use tokio::runtime::Handle;
 use uuid::Uuid;
 
-use crate::{Result, ServerError, Settings, tables};
+use crate::{Result, ServerError, Settings, guests, tables};
 
 /// The scheme of aktujo's spaces at a relay, and the path below which it is reached.
 const SCHEME: &str = "aktujo";
@@ -147,6 +147,24 @@ impl Organisations {
         self.get(name).await.map(Some)
     }
 
+    /// The organisation of a tenant whose guest links are answered: it has been here, and is not deactivated.
+    pub(crate) async fn with_guests(&self, name: &str) -> Result<Option<Arc<Organisation>>> {
+        let Ok(tenant) = name.parse::<Uuid>() else { return Ok(None) };
+        // One spelling only.
+        if tenant.to_string() != name || self.db.get(tables::organisations().at([name])).await?.is_none() {
+            return Ok(None);
+        }
+        let active = async {
+            let instance = self.identity.tenant_instance(tenant).await?;
+            Ok(self.identity.tenant(instance, tenant).await?.state.active)
+        };
+        match active.await {
+            Ok(true) => self.get(name).await.map(Some),
+            Ok(false) | Err(IdentityError::NotFound(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub(crate) fn identity(&self) -> &Identity {
         &self.identity
     }
@@ -212,7 +230,7 @@ impl Organisations {
             let syncer = Arc::new(Syncer::start(workspace.clone(), Some(worker.clone()), SYNC_EVERY));
             let background =
                 Background { worker: Some(worker.clone()), syncer: Some(syncer.clone()), watcher: None, ocr };
-            let api = Shared::new(workspace.clone(), background);
+            let api = Shared::new(workspace.clone(), background).with_links_below(&guests::path(&name));
             let organisation =
                 Organisation { name, db, runtime, relay, founder, relay_url, workspace, worker, syncer, api };
             Ok::<_, AppError>(organisation)
