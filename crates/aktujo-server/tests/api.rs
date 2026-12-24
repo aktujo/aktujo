@@ -33,7 +33,7 @@ async fn two_accounts_in_one_space() {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
     let (_, status) = ask("GET", "/status", &ada, Value::Null).await;
-    assert_eq!(status["account"], json!({"name": "Ada", "address": "ada@one.example"}));
+    assert_eq!(status["account"], json!({"managed_at": "/app/", "name": "Ada", "address": "ada@one.example"}));
 
     let (status, library) = ask("POST", "/spaces", &ada, json!({"name": "Library"})).await;
     assert_eq!(status, StatusCode::CREATED, "{library}");

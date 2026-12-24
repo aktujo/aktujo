@@ -4,7 +4,7 @@
 
 use kernoid_accounts::{Address, DomainName, bootstrap::Bootstrap};
 
-use crate::{Result, Settings, prepare};
+use crate::{Accounts, Result, ServerError, Settings, prepare};
 
 /// Who changes are written by that the operator makes.
 const OPERATOR: &str = "operator";
@@ -31,6 +31,7 @@ pub struct Made {
 
 /// Makes the tables and sets up what `first` says, for the host of `public_url`.
 pub async fn set_up(settings: &Settings, first: First) -> Result<Made> {
+    let Accounts::Kernoid(config) = &settings.accounts else { return Err(ServerError::Elsewhere) };
     let administrator = Address::parse(&first.administrator)?;
     let (local, domain) = administrator.as_str().split_once('@').unwrap_or_default();
     let domain = DomainName::parse(domain)?;
@@ -46,7 +47,7 @@ pub async fn set_up(settings: &Settings, first: First) -> Result<Made> {
         link: None,
         service: None,
     };
-    let stores = prepare(settings).await?;
+    let stores = prepare(config).await?;
     let done = stores.identity().bootstrap(wanted, OPERATOR).await?;
     let link = done.link.map(|link| link.url(&format!("{}/login", settings.public_url)));
     stores.db.close().await;

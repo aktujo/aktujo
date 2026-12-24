@@ -230,8 +230,12 @@
   {#if !atServer}<span class="tagline">{t("tagline")}</span>{/if}
   {#if account}
     <span class="account">
-      <a href="/app/" title={account.address}>{account.name || account.address}</a>
-      <button type="button" class="link" onclick={signOut}>{t("account.signOut")}</button>
+      {#if account.managed_at}
+        <a href={account.managed_at} title={account.address}>{account.name || account.address}</a>
+      {:else}
+        <span title={account.address}>{account.name || account.address}</span>
+      {/if}
+      <button type="button" class="link" onclick={() => account && signOut(account)}>{t("account.signOut")}</button>
     </span>
   {/if}
   <div class="theme" role="group" aria-label={t("theme")}>
@@ -276,6 +280,7 @@
 {#if settings}
   <main class="first">
     <Settings
+      managedAt={account?.managed_at ?? null}
       onclose={() => (settings = false)}
       onjoined={async (id) => {
         settings = false;

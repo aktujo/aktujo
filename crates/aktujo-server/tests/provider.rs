@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! A server whose accounts are at an OpenID provider – one in the test –, with everything in one folder: signing in,
+//! two accounts in one space, rights, guest links, and signing out.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+use aktujo_server::{First, Server, ServerError, Settings};
+use axum::{
+    Form, Json, Router,
+    body::Body,
+    extract::State,
+    http::{HeaderMap, Request, StatusCode, header},
+    routing::{get, post},
+};
+use kernoid_codec::percent::form;
+use kernoid_crypt::{
+    jose,
+    signing::{Algorithm, SigningKey},
+};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const ORIGIN: &str = "https://docs.example.org";
+const CLIENT: &str = "aktujo";
+const SPACES: &str = "/aktujo/api/v1/spaces";
+
+/// Someone with an account at the provider.
+#[derive(Clone)]
+struct Someone {
+    subject: &'static str,
+    name: &'static str,
+    roles: Value,
+    tenant: Option<&'static str>,
+}
+
+fn someone(subject: &'static str, name: &'static str) -> Someone {
+    Someone { subject, name, roles: json!({"archivist": {}}), tenant: None }
+}
+
+/// A sign-in that began: who it is, the PKCE challenge and the nonce.
+type Begun = (Someone, String, String);
+
+/// Signs tokens for whoever the test says signs in.
+#[derive(Clone)]
+struct Provider {
+    issuer: String,
+    key: Arc<SigningKey>,
+    codes: Arc<Mutex<HashMap<String, Begun>>>,
+}
+
+impl Provider {
+    async fn start() -> Provider {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let provider = Provider {
+            issuer: format!("http://{}", listener.local_addr().unwrap()),
+            key: Arc::new(SigningKey::generate(Algorithm::Es256).unwrap()),
+            codes: Arc::default(),
+        };
+        let app = Router::new()
+            .route("/.well-known/openid-configuration", get(discovery))
+            .route("/keys", get(keys))
+            .route("/token", post(token))
+            .with_state(provider.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        provider
+    }
+
+    fn sign(&self, typ: &str, who: &Someone, more: Value) -> String {
+        let now = jiff::Timestamp::now().as_second();
+        let mut claims = json!({ "iss": self.issuer, "sub": who.subject, "aud": CLIENT, "iat": now, "exp": now + 300,
+            "sid": format!("login of {}", who.subject), "name": who.name,
+            "email": format!("{}@Example.org", who.name), "email_verified": true,
+            "urn:kernoid:project:roles": who.roles });
+        if let Some(tenant) = who.tenant {
+            claims["urn:kernoid:tenant"] = json!(tenant);
+        }
+        claims.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let head = json!({"typ": typ, "kid": "k1"}).as_object().unwrap().clone();
+        jose::sign(&*self.key, head, &claims)
+    }
+}
+
+async fn discovery(State(provider): State<Provider>) -> Json<Value> {
+    let issuer = &provider.issuer;
+    Json(json!({ "issuer": issuer, "authorization_endpoint": format!("{issuer}/authorize"),
+        "token_endpoint": format!("{issuer}/token"), "jwks_uri": format!("{issuer}/keys"),
+        "end_session_endpoint": format!("{issuer}/logout") }))
+}
+
+async fn keys(State(provider): State<Provider>) -> Json<Value> {
+    let mut key = provider.key.public_key().to_jwk();
+    key["kid"] = json!("k1");
+    Json(json!({ "keys": [key] }))
+}
+
+async fn token(State(provider): State<Provider>, Form(form): Form<HashMap<String, String>>) -> Json<Value> {
+    let (who, challenge, nonce) = provider.codes.lock().unwrap().remove(&form["code"]).unwrap();
+    assert!(kernoid_crypt::pkce::verify(&form["code_verifier"], &challenge));
+    Json(json!({ "id_token": provider.sign("JWT", &who, json!({"nonce": nonce})),
+        "access_token": provider.sign("at+jwt", &who, json!({})), "token_type": "Bearer" }))
+}
+
+fn settings(folder: &Path, provider: &Provider, who_may: &str) -> Settings {
+    let toml = format!(
+        r#"
+        public_url = "{ORIGIN}"
+        key_file = '{folder}/key'
+        data = '{folder}/data'
+        [http]
+        listen = "127.0.0.1:0"
+        [provider]
+        issuer = "{issuer}"
+        client_id = "{CLIENT}"
+        client_secret = "secret"
+        allow_private = true
+        {who_may}
+        "#,
+        folder = folder.display(),
+        issuer = provider.issuer,
+    );
+    Settings::read(&toml, vec![]).unwrap()
+}
+
+struct Running {
+    server: Server,
+    app: Router,
+    provider: Provider,
+}
+
+/// A browser, once signed in.
+struct Browser<'a> {
+    at: &'a Running,
+    cookie: String,
+}
+
+impl Running {
+    async fn start(settings: Settings, provider: &Provider) -> Running {
+        let server = Server::start(settings, CancellationToken::new()).await.unwrap();
+        Running { app: server.router(), server, provider: provider.clone() }
+    }
+
+    async fn ask(&self, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let (parts, body) = self.app.clone().oneshot(request).await.unwrap().into_parts();
+        (parts.status, parts.headers, axum::body::to_bytes(body, usize::MAX).await.unwrap().to_vec())
+    }
+
+    async fn get(&self, path: &str, cookie: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
+        self.ask(Request::get(path).header(header::COOKIE, cookie).body(Body::empty()).unwrap()).await
+    }
+
+    /// The whole way, as a browser goes it.
+    async fn sign_in(&self, who: &Someone) -> Browser<'_> {
+        let (_, headers, _) = self.get("/aktujo/sign-in", "").await;
+        let (status, headers, _) = self.get(headers[header::LOCATION].to_str().unwrap(), "").await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let location = headers[header::LOCATION].to_str().unwrap();
+        let (to, asked) = location.split_once('?').unwrap();
+        assert_eq!(to, format!("{}/authorize", self.provider.issuer));
+        let asked: HashMap<String, String> = form::parse(asked).collect();
+        assert_eq!(asked["redirect_uri"], format!("{ORIGIN}/auth/callback"));
+        let code = Uuid::new_v4().to_string();
+        let kept = (who.clone(), asked["code_challenge"].clone(), asked["nonce"].clone());
+        self.provider.codes.lock().unwrap().insert(code.clone(), kept);
+        let back = format!("/auth/callback?code={code}&state={}", asked["state"]);
+        let (status, headers, body) = self.get(&back, &cookies(&headers)).await;
+        assert_eq!(status, StatusCode::SEE_OTHER, "{}", String::from_utf8_lossy(&body));
+        assert_eq!(headers[header::LOCATION], "/aktujo/");
+        Browser { at: self, cookie: cookies(&headers) }
+    }
+}
+
+fn cookies(headers: &HeaderMap) -> String {
+    let set = headers.get_all(header::SET_COOKIE).iter().map(|value| value.to_str().unwrap());
+    set.map(|value| value.split(';').next().unwrap()).collect::<Vec<_>>().join("; ")
+}
+
+impl Browser<'_> {
+    async fn send(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        let body = if body.is_null() { Vec::new() } else { serde_json::to_vec(&body).unwrap() };
+        self.send_bytes(method, path, "application/json", body).await
+    }
+
+    async fn send_bytes(&self, method: &str, path: &str, media_type: &str, body: Vec<u8>) -> (StatusCode, Value) {
+        let request = Request::builder().method(method).uri(path).header(header::COOKIE, &self.cookie);
+        let request = request.header(header::ORIGIN, ORIGIN).header("kernoid-csrf", "1");
+        let request = request.header(header::CONTENT_TYPE, media_type).body(Body::from(body)).unwrap();
+        let (status, _, answer) = self.at.ask(request).await;
+        (status, serde_json::from_slice(&answer).unwrap_or(Value::Null))
+    }
+
+    /// A space with one document of the space; the path of its documents, and the document.
+    async fn library(&self) -> (String, String) {
+        let (status, space) = self.send("POST", SPACES, json!({"name": "Library"})).await;
+        assert_eq!(status, StatusCode::CREATED, "{space}");
+        let documents = format!("{SPACES}/{}/documents", space["id"].as_str().unwrap());
+        // Larger than what the relay keeps in its database.
+        let file = vec![b'x'; 200 * 1024];
+        let (status, added) = self.send_bytes("POST", &format!("{documents}?name=rules.txt"), "text/plain", file).await;
+        assert!(status.is_success(), "{added}");
+        (documents, added["document"].as_str().unwrap().to_owned())
+    }
+
+    async fn count(&self, documents: &str) -> usize {
+        let space = documents.strip_prefix(&format!("{SPACES}/")).unwrap().strip_suffix("/documents").unwrap();
+        let asked = json!({"spaces": [space]});
+        let (status, found) = self.send("POST", "/aktujo/api/v1/search", asked).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        found.as_array().unwrap().len()
+    }
+}
+
+fn folder() -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("aktujo-provider-{}", Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_accounts_of_a_provider_share_a_space() {
+    let (provider, folder) = (Provider::start().await, folder());
+    let settings = settings(&folder, &provider, "role = \"archivist\"");
+    let first = First { organisation: "One".into(), administrator: "ada@example.org".into(), name: None };
+    assert!(matches!(aktujo_server::set_up(&settings, first).await, Err(ServerError::Elsewhere)));
+    let running = Running::start(settings.clone(), &provider).await;
+    assert_eq!(running.get(SPACES, "").await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(running.get("/aktujo/", "").await.0, StatusCode::OK, "the web app, which leads to signing in");
+    assert_eq!(running.get("/readyz", "").await.0, StatusCode::OK);
+
+    let (ada, ben) = (someone("a-1", "Ada"), someone("b-1", "Ben"));
+    let as_ada = running.sign_in(&ada).await;
+    let (_, status) = as_ada.send("GET", "/aktujo/api/v1/status", Value::Null).await;
+    assert_eq!(status["account"], json!({"managed_at": null, "name": "Ada", "address": "ada@example.org"}));
+    let (documents, document) = as_ada.library().await;
+    let accounts = documents.replace("/documents", "/accounts");
+    let add_ben = json!({"address": "ben@example.org", "role": "guest"});
+    let (code, answer) = as_ada.send("POST", &accounts, add_ben.clone()).await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "Ben was never here: {answer}");
+
+    // Without the role nobody comes in – and is known no more than before.
+    let nobody = Someone { roles: json!({"reader": {}}), ..ben.clone() };
+    let as_nobody = running.sign_in(&nobody).await;
+    assert_eq!(as_nobody.send("GET", SPACES, Value::Null).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(as_ada.send("POST", &accounts, add_ben.clone()).await.0, StatusCode::NOT_FOUND);
+
+    let as_ben = running.sign_in(&ben).await;
+    assert_eq!(as_ben.send("GET", SPACES, Value::Null).await, (StatusCode::OK, json!([])));
+    assert_eq!(as_ben.send("GET", &format!("{documents}/{document}"), Value::Null).await.0, StatusCode::NOT_FOUND);
+    let (code, answer) = as_ada.send("POST", &accounts, add_ben).await;
+    assert!(code.is_success(), "{code} {answer}");
+    assert_eq!(as_ben.count(&documents).await, 1);
+    // A guest reads, and changes nothing.
+    let (code, _) = as_ben.send_bytes("POST", &format!("{documents}?name=b.txt"), "text/plain", b"mine".into()).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    assert_eq!((as_ada.count(&documents).await, as_ben.count(&documents).await), (1, 1));
+
+    // The cookie alone changes nothing: a page elsewhere could have sent it.
+    let forged =
+        Request::post(SPACES).header(header::COOKIE, &as_ada.cookie).header("content-type", "application/json");
+    let forged = forged.header(header::ORIGIN, "https://evil.example").body(Body::from(r#"{"name":"x"}"#)).unwrap();
+    assert_eq!(running.ask(forged).await.0, StatusCode::FORBIDDEN);
+
+    // An app's token is as good as the browser's session.
+    let token = format!("Bearer {}", provider.sign("at+jwt", &ada, json!({})));
+    let request = Request::get(SPACES).header(header::AUTHORIZATION, token).body(Body::empty()).unwrap();
+    let (code, _, spaces) = running.ask(request).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(serde_json::from_slice::<Value>(&spaces).unwrap().as_array().unwrap().len(), 1);
+
+    // A guest link, and what is not guessed of it.
+    let links = format!("{documents}/{document}/links");
+    let asked = json!({"exactly_this": false, "password": "sesame", "download": true});
+    let (_, link) = as_ada.send("POST", &links, asked).await;
+    let link = link["path"].as_str().unwrap().to_owned();
+    let open = async |running: &Running, password: &str| {
+        let request = Request::post(&link).header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+        running.ask(request.body(Body::from(format!("password={password}"))).unwrap()).await.0
+    };
+    assert_eq!(open(&running, "sesame").await, StatusCode::OK);
+    for _ in 0..aktujo_api::WRONG_PER_ADDRESS {
+        assert_eq!(open(&running, "open").await, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(open(&running, "sesame").await, StatusCode::TOO_MANY_REQUESTS);
+
+    // All of it is in the folder: another start goes on, sessions too.
+    let cookie = as_ada.cookie.clone();
+    running.server.stop().await.unwrap();
+    drop(running);
+    let running = Running::start(settings, &provider).await;
+    let as_ada = Browser { at: &running, cookie };
+    assert_eq!(as_ada.count(&documents).await, 1);
+    let (code, _, file) = running.get(&format!("{documents}/{document}/versions/1/file"), &as_ada.cookie).await;
+    assert_eq!((code, file.len()), (StatusCode::OK, 200 * 1024));
+    assert_eq!(open(&running, "sesame").await, StatusCode::TOO_MANY_REQUESTS);
+
+    // Signing out ends the session here, and names where it ends at the provider.
+    let (code, answer) = as_ada.send("POST", "/auth/logout", Value::Null).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(answer["next"].as_str().unwrap().starts_with(&format!("{}/logout?", provider.issuer)), "{answer}");
+    assert_eq!(as_ada.send("GET", SPACES, Value::Null).await.0, StatusCode::UNAUTHORIZED);
+    // The provider says that a login ended: so does the session.
+    let as_ben = running.sign_in(&ben).await;
+    let events = json!({"events": {"http://schemas.openid.net/event/backchannel-logout": {}}, "jti": "j1"});
+    let body = format!("logout_token={}", provider.sign("logout+jwt", &ben, events));
+    let request = Request::post("/auth/backchannel-logout");
+    let request = request.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded").body(Body::from(body));
+    assert_eq!(running.ask(request.unwrap()).await.0, StatusCode::OK);
+    assert_eq!(as_ben.send("GET", SPACES, Value::Null).await.0, StatusCode::UNAUTHORIZED);
+    running.server.stop().await.unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn organisations_of_a_provider_do_not_see_each_other() {
+    let (provider, folder) = (Provider::start().await, folder());
+    let running = Running::start(settings(&folder, &provider, "everyone = true"), &provider).await;
+    let of = |who: Someone, tenant| Someone { tenant: Some(tenant), roles: json!({}), ..who };
+    let (ada, ben) = (of(someone("a-1", "Ada"), "one"), of(someone("b-1", "Ben"), "two"));
+    let (as_ada, as_ben) = (running.sign_in(&ada).await, running.sign_in(&ben).await);
+    let (documents, _) = as_ada.library().await;
+    let (elsewhere, _) = as_ben.library().await;
+    assert_eq!((as_ada.count(&documents).await, as_ben.count(&elsewhere).await), (1, 1));
+    let (code, _) = as_ben.send("GET", &documents.replace("/documents", "/members"), Value::Null).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+    let add = json!({"address": "ben@example.org", "role": "user"});
+    let (code, _) = as_ada.send("POST", &documents.replace("/documents", "/accounts"), add).await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "Ben is not of Ada's organisation");
+    running.server.stop().await.unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+}

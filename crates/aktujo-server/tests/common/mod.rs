@@ -87,7 +87,7 @@ impl Place {
         let made = aktujo_server::set_up(&self.settings(), first).await.unwrap();
         let running = self.start().await;
         if made.created {
-            let identity = &running.server.kernoid().state().identity;
+            let identity = &running.server.kernoid().unwrap().state().identity;
             let ada = identity.account_by_address(&Address::parse("ada@one.example").unwrap()).await.unwrap().unwrap();
             identity.set_password(ada.id, PASSWORD, "test").await.unwrap();
         }
@@ -115,7 +115,7 @@ pub struct Running {
 impl Running {
     /// Another organisation with an administrator, `<name>@<domain>`; its tenant.
     pub async fn organisation(&self, name: &str, domain: &str) -> Uuid {
-        let identity = &self.server.kernoid().state().identity;
+        let identity = &self.server.kernoid().unwrap().state().identity;
         let instance = identity.instance_by_host(HOST).await.unwrap().unwrap().id;
         let tenant = identity.add_tenant(instance, name, "test").await.unwrap();
         let domain = kernoid_accounts::DomainName::parse(domain).unwrap();
@@ -126,7 +126,7 @@ impl Running {
 
     /// An account; its id.
     pub async fn account(&self, tenant: Uuid, address: &str, name: &str) -> Uuid {
-        let identity = &self.server.kernoid().state().identity;
+        let identity = &self.server.kernoid().unwrap().state().identity;
         let account = identity.add_account(tenant, &Address::parse(address).unwrap(), name, "test").await.unwrap();
         identity.set_password(account, PASSWORD, "test").await.unwrap();
         account
@@ -134,7 +134,7 @@ impl Running {
 
     /// The tenant of the first organisation.
     pub async fn first(&self) -> Uuid {
-        let identity = &self.server.kernoid().state().identity;
+        let identity = &self.server.kernoid().unwrap().state().identity;
         identity.account_by_address(&Address::parse("ada@one.example").unwrap()).await.unwrap().unwrap().tenant
     }
 

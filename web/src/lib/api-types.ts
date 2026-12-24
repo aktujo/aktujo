@@ -1227,6 +1227,8 @@ export interface components {
         AccountView: {
             /** @description What it signs in with. */
             address: string;
+            /** @description Where the account is managed, at this server; without it, at the provider people sign in at. */
+            managed_at?: string | null;
             /** @description The name people read. */
             name: string;
         };

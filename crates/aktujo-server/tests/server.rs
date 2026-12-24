@@ -23,7 +23,7 @@ async fn set_up_once_and_signed_in() {
 
     let running = place.server().await;
     assert_eq!(running.send("GET", "/v1/sessions/current", "", Value::Null).await.0, StatusCode::UNAUTHORIZED);
-    let identity = &running.server.kernoid().state().identity;
+    let identity = &running.server.kernoid().unwrap().state().identity;
     let address = kernoid_accounts::Address::parse("ada@one.example").unwrap();
     let ada = identity.account_by_address(&address).await.unwrap().unwrap().id;
     identity.set_password(ada, common::PASSWORD, "test").await.unwrap();

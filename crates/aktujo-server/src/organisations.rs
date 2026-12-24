@@ -10,9 +10,10 @@ use std::{
 
 use aktujo_api::{Background, Shared};
 use aktujo_sdk::{AppError, FileKeys, KeyStore, Reader, SpaceId, Syncer, Worker, Workspace};
-use kernoid_accounts::{Identity, IdentityError};
+use kernoid_accounts::Identity;
+use kernoid_blob::objects::FolderObjects;
 use kernoid_crypt::seal::Key;
-use kernoid_db::{Db, Object};
+use kernoid_db::{Db, Object, op::is};
 use kernoid_platform::privacy::kernoid_privacy::holder::Subject;
 use kernoid_relay::{
     Founder, Relay,
@@ -23,7 +24,7 @@ use kernoid_spaces::transport::Transport;
 use tokio::runtime::Handle;
 use uuid::Uuid;
 
-use crate::{Result, ServerError, Settings, guests, tables};
+use crate::{Result, ServerError, Settings, guests, signing_in::is_active, tables};
 
 /// The scheme of aktujo's spaces at a relay, and the path below which it is reached.
 const SCHEME: &str = "aktujo";
@@ -50,7 +51,7 @@ pub struct Organisation {
 }
 
 impl Organisation {
-    /// As who signs people in calls it: the id of kernoid's tenant.
+    /// As who signs people in calls it: the id of kernoid's tenant, or what a provider names.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -84,12 +85,45 @@ impl Organisation {
     }
 }
 
+/// What the organisations stand on.
+#[derive(Debug, Clone)]
+pub(crate) enum Ground {
+    /// kernoid's stores, with its accounts.
+    Kernoid(Box<Stores>, Identity),
+    /// A folder; the accounts are elsewhere.
+    Folder(Db, Arc<FolderObjects>),
+}
+
+impl Ground {
+    pub(crate) fn kernoid(stores: Stores) -> Self {
+        let identity = stores.identity();
+        Ground::Kernoid(Box::new(stores), identity)
+    }
+
+    pub(crate) fn db(&self) -> Db {
+        match self {
+            Ground::Kernoid(stores, _) => stores.db.clone().into(),
+            Ground::Folder(db, _) => db.clone(),
+        }
+    }
+
+    /// The relay the spaces of a founder are kept at: one for each, on the same tables.
+    pub(crate) fn relay(&self, founder: Founder) -> Relay {
+        let (schemes, founders) = ([SCHEME.to_owned()], Arc::new(OnlyInProcess(founder)));
+        match self {
+            Ground::Kernoid(stores, _) => Relay::new(stores.db.clone(), stores.blobs.clone(), &schemes, None, founders),
+            Ground::Folder(db, objects) => {
+                Relay::alone(db.clone(), &schemes, None, founders).with_blobs(objects.clone())
+            }
+        }
+    }
+}
+
 /// The organisations that are open, and what is needed to open one.
 #[derive(Debug)]
 pub struct Organisations {
     db: Db,
-    stores: Stores,
-    identity: Identity,
+    ground: Ground,
     origin: String,
     key: Key,
     reader: Arc<Reader>,
@@ -99,15 +133,14 @@ pub struct Organisations {
 }
 
 impl Organisations {
-    pub(crate) async fn new(settings: &Settings, stores: &Stores) -> Result<Self> {
-        let db: Db = stores.db.clone().into();
+    pub(crate) async fn new(settings: &Settings, ground: Ground) -> Result<Self> {
+        let db = ground.db();
         let known = db.count(tables::organisations().all(), 1).await? > 0;
         let key = key(settings, known)?;
         let reader = tokio::task::spawn_blocking(Reader::builtin).await??;
         Ok(Self {
             db,
-            identity: stores.identity(),
-            stores: stores.clone(),
+            ground,
             origin: settings.public_url.clone(),
             key,
             reader: Arc::new(reader),
@@ -147,26 +180,18 @@ impl Organisations {
         self.get(name).await.map(Some)
     }
 
-    /// The organisation of a tenant whose guest links are answered: it has been here, and is not deactivated.
-    pub(crate) async fn with_guests(&self, name: &str) -> Result<Option<Arc<Organisation>>> {
-        let Ok(tenant) = name.parse::<Uuid>() else { return Ok(None) };
+    /// The organisation whose guest links are answered below `tenant`: it has been here, and is not deactivated.
+    pub(crate) async fn with_guests(&self, tenant: &str) -> Result<Option<Arc<Organisation>>> {
         // One spelling only.
-        if tenant.to_string() != name || self.db.get(tables::organisations().at([name])).await?.is_none() {
+        let Some(tenant) = tenant.parse::<Uuid>().ok().filter(|id| id.to_string() == tenant) else { return Ok(None) };
+        let found = self.db.find(tables::organisations().by("tenant").when(is("tenant", tenant))).await?;
+        let Some(row) = found.into_iter().next() else { return Ok(None) };
+        if let Ground::Kernoid(_, identity) = &self.ground
+            && !is_active(identity, tenant).await?
+        {
             return Ok(None);
         }
-        let active = async {
-            let instance = self.identity.tenant_instance(tenant).await?;
-            Ok(self.identity.tenant(instance, tenant).await?.state.active)
-        };
-        match active.await {
-            Ok(true) => self.get(name).await.map(Some),
-            Ok(false) | Err(IdentityError::NotFound(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    pub(crate) fn identity(&self) -> &Identity {
-        &self.identity
+        self.get(&row.get::<String>("organisation")?).await.map(Some)
     }
 
     /// Whether an account founds the spaces of its organisation.
@@ -201,21 +226,21 @@ impl Organisations {
         if let Some(row) = self.db.get(tables::organisations().at([name])).await? {
             return Ok(Founder { tenant: row.get("tenant")?, account: row.get("founder")? });
         }
-        let tenant: Uuid = name.parse().map_err(|_| ServerError::Node(format!("{name:?} is no tenant")))?;
-        let account = self.identity.add_service(tenant, SERVICE, SERVICE).await?;
+        let (tenant, account) = match &self.ground {
+            Ground::Kernoid(_, identity) => {
+                let tenant = name.parse().map_err(|_| ServerError::Node(format!("{name:?} is no tenant")))?;
+                (tenant, identity.add_service(tenant, SERVICE, SERVICE).await?)
+            }
+            // Nobody but the relay asks for them.
+            Ground::Folder(..) => (Uuid::new_v4(), Uuid::new_v4()),
+        };
         let row = Object::new().set("organisation", name).set("tenant", tenant).set("founder", account);
         self.db.insert(tables::organisations(), row).await?;
         Ok(Founder { tenant, account })
     }
 
     async fn open(&self, name: &str, founder: Founder) -> Result<Organisation> {
-        let relay = Relay::new(
-            self.stores.db.clone(),
-            self.stores.blobs.clone(),
-            &[SCHEME.to_owned()],
-            None,
-            Arc::new(OnlyInProcess(founder)),
-        );
+        let relay = self.ground.relay(founder);
         let here = InProcess::new(relay.clone(), &self.origin, self.runtime.clone());
         let transport = Arc::new(Entered { here, runtime: self.runtime.clone() });
         let node = Node::new(self.db.clone(), &founder.tenant.to_string(), self.key.clone(), self.runtime.clone())
@@ -230,7 +255,8 @@ impl Organisations {
             let syncer = Arc::new(Syncer::start(workspace.clone(), Some(worker.clone()), SYNC_EVERY));
             let background =
                 Background { worker: Some(worker.clone()), syncer: Some(syncer.clone()), watcher: None, ocr };
-            let api = Shared::new(workspace.clone(), background).with_links_below(&guests::path(&name));
+            let api =
+                Shared::new(workspace.clone(), background).with_links_below(&guests::path(&founder.tenant.to_string()));
             let organisation =
                 Organisation { name, db, runtime, relay, founder, relay_url, workspace, worker, syncer, api };
             Ok::<_, AppError>(organisation)

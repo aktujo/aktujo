@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! aktujo's API at a server, below `/aktujo/api/v1` (`docs/rfc/0011-servers-and-accounts.md`, section 4): the part that
 //! is not about a device, and what only a server has – adding accounts to spaces. Before a request is answered, it is
-//! known who asks: an account of kernoid's session, which sees and does what its persons may.
+//! known who asks: an account that is signed in, which sees and does what its persons may.
 
 use std::{sync::Arc, time::Duration};
 
@@ -10,19 +10,17 @@ use aktujo_sdk::PersonId;
 use axum::{
     Extension, Json, Router,
     body::Body,
-    extract::{FromRef, Path, Query, Request, State},
+    extract::{Path, Query, Request, State},
     http::StatusCode,
     middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
     routing::{delete, get, post},
 };
-use kernoid_accounts::{Address, account::AccountInfo};
 use kernoid_config::serve::gate::{self, Bodies, Gate};
-use kernoid_server::{AppState, embedded::Session};
 use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
 
-use crate::{Account, Organisation, Organisations, ServerError};
+use crate::{Account, Organisation, Organisations, ServerError, signing_in::SigningIn};
 
 /// Where everything of aktujo is on a server; every other path is kernoid's.
 pub const PATH: &str = "/aktujo";
@@ -51,14 +49,8 @@ pub fn openapi() -> String {
 
 #[derive(Clone)]
 struct Api {
-    kernoid: AppState,
+    signing_in: SigningIn,
     organisations: Arc<Organisations>,
-}
-
-impl FromRef<Api> for AppState {
-    fn from_ref(api: &Api) -> Self {
-        api.kernoid.clone()
-    }
 }
 
 /// Who asks, and where – beside the [`Shared`] of the API.
@@ -66,13 +58,12 @@ impl FromRef<Api> for AppState {
 struct Caller {
     organisation: Arc<Organisation>,
     account: Account,
-    accounts: kernoid_accounts::Identity,
-    tenant: uuid::Uuid,
+    signing_in: SigningIn,
 }
 
 /// aktujo's API for `kernoid.router_with`: what is answered soon, and what transfers files.
-pub(crate) fn routes(kernoid: AppState, organisations: Arc<Organisations>) -> (Router, Router) {
-    let api = Api { kernoid, organisations };
+pub(crate) fn routes(signing_in: SigningIn, organisations: Arc<Organisations>) -> (Router, Router) {
+    let api = Api { signing_in, organisations };
     let shared = aktujo_api::server_routes();
     let quick = shared
         .quick
@@ -81,7 +72,9 @@ pub(crate) fn routes(kernoid: AppState, organisations: Arc<Organisations>) -> (R
         .route("/spaces/{space}/accounts", post(add_account))
         .route("/spaces/{space}/members/{person}", delete(remove_person))
         .fallback(aktujo_api::no_route);
+    let sign_in = api.signing_in.page(&format!("{PATH}/"));
     let app = Router::new()
+        .route(&format!("{PATH}/sign-in"), get(async move || Redirect::temporary(&sign_in)))
         .route(PATH, get(async || Redirect::permanent(&format!("{PATH}/"))))
         .route(&format!("{PATH}/"), get(async || aktujo_web::answer(&format!("{PATH}/"), "")))
         .route(&format!("{PATH}/{{*file}}"), get(web_app));
@@ -92,7 +85,7 @@ pub(crate) fn routes(kernoid: AppState, organisations: Arc<Organisations>) -> (R
     (quick, transfers.layer(middleware::from_fn_with_state(Arc::new(Gate::new(0, 1, TRANSFERS)), gate::layer)))
 }
 
-/// The web app; it sends whoever is not signed in to kernoid's page.
+/// The web app; it sends whoever is not signed in to `sign-in`.
 async fn web_app(Path(file): Path<String>) -> Response {
     // What the API and the guest links do not know is no page of the app.
     if file == "api" || file.starts_with("api/") || file.starts_with("links/") {
@@ -102,21 +95,17 @@ async fn web_app(Path(file): Path<String>) -> Response {
 }
 
 /// Finds out who asks, takes the body, and answers on a thread that may wait for the workspace.
-async fn ask(State(api): State<Api>, session: Session, request: Request, next: Next) -> Response {
-    if !person(&session.account) {
-        return ApiError::new(StatusCode::FORBIDDEN, "aktujo answers people, not a service").into_response();
-    }
-    let organisation = match api.organisations.get(&session.account.tenant.to_string()).await {
+async fn ask(State(api): State<Api>, request: Request, next: Next) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let who = match api.signing_in.who(&mut parts).await {
+        Ok(who) => who,
+        Err(answer) => return answer,
+    };
+    let organisation = match api.organisations.get(&who.organisation).await {
         Ok(organisation) => organisation,
         Err(error) => return refusal(error).into_response(),
     };
-    let caller = Caller {
-        organisation,
-        account: account(&session.account),
-        accounts: api.kernoid.identity.clone(),
-        tenant: session.account.tenant,
-    };
-    let (mut parts, body) = request.into_parts();
+    let caller = Caller { organisation, account: who.account, signing_in: api.signing_in };
     // Here, while the thread that answers is not taken yet. How much it may be is said around this.
     let Ok(body) = axum::body::to_bytes(body, UPLOAD_MAX).await else {
         return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "the request is too large").into_response();
@@ -137,22 +126,17 @@ impl Caller {
     /// The workspace of the organisation, answering for the account.
     fn shared(&self) -> crate::Result<Shared> {
         let persons = self.organisation.seen_by(&self.account)?;
-        let view = AccountView { name: self.account.name.clone(), address: self.account.address.clone() };
+        let view = AccountView {
+            name: self.account.name.clone(),
+            address: self.account.address.clone(),
+            managed_at: self.signing_in.managed_at(),
+        };
         Ok(self.organisation.api().of(view, persons))
     }
 }
 
-/// Whether someone signs in as an account: no service, mailbox or drive.
-fn person(account: &AccountInfo) -> bool {
-    account.active && !account.service && !account.shared && !account.drive && !account.removed
-}
-
-fn account(info: &AccountInfo) -> Account {
-    Account { id: info.id.to_string(), name: info.display_name.clone(), address: info.address.clone() }
-}
-
 /// What is said of an error: what whoever asked can do something about; the rest is for who runs the server.
-fn refusal(error: ServerError) -> ApiError {
+pub(crate) fn refusal(error: ServerError) -> ApiError {
     match error {
         ServerError::Workspace(error) => error.into(),
         ServerError::Already => ApiError::new(StatusCode::CONFLICT, error.to_string()),
@@ -193,7 +177,8 @@ async fn found_space(
     Ok((StatusCode::CREATED, Json(founded.into())))
 }
 
-/// Adds an account of the organisation to a space, by the address it signs in with. There is no list of accounts to
+/// Adds an account of the organisation to a space, by the address it signs in with – at a server whose accounts are at
+/// a provider, one that has signed in here once. There is no list of accounts to
 /// choose from: who adds someone knows them.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/accounts", request_body = NewAccount,
     params(("space" = String, Path, description = "the space")),
@@ -208,11 +193,9 @@ async fn add_account(
     // Whoever may add nobody does not learn which accounts there are.
     caller.organisation.act_as(&caller.account).map_err(refusal)?.may_add_persons(&space)?;
     let unknown = || ApiError::new(StatusCode::NOT_FOUND, "no such account in this organisation");
-    let address = Address::parse(new.address.trim()).map_err(|_| unknown())?;
-    let found = caller.accounts.account_by_address(&address).await.map_err(|error| refusal(error.into()))?;
-    let found = found.filter(|found| found.tenant == caller.tenant && person(found)).ok_or_else(unknown)?;
-    let person =
-        caller.organisation.add(&caller.account, &space, &account(&found), new.role.trim()).map_err(refusal)?;
+    let found = caller.signing_in.find(caller.organisation.name(), new.address.trim()).await.map_err(refusal)?;
+    let found = found.ok_or_else(unknown)?;
+    let person = caller.organisation.add(&caller.account, &space, &found, new.role.trim()).map_err(refusal)?;
     Ok((StatusCode::CREATED, Json(AddedPerson { person: person.to_string() })))
 }
 
