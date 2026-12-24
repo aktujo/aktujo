@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "aktujo-server"
+description = "The server mode of aktujo: organisations, accounts and sign-in, and a server that acts for people"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["aktujo", "server", "documents", "archive"]
+categories = ["web-programming::http-server"]
+
+[dependencies]
+aktujo-sdk.workspace = true
+axum.workspace = true
+jiff.workspace = true
+kernoid-accounts.workspace = true
+kernoid-config = { workspace = true, features = ["log", "serve"] }
+kernoid-crypt = { workspace = true, features = ["seal"] }
+kernoid-db = { workspace = true, features = ["postgres"] }
+kernoid-relay = { workspace = true, features = ["installation", "node"] }
+kernoid-server.workspace = true
+kernoid-store.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+toml.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+kernoid-db = { workspace = true, features = ["memory"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tower.workspace = true
+
+[lints]
+workspace = true
