@@ -197,8 +197,12 @@ kernoid_base::commands! {
             #[arg(flatten)]
             data: Data,
         },
-        /// The API and the web app on this device.
+        /// The API and the web app: on this device, for whoever is at it – or, with `--config`, a server for
+        /// organisations with accounts.
         Serve {
+            /// The settings of a server for many people; without them, the server is this device's.
+            #[arg(long, conflicts = "port", conflicts = "guests", conflicts = "data", conflicts = "memory")]
+            config: Option<PathBuf>,
             /// The port on 127.0.0.1.
             #[arg(long, default = "8071")]
             port: u16,
@@ -209,8 +213,28 @@ kernoid_base::commands! {
             #[arg(flatten)]
             data: Data,
         },
+        /// Makes the first organisation of a server and its administrator, and prints the link at which they choose a
+        /// password – once: where it is made already, nothing changes.
+        SetUp {
+            /// The settings of the server.
+            #[arg(long)]
+            config: PathBuf,
+            /// The organisation's name.
+            #[arg(long)]
+            organisation: String,
+            /// The administrator's address; its domain becomes the organisation's.
+            #[arg(long)]
+            administrator: String,
+            /// The administrator's name.
+            #[arg(long)]
+            name: Option<String>,
+        },
         /// Prints the API's description in OpenAPI – what api/openapi.json holds.
-        Openapi,
+        Openapi {
+            /// That of a server for many people.
+            #[arg(long)]
+            server: bool,
+        },
         /// Exports a space – or every space – in aktujo's own open form: the state of every document as JSON, every
         /// version as it was added, what was read, and the events as they are. Nothing in it is encrypted.
         Export {
@@ -267,13 +291,70 @@ kernoid_base::commands! {
     }
 }
 
+/// The server mode.
+#[cfg(feature = "server")]
+mod server {
+    use std::path::Path;
+
+    use tokio::runtime::Runtime;
+
+    pub fn run(config: &Path) -> anyhow::Result<()> {
+        Ok(Runtime::new()?.block_on(aktujo_server::run(config))?)
+    }
+
+    pub fn set_up(
+        config: &Path,
+        organisation: String,
+        administrator: String,
+        name: Option<String>,
+    ) -> anyhow::Result<()> {
+        let settings = aktujo_server::Settings::load(config)?;
+        let first = aktujo_server::First { organisation, administrator, name };
+        let made = Runtime::new()?.block_on(aktujo_server::set_up(&settings, first))?;
+        match made.link {
+            Some(link) => println!("The administrator chooses a password here, once:\n{link}"),
+            None if made.created => println!("made"),
+            None => println!("The server is set up already; nothing was changed."),
+        }
+        Ok(())
+    }
+
+    pub fn openapi() -> anyhow::Result<String> {
+        Ok(aktujo_server::openapi())
+    }
+}
+
+/// Without the server mode: what it is asked for is said to be elsewhere.
+#[cfg(not(feature = "server"))]
+mod server {
+    use std::path::Path;
+
+    const NOT_HERE: &str = "this is aktujo-minimal – the server for many people is in aktujo";
+
+    pub fn run(_: &Path) -> anyhow::Result<()> {
+        anyhow::bail!(NOT_HERE)
+    }
+
+    pub fn set_up(_: &Path, _: String, _: String, _: Option<String>) -> anyhow::Result<()> {
+        anyhow::bail!(NOT_HERE)
+    }
+
+    pub fn openapi() -> anyhow::Result<String> {
+        anyhow::bail!(NOT_HERE)
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     match kernoid_base::cli::parse::<Cli>("aktujo", env!("CARGO_PKG_VERSION")).command {
         Command::Tui { data } => {
             let (workspace, background) = data.open()?;
             aktujo_tui::run(workspace, background.worker, background.syncer, background.watcher)?;
         }
-        Command::Serve { port, guests, data } => {
+        Command::Serve { config: Some(config), .. } => server::run(&config)?,
+        Command::SetUp { config, organisation, administrator, name } => {
+            server::set_up(&config, organisation, administrator, name)?
+        }
+        Command::Serve { config: None, port, guests, data } => {
             let (workspace, background) = data.open()?;
             let ready = |address: std::net::SocketAddr| println!("aktujo at http://{address} – Ctrl-C ends");
             let guest_pages = aktujo_api::guest_routes(workspace.clone());
@@ -290,7 +371,8 @@ fn main() -> anyhow::Result<()> {
                 }
             })?;
         }
-        Command::Openapi => println!("{}", aktujo_api::openapi()),
+        Command::Openapi { server: false } => println!("{}", aktujo_api::openapi()),
+        Command::Openapi { server: true } => println!("{}", server::openapi()?),
         Command::Export { space, to, zip, data } => export(space.as_deref(), &to, zip, &data)?,
         Command::Spaces { found, data } => spaces(found.as_deref(), &data)?,
         Command::Import { from, name, data } => import(&from, name.as_deref(), &data)?,
@@ -318,6 +400,13 @@ mod tests {
         assert!(matches!(
             read("serve --guests 0.0.0.0:8073 --port 1"),
             Ok(Command::Serve { port: 1, guests: Some(_), .. })
+        ));
+        assert!(matches!(read("serve --config server.toml"), Ok(Command::Serve { config: Some(_), .. })));
+        assert_eq!(read("serve --config server.toml --port 1").unwrap_err(), 2, "the settings say where");
+        assert_eq!(read("serve --config server.toml --data d").unwrap_err(), 2);
+        assert!(matches!(
+            read("set-up --config s --organisation One --administrator ada@one.example"),
+            Ok(Command::SetUp { name: None, .. })
         ));
         assert!(matches!(read("export --space Home --zip"), Ok(Command::Export { zip: true, .. })));
         assert!(matches!(read("templates"), Ok(Command::Templates { id: None, .. })));

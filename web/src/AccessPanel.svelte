@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Who may do what in a space: its settings, roles, groups, and its rules by time. -->
 <script lang="ts">
-  import { api, type Kind, type Member, type Right, type Schemas, type Space } from "./lib/api";
+  import { api, atServer, type Kind, type Member, type Right, type Schemas, type Space } from "./lib/api";
   import { byName, nameOf, t } from "./lib/i18n.svelte";
 
   type Settings = Schemas["SettingsView"];
@@ -12,11 +12,15 @@
 
   let { space, members, onchange }: { space: Space; members: Member[]; onchange: () => void } = $props();
 
-  const RIGHTS: Right[] = ["read", "write", "members", "roles", "groups", "share", "link", "lock", "unlock", "purge", "act"];
+  const EVERY: Right[] = ["read", "write", "members", "roles", "groups", "share", "link", "lock", "unlock", "purge", "act"];
+  const RIGHTS = atServer ? EVERY.filter((right) => right !== "act") : EVERY;
 
   const path = $derived({ space: space.id });
+  /** Without a server that acts for the others, and its role: nobody in a browser gives it. */
+  const people = $derived(members.filter((m) => !atServer || !m.rights.includes("act")));
   let settings = $state<Settings | null>(null);
   let roles = $state<Role[]>([]);
+  const forPeople = $derived(roles.filter((r) => !atServer || !r.rights.includes("act")));
   let mine = $state<Right[]>([]);
   let groups = $state<Group[]>([]);
   let rules = $state<Rule[]>([]);
@@ -124,19 +128,21 @@
 
 <h2>{t("access.you")}</h2>
 <p class="note">{t("access.rights", { rights: mine.map((r) => t(`right.${r}`)).join(", ") || "–" })}</p>
-<form class="row" onsubmit={nameMe}>
-  <input bind:value={myName} placeholder={t("access.myName")} aria-label={t("access.myName")} />
-  <button type="submit" disabled={!myName.trim()}>{t("doc.save")}</button>
-</form>
+{#if !atServer}
+  <form class="row" onsubmit={nameMe}>
+    <input bind:value={myName} placeholder={t("access.myName")} aria-label={t("access.myName")} />
+    <button type="submit" disabled={!myName.trim()}>{t("doc.save")}</button>
+  </form>
+{/if}
 
-{#if members.length}
+{#if people.length}
   <h2>{t("access.roles")}</h2>
   <ul class="versions">
-    {#each members as m (m.person)}
+    {#each people as m (m.person)}
       <li>
-        <span>{m.name ?? m.person.slice(0, 12)}{#if m.you}&nbsp;({t("sync.thisDevice")}){/if}</span>
+        <span>{m.name ?? m.person.slice(0, 12)}{#if m.you}&nbsp;({t(atServer ? "account.you" : "sync.thisDevice")}){/if}</span>
         <select value={m.role} disabled={!may("roles")} onchange={(e) => giveRole(m.person, e.currentTarget.value)} aria-label={t("access.role")}>
-          {#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+          {#each forPeople as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
         </select>
       </li>
     {/each}
@@ -208,7 +214,7 @@
 {#if may("groups")}
   <form class="row wrap" onsubmit={makeGroup}>
     <input bind:value={group.name} placeholder={t("access.groupName")} aria-label={t("access.groupName")} required />
-    {#each members as m (m.person)}
+    {#each people as m (m.person)}
       <label class="check"><input type="checkbox" value={m.person} bind:group={group.persons} /> {m.name ?? m.person.slice(0, 12)}</label>
     {/each}
     <label class="check"><input type="checkbox" bind:checked={group.listed} /> {t("access.listed")}</label>

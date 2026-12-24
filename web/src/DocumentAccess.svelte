@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- A document's folders, owner, audience, locks, guest links – and purging it from the bin. -->
 <script lang="ts">
-  import { api, type DocumentView, type Folder, type Link } from "./lib/api";
+  import { api, atServer, type DocumentView, type Folder, type Link } from "./lib/api";
   import { t } from "./lib/i18n.svelte";
 
   let {
@@ -29,6 +29,9 @@
   let error = $state("");
   let newLink = $state({ exactly_this: false, expires: "", password: "", download: false });
   let made = $state<string | null>(null);
+
+  /** A server knows the whole address of a link; one's own program only its path. */
+  const address = (path: string) => (atServer ? location.origin + path : path);
 
   const mine = $derived(me != null && document.owner === me);
   const notFiled = $derived(folders.filter((f) => !document.folders.some((d) => d.id === f.id)));
@@ -99,7 +102,7 @@
     });
     error = problem?.error ?? "";
     if (data) {
-      made = data.path;
+      made = address(data.path);
       newLink = { exactly_this: false, expires: "", password: "", download: false };
       await load();
     }
@@ -180,13 +183,13 @@
 {/if}
 
 <h2>{t("link.title")}</h2>
-<p class="note">{t("link.hint")}</p>
-{#if made}<p class="note">{t("link.made", { path: made })}</p>{/if}
+<p class="note">{t(atServer ? "account.linkHint" : "link.hint")}</p>
+{#if made}<p class="note">{t(atServer ? "account.linkMade" : "link.made", { path: made })}</p>{/if}
 <ul class="versions">
   {#each links as l (l.id)}
     <li>
       <span>
-        <code class="path">{l.path}</code>
+        <code class="path">{address(l.path)}</code>
         · {l.revision ? t("link.exactly") : t("link.current")}
         {#if l.expires}· {t("link.until", { day: l.expires })}{/if}
         {#if l.password}· {t("link.password")}{/if}

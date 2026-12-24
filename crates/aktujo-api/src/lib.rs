@@ -914,8 +914,9 @@ async fn original(
             (header::CONTENT_DISPOSITION, disposition),
             (
                 header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'".to_owned(),
+                "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'none'".to_owned(),
             ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
             (header::CACHE_CONTROL, "private, no-cache".to_owned()),
         ],
         bytes,

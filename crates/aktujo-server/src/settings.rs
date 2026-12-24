@@ -89,6 +89,11 @@ impl Settings {
         if !self.public_url.starts_with(scheme) {
             return Err(refused(format!("public_url begins with {scheme}, as kernoid.http.public_scheme says")));
         }
+        if let Err(error) = kernoid_accounts::DomainName::parse(self.host()) {
+            return Err(refused(format!(
+                "public_url needs the name of a host – to try it out, docs.localhost: {error}"
+            )));
+        }
         Ok(())
     }
 }
@@ -164,8 +169,15 @@ mod tests {
 
     #[test]
     fn the_public_url_is_an_origin() {
-        for bad in ["docs.example.org", "https://", "https://a/b", "https://a?b", "ftp://a", "http://docs.example.org"]
-        {
+        for bad in [
+            "docs.example.org",
+            "https://",
+            "https://a/b",
+            "https://a?b",
+            "ftp://a",
+            "http://docs.example.org",
+            "https://192.0.2.1",
+        ] {
             assert!(Settings::read(&FILE.replace("https://docs.example.org/", bad), vec![]).is_err(), "{bad}");
         }
     }

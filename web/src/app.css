@@ -102,6 +102,12 @@ header {
   display: none;
 }
 
+.account {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
 /* The switch of the colour scheme and the settings, as on aktujo.org. */
 .theme {
   display: flex;

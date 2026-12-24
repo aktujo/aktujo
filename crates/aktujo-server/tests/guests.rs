@@ -38,7 +38,7 @@ async fn a_guest_opens_a_link_and_does_not_guess_its_password() {
         link["path"].as_str().unwrap().to_owned()
     };
     let (open, closed) = (make(Value::Null).await, make(json!("sesame")).await);
-    assert!(open.starts_with(&format!("/aktujo/{tenant}/g/")), "{open}");
+    assert!(open.starts_with(&format!("/aktujo/links/{tenant}/g/")), "{open}");
 
     let (status, html) = page(&running, "GET", &open, "").await;
     assert!(status == StatusCode::OK && html.contains("rules.txt"), "{status} {html}");

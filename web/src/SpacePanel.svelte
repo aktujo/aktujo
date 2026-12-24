@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { api, type Space } from "./lib/api";
+  import { addAccount, api, atServer, type Space } from "./lib/api";
   import AccessPanel from "./AccessPanel.svelte";
   import { t } from "./lib/i18n.svelte";
   import type { components } from "./lib/api-types";
@@ -23,6 +23,29 @@
   let report = $state("");
   let error = $state("");
   let busy = $state(false);
+  let address = $state("");
+  let role = $state("user");
+  let roles = $state<components["schemas"]["RoleView"][]>([]);
+
+  let rights = $state<components["schemas"]["RoleView"]["rights"]>([]);
+
+  const mayAdd = $derived(rights.includes("members") && rights.includes("roles"));
+
+  async function loadRoles() {
+    const { data } = await api.GET("/api/v1/spaces/{space}/roles", { params: { path } });
+    rights = data?.mine ?? [];
+    // The server's own role is not for people.
+    roles = (data?.roles ?? []).filter((r) => !r.rights.includes("act"));
+  }
+
+  async function add(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    error = await addAccount(space.id, address.trim(), role);
+    busy = false;
+    if (!error) address = "";
+    loadMembers();
+  }
 
   const writes = $derived(space.permissions?.includes("write") ?? false);
   const manages = $derived(space.permissions?.includes("members") ?? false);
@@ -103,7 +126,7 @@
   }
 
   async function remove(id: string, name: string, person = false) {
-    if (!confirm(t("sync.removeConfirm", { name }))) return;
+    if (!confirm(t(atServer ? "account.removeConfirm" : "sync.removeConfirm", { name }))) return;
     // A person's documents stay with the space – unless the person asked to be forgotten.
     const leaving = person && confirm(t("sync.eraseConfirm", { name })) ? "erase" : "space";
     busy = true;
@@ -125,12 +148,13 @@
   $effect(() => {
     void [space.id, space.relay, space.waiting];
     loadMembers();
+    if (atServer) loadRoles();
   });
 </script>
 
 <article>
   <button class="link" onclick={onclose}>← {t("doc.back")}</button>
-  <h1>{t("sync.title")}</h1>
+  <h1>{t(atServer ? "account.sharing" : "sync.title")}</h1>
   {#if error}<p class="error">{error}</p>{/if}
 
   {#if writes}
@@ -142,7 +166,33 @@
     <h2>{space.name ?? "…"}</h2>
   {/if}
 
-  {#if code}
+  {#if atServer}
+    <h2>{t("sync.members")}</h2>
+    <ul class="versions">
+      {#each members.filter((m) => !m.rights.includes("act")) as member (member.person)}
+        {@const name = member.name ?? member.person.slice(0, 12)}
+        <li>
+          <span>{name}{#if member.you}&nbsp;({t("account.you")}){/if} <span class="note">{member.role}</span></span>
+          {#if manages && !member.you}
+            <button class="danger small" onclick={() => remove(member.person, name, true)} disabled={busy}>
+              {t("sync.remove")}
+            </button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    {#if mayAdd}
+      <h2>{t("account.add")}</h2>
+      <p class="note">{t("account.addHint")}</p>
+      <form class="row" onsubmit={add}>
+        <input bind:value={address} placeholder={t("account.address")} aria-label={t("account.address")} required />
+        <select bind:value={role} aria-label={t("access.role")}>
+          {#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+        </select>
+        <button type="submit" disabled={busy || !address.trim()}>{t("account.add")}</button>
+      </form>
+    {/if}
+  {:else if code}
     <section class="code" aria-live="polite">
       <h2>{t("sync.code")}</h2>
       <p>{t("sync.codeHint")}</p>

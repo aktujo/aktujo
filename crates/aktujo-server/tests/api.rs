@@ -157,3 +157,19 @@ fn what_a_server_answers() {
     let known = include_str!("operations.txt");
     assert_eq!(operations.concat(), known);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_web_app_is_there_before_anyone_signs_in() {
+    let Some(place) = Place::new().await else { return };
+    let running = place.server().await;
+    let (status, _) = running.send("GET", "/aktujo", "", Value::Null).await;
+    assert_eq!(status, StatusCode::PERMANENT_REDIRECT);
+    for path in ["/aktujo/", "/aktujo/spaces/x"] {
+        let (status, page) = running.send_bytes("GET", path, "", "text/html", vec![]).await;
+        assert!(status == StatusCode::OK && page.starts_with(b"<!doctype html>"), "{path}: {status}");
+    }
+    let (status, answer) = running.send("GET", "/aktujo/api/v2/nothing", "", Value::Null).await;
+    assert!(status == StatusCode::NOT_FOUND && answer["error"].is_string(), "{status} {answer}");
+    running.server.stop().await.unwrap();
+    place.remove().await;
+}

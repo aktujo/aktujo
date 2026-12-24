@@ -16,7 +16,7 @@ mod settings;
 mod setup;
 mod tables;
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use axum::Router;
 use kernoid_server::embedded::{Embedded, Program};
@@ -60,6 +60,10 @@ pub enum ServerError {
     Key(String),
     #[error("another aktujo works on this database – a server is one process; it was waited for {0} seconds")]
     Taken(u64),
+    #[error("log.filter: {0}")]
+    LogFilter(#[from] kernoid_config::log::FilterError),
+    #[error("the log: {0}")]
+    Log(#[from] kernoid_config::log::InitError),
     #[error("serving: {0}")]
     Serve(#[from] kernoid_server::ServeError),
     #[error("a task of the server stopped: {0}")]
@@ -133,6 +137,24 @@ impl Server {
         self.organisations.close().await?;
         self.lease.give_back().await
     }
+}
+
+/// Runs the server of a file of settings until the process is told to stop.
+pub async fn run(settings: &Path) -> Result<()> {
+    let settings = Settings::load(settings)?;
+    let log = &settings.kernoid.log;
+    let filter = kernoid_config::log::Filter::from_setting_or_env(log.filter.as_deref())?;
+    kernoid_config::log::init(filter, log.format, None::<()>)?;
+    let shutdown = CancellationToken::new();
+    let told = shutdown.clone();
+    tokio::spawn(async move {
+        kernoid_config::serve::shutdown_signal().await;
+        told.cancel();
+    });
+    let url = format!("{}{PATH}/", settings.public_url);
+    let server = Server::start(settings, shutdown).await?;
+    tracing::info!(url, "aktujo is ready");
+    server.serve().await
 }
 
 /// The stores with every table made: kernoid's and aktujo's, in one schema.

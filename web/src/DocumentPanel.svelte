@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { api, fileUrl, shown, upload, type DocumentView, type Kind, type Value } from "./lib/api";
+  import { api, at, fileUrl, shown, upload, type DocumentView, type Kind, type Value } from "./lib/api";
   import { byName, fieldName, kindName, nameOf, t } from "./lib/i18n.svelte";
   import DocumentAccess from "./DocumentAccess.svelte";
   import ImprovePanel from "./ImprovePanel.svelte";
@@ -48,7 +48,7 @@
   }
 
   function pageUrl(number: number, page: number): string {
-    return `/api/v1/spaces/${encodeURIComponent(space)}/documents/${encodeURIComponent(id)}/versions/${number}/pages/${page}?width=900`;
+    return at(`/api/v1/spaces/${encodeURIComponent(space)}/documents/${encodeURIComponent(id)}/versions/${number}/pages/${page}?width=900`);
   }
 
   const path = $derived({ space, document: id });
