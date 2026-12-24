@@ -13,7 +13,6 @@
 //! where it is (the default) or moved into the folder `added` inside the watched one, in the subfolder it was in –
 //! nothing is deleted.
 
-use kernoid_spaces::store::Backend as _;
 use std::{
     collections::BTreeMap,
     fs,
