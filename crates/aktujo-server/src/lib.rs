@@ -7,6 +7,7 @@
 //! what they do in their name. A server is one process on one database ([`Server::start`]).
 
 mod api;
+mod guests;
 mod holder;
 mod lease;
 mod organisations;
@@ -116,7 +117,7 @@ impl Server {
     /// Everything the server answers.
     pub fn router(&self) -> Router {
         let (quick, transfers) = api::routes(self.kernoid.state().clone(), self.organisations.clone());
-        self.kernoid.router_with(quick, transfers)
+        self.kernoid.router_with(quick.merge(guests::routes(self.organisations.clone())), transfers)
     }
 
     /// Serves until the server is shut down, then ends the work in the background and gives the database free.

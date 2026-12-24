@@ -40,7 +40,9 @@ mod improving;
 mod views;
 
 pub use access::*;
-pub use guests::{guest_routes, serve_guests};
+pub use guests::{
+    Guests, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords, guest_pages, guest_routes, serve_guests,
+};
 pub use views::*;
 
 /// The largest file taken in one request.
@@ -196,6 +198,8 @@ pub struct Shared {
     titles: Arc<Reader>,
     /// Who asks a server, and which person that is in each space; none: the person of this device.
     asker: Option<(AccountView, Persons)>,
+    /// The path before those of guest links.
+    links: Arc<str>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -217,7 +221,12 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Shared {
 impl Shared {
     /// A workspace, answering for the person of its device.
     pub fn new(workspace: Arc<Mutex<Workspace>>, background: Background) -> Self {
-        Shared { workspace, background, titles: Arc::new(Reader::text_layer()), asker: None }
+        Shared { workspace, background, titles: Arc::new(Reader::text_layer()), asker: None, links: "".into() }
+    }
+
+    /// The same, with the pages of guest links ([`guest_pages`]) below `path`.
+    pub fn with_links_below(self, path: &str) -> Self {
+        Shared { links: path.into(), ..self }
     }
 
     /// The same, answering for an account, which is `persons` in the spaces it is in; other spaces are not there for

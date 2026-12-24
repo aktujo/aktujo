@@ -22,7 +22,7 @@ kernoid-accounts.workspace = true
 kernoid-config = { workspace = true, features = ["log", "serve"] }
 kernoid-crypt = { workspace = true, features = ["seal"] }
 kernoid-db = { workspace = true, features = ["postgres"] }
-kernoid-platform = { workspace = true, features = ["privacy"] }
+kernoid-platform = { workspace = true, features = ["limits", "privacy"] }
 kernoid-relay = { workspace = true, features = ["installation", "node"] }
 kernoid-server.workspace = true
 kernoid-spaces.workspace = true

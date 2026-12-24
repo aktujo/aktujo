@@ -78,7 +78,7 @@ pub use catalog::{
 };
 pub use exporting::{Exported, Folder, Sink, Zip, export, export_from, export_name, export_person};
 pub use folders::FolderView;
-pub use guests::{GuestDocument, GuestError, GuestFile, GuestView};
+pub use guests::{GuestDocument, GuestError, GuestFile, GuestView, Pass};
 pub use importing::{Files, FolderFiles, Imported, ZipFiles, import, import_error};
 #[cfg(feature = "scan")]
 pub use improving::{

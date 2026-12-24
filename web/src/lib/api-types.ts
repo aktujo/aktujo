@@ -1655,7 +1655,10 @@ export interface components {
             made_by?: string | null;
             /** @description Whether it has a password. */
             password: boolean;
-            /** @description Its address on a server of the space that serves guests (`aktujo serve --guests`): `/g/<id>/<secret>`. */
+            /**
+             * @description The path of its address on a server of the space that serves guests: `/g/<id>/<secret>` at the address of
+             *     `aktujo serve --guests`; a server for many people has it below a path of its own.
+             */
             path: string;
             /** @description The revision it shows, `sha256:…`; none: always the current one. */
             revision?: string | null;

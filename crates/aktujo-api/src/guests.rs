@@ -5,15 +5,16 @@
 //! internet; OPEN: TLS – put a proxy that terminates it in front.
 
 use std::{
-    net::SocketAddr,
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use axum::{
-    Form, Router,
-    extract::{Path, Query, State},
-    http::{HeaderValue, StatusCode, header},
+    Extension, Form, Router,
+    extract::{FromRequestParts, Path, Query},
+    http::{HeaderValue, StatusCode, header, request::Parts},
     middleware,
     response::{Html, IntoResponse, Response},
     routing::get,
@@ -31,7 +32,7 @@ use kernoid_config::{
 use kernoid_markup::xml::escape;
 use serde::Deserialize;
 
-use aktujo_sdk::{GuestError, GuestView, Workspace};
+use aktujo_sdk::{GuestError, GuestView, Pass, Workspace};
 
 /// What every guest page may load: nothing but itself, its own style and its own files.
 const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src 'self'; \
@@ -51,9 +52,80 @@ const BODIES: Bodies = Bodies { most: 16 * 1024, memory: 4 * 1024 * 1024, timeou
 /// This machine and private networks, where a proxy is; the address it names in `X-Forwarded-For` is the guest's.
 const PROXIES: [&str; 5] = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
 
-type Shared = Arc<Mutex<Workspace>>;
+/// How many wrong passwords one address may give for a link in [`WRONG_WITHIN`], and all together: whoever has a link
+/// may mistype, not guess.
+pub const WRONG_PER_ADDRESS: u32 = 10;
+/// See [`WRONG_PER_ADDRESS`].
+pub const WRONG_PER_LINK: u32 = 100;
+/// See [`WRONG_PER_ADDRESS`].
+pub const WRONG_WITHIN: Duration = Duration::from_secs(3600);
 
-/// The password, or its proof, given with a request.
+/// Counts the wrong passwords given for guest links. Asked with the workspace held, on a thread that may wait.
+pub trait WrongPasswords: Send + Sync {
+    /// How long until a password is taken again for `link` from `address`; `None`: it is taken now.
+    fn wait(&self, link: &str, address: Option<IpAddr>) -> Option<Duration>;
+    /// Counts one.
+    fn count(&self, link: &str, address: Option<IpAddr>);
+}
+
+/// Counted in this process, until it ends – kernoid's limits count in a database, which one person's program does not
+/// have for them.
+#[derive(Debug, Default)]
+struct Counted(Mutex<HashMap<(String, Option<IpAddr>), Wrong>>);
+
+/// Since when, and how many.
+type Wrong = (Instant, u32);
+
+impl WrongPasswords for Counted {
+    fn wait(&self, link: &str, address: Option<IpAddr>) -> Option<Duration> {
+        let counts = self.0.lock().expect("no panic while held");
+        let of = |address, most| {
+            let (since, wrong) = counts.get(&(link.to_owned(), address))?;
+            let left = WRONG_WITHIN.saturating_sub(since.elapsed());
+            (*wrong >= most && !left.is_zero()).then_some(left)
+        };
+        of(None, WRONG_PER_LINK).max(address.and_then(|address| of(Some(address), WRONG_PER_ADDRESS)))
+    }
+
+    fn count(&self, link: &str, address: Option<IpAddr>) {
+        let mut counts = self.0.lock().expect("no panic while held");
+        // Only links whose secret was right are counted, and those that ended are forgotten: it stays small.
+        counts.retain(|_, (since, _)| since.elapsed() < WRONG_WITHIN);
+        for of in [None, address].into_iter().take(1 + usize::from(address.is_some())) {
+            counts.entry((link.to_owned(), of)).or_insert((Instant::now(), 0)).1 += 1;
+        }
+    }
+}
+
+/// What the pages of guest links work with: an extension of each request.
+#[derive(Clone)]
+pub struct Guests {
+    workspace: Arc<Mutex<Workspace>>,
+    wrong: Arc<dyn WrongPasswords>,
+}
+
+impl std::fmt::Debug for Guests {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Guests").finish_non_exhaustive()
+    }
+}
+
+impl Guests {
+    /// The links of a workspace, and who counts wrong passwords.
+    pub fn new(workspace: Arc<Mutex<Workspace>>, wrong: Arc<dyn WrongPasswords>) -> Self {
+        Guests { workspace, wrong }
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Guests {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Response> {
+        parts.extensions.get::<Guests>().cloned().ok_or_else(|| refused(GuestError::Gone, false))
+    }
+}
+
+/// What is given in an address.
 #[derive(Debug, Default, Deserialize)]
 struct Given {
     /// The proof of the password, as the page of the link puts it into its addresses.
@@ -88,7 +160,7 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response {
     response
 }
 
-fn refused(error: GuestError, id: &str, secret: &str, wrong: bool) -> Response {
+fn refused(error: GuestError, wrong: bool) -> Response {
     match error {
         GuestError::Password => {
             let note = if wrong { "<p>That password is not right.</p>" } else { "" };
@@ -96,11 +168,9 @@ fn refused(error: GuestError, id: &str, secret: &str, wrong: bool) -> Response {
                 StatusCode::UNAUTHORIZED,
                 "Password",
                 &format!(
-                    "<h1>This link has a password</h1>{note}<form method=\"post\" action=\"/g/{id}/{secret}\">\
+                    "<h1>This link has a password</h1>{note}<form method=\"post\">\
                      <label>Password <input type=\"password\" name=\"password\" autofocus required></label> \
-                     <button>Open</button></form>",
-                    id = escape(id),
-                    secret = escape(secret),
+                     <button>Open</button></form>"
                 ),
             )
         }
@@ -122,7 +192,8 @@ fn size(bytes: u64) -> String {
     }
 }
 
-fn shown(view: &GuestView, id: &str, secret: &str) -> Response {
+/// What a link shows; its files are beside its own address, wherever that is.
+fn shown(view: &GuestView, secret: &str) -> Response {
     let proof = view
         .proof
         .as_deref()
@@ -138,7 +209,7 @@ fn shown(view: &GuestView, id: &str, secret: &str) -> Response {
         }
         body.push_str("<ul>");
         for (v, file) in document.files.iter().enumerate() {
-            let address = format!("/g/{}/{}/{d}/{v}{proof}", escape(id), escape(secret));
+            let address = format!("{}/{d}/{v}{proof}", escape(secret));
             body.push_str(&format!(
                 "<li><a href=\"{address}\">{}</a> <small>{}, {}</small></li>",
                 escape(&file.name),
@@ -154,62 +225,100 @@ fn shown(view: &GuestView, id: &str, secret: &str) -> Response {
     page(StatusCode::OK, &view.title, &body)
 }
 
-async fn link(
-    State(shared): State<Shared>,
-    Path((id, secret)): Path<(String, String)>,
-    Query(given): Query<Given>,
-) -> Response {
-    let answer = tokio::task::spawn_blocking({
-        let (id, secret) = (id.clone(), secret.clone());
-        move || shared.lock().unwrap_or_else(|p| p.into_inner()).guest(&id, &secret, given.p.as_deref())
-    })
-    .await;
-    match answer {
-        Ok(Ok(view)) => shown(&view, &id, &secret),
-        Ok(Err(error)) => refused(error, &id, &secret, false),
-        Err(_) => refused(GuestError::Gone, &id, &secret, false),
+/// Which link, by the names of the parts of its address – there may be others before them.
+#[derive(Debug, Deserialize)]
+struct Link {
+    id: String,
+    secret: String,
+}
+
+/// Which of its files.
+#[derive(Debug, Deserialize)]
+struct LinkFile {
+    id: String,
+    secret: String,
+    document: usize,
+    version: usize,
+}
+
+/// Why a password is not tried, or what the link says.
+enum Refused {
+    Wait(Duration),
+    Link(GuestError),
+}
+
+impl Refused {
+    fn page(self, wrong: bool) -> Response {
+        match self {
+            Refused::Link(error) => refused(error, wrong),
+            Refused::Wait(wait) => {
+                let minutes = wait.as_secs().div_ceil(60).max(1);
+                let body = format!(
+                    "<h1>Too many wrong passwords</h1><p>Try again in {minutes} minute{}.</p>",
+                    if minutes == 1 { "" } else { "s" }
+                );
+                let mut response = page(StatusCode::TOO_MANY_REQUESTS, "Password", &body);
+                response.headers_mut().insert(header::RETRY_AFTER, (minutes * 60).into());
+                response
+            }
+        }
     }
+}
+
+/// Runs `look` on a thread that may wait for the workspace.
+async fn looked<T: Send + 'static>(
+    guests: Guests,
+    look: impl FnOnce(&Guests, &Workspace) -> Result<T, Refused> + Send + 'static,
+) -> Result<T, Refused> {
+    let answer = tokio::task::spawn_blocking(move || {
+        let workspace = guests.workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        look(&guests, &workspace)
+    });
+    answer.await.unwrap_or(Err(Refused::Link(GuestError::Gone)))
+}
+
+fn proof(given: &Given) -> Pass<'_> {
+    given.p.as_deref().map_or(Pass::None, Pass::Proof)
+}
+
+async fn link(guests: Guests, Path(Link { id, secret }): Path<Link>, Query(given): Query<Given>) -> Response {
+    let at = secret.clone();
+    let answer = looked(guests, move |_, w| w.guest(&id, &secret, proof(&given)).map_err(Refused::Link)).await;
+    answer.map_or_else(|error| error.page(false), |view| shown(&view, &at))
 }
 
 async fn unlock(
-    State(shared): State<Shared>,
-    Path((id, secret)): Path<(String, String)>,
+    guests: Guests,
+    client: Option<Extension<forwarded::Client>>,
+    Path(Link { id, secret }): Path<Link>,
     Form(typed): Form<Typed>,
 ) -> Response {
-    let answer = tokio::task::spawn_blocking({
-        let (id, secret) = (id.clone(), secret.clone());
-        move || shared.lock().unwrap_or_else(|p| p.into_inner()).guest(&id, &secret, Some(&typed.password))
-    })
-    .await;
-    match answer {
-        Ok(Ok(view)) => shown(&view, &id, &secret),
-        Ok(Err(error)) => refused(error, &id, &secret, true),
-        Err(_) => refused(GuestError::Gone, &id, &secret, false),
-    }
+    let (address, at) = (client.map(|client| client.address), secret.clone());
+    // The workspace is held until a wrong one is counted: guesses at once come one after another.
+    let answer = looked(guests, move |guests, workspace| {
+        if let Some(wait) = guests.wrong.wait(&id, address) {
+            return Err(Refused::Wait(wait));
+        }
+        let answer = workspace.guest(&id, &secret, Pass::Password(&typed.password));
+        if matches!(answer, Err(GuestError::Password)) {
+            guests.wrong.count(&id, address);
+        }
+        answer.map_err(Refused::Link)
+    });
+    answer.await.map_or_else(|error| error.page(true), |view| shown(&view, &at))
 }
 
 async fn file(
-    State(shared): State<Shared>,
-    Path((id, secret, document, version)): Path<(String, String, usize, usize)>,
+    guests: Guests,
+    Path(LinkFile { id, secret, document, version }): Path<LinkFile>,
     Query(given): Query<Given>,
 ) -> Response {
-    let answer = tokio::task::spawn_blocking({
-        let (id, secret) = (id.clone(), secret.clone());
-        move || {
-            shared.lock().unwrap_or_else(|p| p.into_inner()).guest_file(
-                &id,
-                &secret,
-                given.p.as_deref(),
-                document,
-                version,
-            )
-        }
-    })
-    .await;
-    let (file, bytes, download) = match answer {
-        Ok(Ok(found)) => found,
-        Ok(Err(error)) => return refused(error, &id, &secret, false),
-        Err(_) => return refused(GuestError::Gone, &id, &secret, false),
+    let answer = looked(guests, move |_, workspace| {
+        workspace.guest_file(&id, &secret, proof(&given), document, version).map_err(Refused::Link)
+    });
+    let (file, bytes, download) = match answer.await {
+        Ok(found) => found,
+        Err(error) => return error.page(false),
     };
     let name: String =
         file.name.chars().map(|c| if c.is_ascii_graphic() && c != '"' || c == ' ' { c } else { '_' }).collect();
@@ -229,13 +338,19 @@ async fn file(
     response
 }
 
-/// The pages of guest links of a workspace – and nothing else.
-pub fn guest_routes(workspace: Arc<Mutex<Workspace>>) -> Router {
+/// The pages of guest links, below `/g`: each request brings its [`Guests`] in its extensions; without, there is no such
+/// link.
+pub fn guest_pages() -> Router {
     Router::new()
         .route("/g/{id}/{secret}", get(link).post(unlock))
         .route("/g/{id}/{secret}/{document}/{version}", get(file))
+}
+
+/// The pages of guest links of a workspace – and nothing else.
+pub fn guest_routes(workspace: Arc<Mutex<Workspace>>) -> Router {
+    guest_pages()
         .fallback(|| async { page(StatusCode::NOT_FOUND, "Not found", "<h1>Nothing here</h1>") })
-        .with_state(workspace)
+        .layer(Extension(Guests::new(workspace, Arc::new(Counted::default()))))
 }
 
 /// Puts what one address may ask around the pages.
@@ -300,6 +415,22 @@ mod tests {
         assert_eq!(ask("192.0.2.2", 1).await, StatusCode::NOT_FOUND, "another guest is not held to it");
     }
 
+    #[test]
+    fn wrong_passwords_are_counted_by_address_and_in_all() {
+        let counted = Counted::default();
+        let guest = |n: u32| Some(IpAddr::from([192, 0, 2, u8::try_from(n).unwrap()]));
+        for _ in 0..WRONG_PER_ADDRESS {
+            assert_eq!(counted.wait("a", guest(1)), None);
+            counted.count("a", guest(1));
+        }
+        assert!(counted.wait("a", guest(1)).is_some_and(|wait| wait <= WRONG_WITHIN));
+        assert_eq!((counted.wait("a", guest(2)), counted.wait("b", guest(1))), (None, None));
+        for n in 0..WRONG_PER_LINK - WRONG_PER_ADDRESS {
+            counted.count("a", guest(2 + n % 50));
+        }
+        assert!(counted.wait("a", guest(99)).is_some() && counted.wait("a", None).is_some());
+    }
+
     #[tokio::test]
     async fn a_guest_sees_what_a_link_shows_and_nothing_else() {
         let mut workspace = Workspace::in_memory("laptop").unwrap();
@@ -328,7 +459,12 @@ mod tests {
         let html =
             String::from_utf8(axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
         let address = html.split("href=\"").nth(1).unwrap().split('"').next().unwrap().replace("&amp;", "&");
-        assert_eq!(get_page(&router, &address).await.0, StatusCode::OK);
+        // Beside the link's own address.
+        let file = |address: &str| format!("/g/{}/{address}", closed.link.id);
+        assert_eq!(get_page(&router, &file(&address)).await.0, StatusCode::OK);
+        // The password itself is no proof of it: guessing in the address would not be counted.
+        let guess = file(&address.replace(address.split_once("p=").unwrap().1, "sesame"));
+        assert_eq!(get_page(&router, &guess).await.0, StatusCode::UNAUTHORIZED);
 
         assert_eq!(get_page(&router, &format!("/g/{}/00", open.link.id)).await.0, StatusCode::NOT_FOUND);
         assert_eq!(get_page(&router, "/api/v1/status").await.0, StatusCode::NOT_FOUND);
