@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The server itself: its first setup, organisations apart, a restart, one process for a database.
+
+mod common;
+
+use aktujo_sdk::NewFile;
+use aktujo_server::{First, Server, ServerError, set_up};
+use axum::http::StatusCode;
+use common::{Place, blocking};
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_up_once_and_signed_in() {
+    let Some(place) = Place::new().await else { return };
+    let first = First { organisation: "One".into(), administrator: "ada@one.example".into(), name: None };
+    let made = set_up(&place.settings(), first.clone()).await.unwrap();
+    assert!(made.created);
+    let link = made.link.unwrap();
+    assert!(link.starts_with("https://docs.example.org/login/password#"), "{link}");
+    let again = set_up(&place.settings(), first).await.unwrap();
+    assert!(!again.created && again.link.is_none());
+
+    let running = place.server().await;
+    assert_eq!(running.send("GET", "/v1/sessions/current", "", Value::Null).await.0, StatusCode::UNAUTHORIZED);
+    let identity = &running.server.kernoid().state().identity;
+    let address = kernoid_accounts::Address::parse("ada@one.example").unwrap();
+    let ada = identity.account_by_address(&address).await.unwrap().unwrap().id;
+    identity.set_password(ada, common::PASSWORD, "test").await.unwrap();
+    running.sign_in("ada@one.example").await;
+    running.server.stop().await.unwrap();
+    place.remove().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn organisations_are_apart_and_there_after_a_restart() {
+    let Some(place) = Place::new().await else { return };
+    let running = place.server().await;
+    let (one, two) = (running.first().await, running.organisation("Two", "two.example").await);
+    let first = running.server.organisations().get(&one.to_string()).await.unwrap();
+    let second = running.server.organisations().get(&two.to_string()).await.unwrap();
+    assert!(running.server.organisations().get(&uuid::Uuid::new_v4().to_string()).await.is_err(), "no such tenant");
+
+    let founded = first.clone();
+    let scan = vec![b'p'; 3 << 20];
+    let kept = scan.clone();
+    let (space, document) = blocking(move || {
+        let space = founded.found_space("Library").unwrap();
+        let file = NewFile { name: "waltz.txt", media_type: "text/plain", bytes: &kept };
+        let document = founded.lock().add_document(&space, file).unwrap().document;
+        founded.syncer().wake();
+        (space, document)
+    })
+    .await;
+    let (found, apart) = (space.clone(), second.clone());
+    blocking(move || {
+        assert!(apart.lock().spaces().unwrap().is_empty() && apart.lock().document(&found, &document).is_err())
+    })
+    .await;
+
+    // A second process is not let in while this one works.
+    let settings = place.settings();
+    let other =
+        tokio::time::timeout(std::time::Duration::from_secs(3), Server::start(settings, CancellationToken::new()));
+    assert!(other.await.is_err(), "it waits");
+    drop((first, second));
+    running.server.stop().await.unwrap();
+    drop(running);
+
+    let running = place.start().await;
+    let again = running.server.organisations().get(&one.to_string()).await.unwrap();
+    blocking(move || {
+        let workspace = again.lock();
+        assert_eq!(workspace.spaces().unwrap()[0].name.as_deref(), Some("Library"));
+        let document = &workspace.documents(&space).unwrap()[0];
+        assert_eq!(workspace.original(&document.current().original.hash).unwrap(), scan);
+    })
+    .await;
+    running.server.stop().await.unwrap();
+
+    // Without the server's key nothing opens; no new one is made in its place.
+    std::fs::rename(place.folder.join("key"), place.folder.join("lost")).unwrap();
+    assert!(matches!(Server::start(place.settings(), CancellationToken::new()).await, Err(ServerError::Key(_))));
+    place.remove().await;
+}

@@ -153,7 +153,7 @@ leave the server – take its streams to devices and a relay – but what the se
 - **One binary, one container**: the server, the web app, the relay its spaces are kept at, the background work
   (reading, rules, keys due, renewals, lock and retention rules).
 - **One process for a database** at first: a node's state is in the memory of its process. The process holds a lease in
-  the database and renews it; a second one refuses to start. The originals are in a folder of the same machine, or in S3.
+  the database and renews it; a second one waits for its end a little over a minute, then refuses to start. The originals are in a folder of the same machine, or in S3.
 - **Several processes** on one PostgreSQL and one object store come later, with a document of their own, like a
   Kubernetes operator.
 - **The server's key** – under which its nodes seal their seeds, the keys of streams and the events – is a secret mounted
@@ -190,7 +190,7 @@ What kernoid has is taken from it:
 | Spaces in the server | `kernoid_relay::node` | – |
 | The relay in the process | `kernoid_relay::Relay`, `node::InProcess`, `node::OnlyInProcess` | – |
 | Account to person, the lease | `kernoid-db`, collections | what is in them |
-| Background work | `kernoid_platform::jobs` | what is done |
+| Background work | kernoid's worker, for its own | per organisation the threads the SDK has for reading and synchronising: they work on what is in memory |
 | Wrong passwords at guest links | `kernoid_platform::limits` | the limits |
 | Erasure and export of an account | `Program::holder` | what aktujo holds of a person |
 | Search | `kernoid-search`, in memory | leaving out what the person does not see |

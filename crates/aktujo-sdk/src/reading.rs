@@ -282,8 +282,9 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Starts reading for `workspace` with `reader`.
-    pub fn start(workspace: Arc<Mutex<Workspace>>, reader: Reader) -> Self {
+    /// Starts reading for `workspace` with `reader` – shared with other workspaces, it holds its models once.
+    pub fn start(workspace: Arc<Mutex<Workspace>>, reader: impl Into<Arc<Reader>>) -> Self {
+        let reader = reader.into();
         let (wake, woken) = mpsc::channel::<()>();
         let problem = Arc::new(Mutex::new(None));
         let seen = problem.clone();

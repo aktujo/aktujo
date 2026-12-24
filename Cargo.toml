@@ -26,9 +26,11 @@ aktujo-core = { path = "crates/aktujo-core", version = "0.6.0" }
 aktujo-tui = { path = "crates/aktujo-tui", version = "0.6.0" }
 aktujo-web = { path = "crates/aktujo-web", version = "0.6.0" }
 aktujo-locales = { path = "crates/aktujo-locales", version = "0.6.0" }
+aktujo-server = { path = "crates/aktujo-server", version = "0.6.0" }
 # Only for tests, never published: no version, so that it is left out of what is.
 aktujo-test-relay = { path = "crates/aktujo-test-relay" }
 # kernoid's foundation (docs/rfc/0012-on-kernoid.md): releases of the same maintainer, like the models.
+kernoid-accounts = "0.10.0"
 kernoid-base = "0.10.0"
 kernoid-db = "0.10.0"
 kernoid-relay = { version = "0.10.0", default-features = false }
@@ -39,7 +41,9 @@ kernoid-crypt = "0.10.0"
 kernoid-http = "0.10.0"
 kernoid-markup = "0.10.0"
 kernoid-search = "0.10.0"
+kernoid-server = { version = "0.10.0", default-features = false }
 kernoid-spaces = { version = "0.10.0", default-features = false }
+kernoid-store = "0.10.0"
 # The OCR models, from aktujo/models – a version of their own.
 aktujo-extract-det = "1.0.0"
 aktujo-extract-latin = "1.0.0"
@@ -58,11 +62,16 @@ rust-embed = { version = "8.13.0", features = ["mime-guess"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 thiserror = "2.0.21"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "io-util"] }
+tokio-util = "0.7.20"
+toml = "1.1.8"
 tower = { version = "0.5.3", features = ["util"] }
+tracing = "0.1.44"
 tract-onnx = "0.22.5"
 utoipa = { version = "6.0.0", features = ["axum_extras"] }
+uuid = "1.28.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
