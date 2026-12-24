@@ -112,6 +112,8 @@ pub enum RightName {
     Unlock,
     /// Purge documents of the space for good.
     Purge,
+    /// Write for other persons – for servers only.
+    Act,
 }
 
 /// A role: a name for a set of rights.

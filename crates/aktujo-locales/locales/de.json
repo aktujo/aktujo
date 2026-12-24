@@ -377,5 +377,6 @@
   "right.link": "Gast-Links anlegen",
   "right.lock": "sperren",
   "right.unlock": "entsperren",
-  "right.purge": "endgültig löschen"
+  "right.purge": "endgültig löschen",
+  "right.act": "für andere schreiben (nur Server)"
 }

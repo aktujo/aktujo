@@ -316,7 +316,7 @@ impl Workspace {
         let query = query_of(&search.words)?;
         if query.is_empty() {
             let mut found: Vec<(&SpaceId, &Document)> = Vec::new();
-            for (space, view) in &self.views {
+            for (space, view) in self.visible() {
                 found.extend(
                     view.documents
                         .active()
@@ -339,7 +339,7 @@ impl Workspace {
         };
         let results = index(self)?.search_filtered(&query, &options, |hit| {
             parse_id(&hit.id).is_some_and(|(space, id)| {
-                self.views.get(&space).and_then(|v| v.documents.get(&id)).is_some_and(|found| wanted(&space, found))
+                self.view(&space).ok().and_then(|v| v.documents.get(&id)).is_some_and(|found| wanted(&space, found))
             })
         })?;
         Ok(results

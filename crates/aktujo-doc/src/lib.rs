@@ -654,6 +654,21 @@ pub enum Skipped {
     },
 }
 
+impl Skipped {
+    /// The event that did not apply.
+    pub fn event(&self) -> &EventHash {
+        match self {
+            Skipped::Unreadable { event, .. }
+            | Skipped::UnknownDocument { event, .. }
+            | Skipped::AddedTwice { event, .. }
+            | Skipped::UnknownVersion { event, .. }
+            | Skipped::BadValue { event, .. }
+            | Skipped::Locked { event, .. }
+            | Skipped::NotAllowed { event, .. } => event,
+        }
+    }
+}
+
 /// The documents of a space, folded from its log.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Documents {
@@ -848,6 +863,12 @@ impl Documents {
             DocumentEvent::DocumentRestored { .. } => doc.trashed = false,
         }
         Ok(())
+    }
+
+    /// Those of the documents that `keep` says – what one person sees of a space, for example.
+    pub fn only(&self, keep: impl Fn(&DocumentId) -> bool) -> Documents {
+        let documents = self.documents.iter().filter(|(id, _)| keep(id));
+        Documents { documents: documents.map(|(id, document)| (id.clone(), document.clone())).collect() }
     }
 
     /// A document by its identity, also one in the bin.

@@ -21,7 +21,10 @@ use kernoid_spaces::{
     streams::AUDIENCE,
 };
 
-use crate::{AppError, DocumentId, FolderView, Sha256Hash, SpaceId, StreamId, Workspace, access::Access};
+use crate::{
+    AppError, DocumentId, FolderView, Sha256Hash, SpaceId, StreamId, Workspace,
+    access::{Access, Author},
+};
 
 /// The owners each document had, in the order of their time, every change checked.
 pub(crate) type OwnerHistory = BTreeMap<DocumentId, Vec<(Hlc, Owner)>>;
@@ -33,14 +36,14 @@ pub(crate) fn owner_history(access: &Access, log: &Log) -> OwnerHistory {
     for (_, event) in log.ordered() {
         match event.payload::<DocumentEvent>() {
             Ok(DocumentEvent::DocumentAdded { document, owner, .. }) => {
-                if !owners.contains_key(&document) && access.may_own(&event.time, &owner).is_ok() {
+                if !owners.contains_key(&document) && access.may_own(&access.author(event), &owner).is_ok() {
                     owners.insert(document, vec![(event.time.clone(), owner)]);
                 }
             }
             Ok(DocumentEvent::DocumentOwner { document, owner }) => {
                 let Some(history) = owners.get_mut(&document) else { continue };
                 let current = history.last().map(|(_, o)| o.clone()).unwrap_or_default();
-                if may_give(access, &current, &owner, &event.time).is_ok() {
+                if may_give(access, &current, &owner, &access.author(event)).is_ok() {
                     history.push((event.time.clone(), owner));
                 }
             }
@@ -54,18 +57,17 @@ fn owner_at(owners: &OwnerHistory, document: &DocumentId, at: &Hlc) -> Option<Ow
     owners.get(document)?.iter().rev().find(|(time, _)| time <= at).map(|(_, owner)| owner.clone())
 }
 
-/// Whether a document may change from `current` to `new` by the author of an event at `at`.
-fn may_give(access: &Access, current: &Owner, new: &Owner, at: &Hlc) -> Result<(), String> {
-    let author = access.person_of(&at.device);
+/// Whether a document may change from `current` to `new` by the author of an event.
+fn may_give(access: &Access, current: &Owner, new: &Owner, author: &Author) -> Result<(), String> {
     match (current, new) {
-        (Owner::Person(person), Owner::Space) if author.as_ref() == Some(person) => Ok(()),
+        (Owner::Person(person), Owner::Space) if author.is(person) => Ok(()),
         // A person who left: whoever removed them hands their documents on.
-        (Owner::Person(person), _) if access.removed.contains(person) => access.may_at(at, Right::Members),
+        (Owner::Person(person), _) if access.removed.contains(person) => access.may_at(author, Right::Members),
         (Owner::Space, Owner::Person(_)) => {
-            if access.settings_at(Some(at)).owners == Owners::Space {
+            if access.settings_at(Some(&author.at)).owners == Owners::Space {
                 return Err("the space owns every document".into());
             }
-            access.may_at(at, Right::Members)
+            access.may_at(author, Right::Members)
         }
         (Owner::Person(_), Owner::Person(_)) | (Owner::Person(_), Owner::Space) => {
             Err("a person's document is given away by that person, to the space".into())
@@ -74,13 +76,13 @@ fn may_give(access: &Access, current: &Owner, new: &Owner, at: &Hlc) -> Result<(
     }
 }
 
-/// Whether the author of an event at `at` may change the audience of a document owned by `owner`: its owner, or
+/// Whether the author of an event may change the audience of a document owned by `owner`: its owner, or
 /// `share` for one of the space.
-pub(crate) fn may_change_audience(access: &Access, owner: &Owner, at: &Hlc) -> Result<(), String> {
+pub(crate) fn may_change_audience(access: &Access, owner: &Owner, author: &Author) -> Result<(), String> {
     match owner {
-        Owner::Person(person) if access.person_of(&at.device).as_ref() == Some(person) => Ok(()),
+        Owner::Person(person) if author.is(person) => Ok(()),
         Owner::Person(_) => Err("only its owner shows a person's document to others".into()),
-        Owner::Space => access.may_at(at, Right::Share),
+        Owner::Space => access.may_at(author, Right::Share),
     }
 }
 
@@ -106,24 +108,25 @@ pub(crate) fn check_document(
     payload: &DocumentEvent,
 ) -> Result<(), String> {
     let at = &event.time;
+    let author = &access.author(event);
     match payload {
         DocumentEvent::DocumentAdded { owner, audience, .. } => {
-            access.may_at(at, Right::Write)?;
-            access.may_own(at, owner)?;
+            access.may_at(author, Right::Write)?;
+            access.may_own(author, owner)?;
             check_audience(&access.settings_at(Some(at)), owner, audience).map_err(|e| e.to_string())
         }
         DocumentEvent::DocumentOwner { document, owner } => {
             let current = owner_at(owners, document, &before(at)).unwrap_or_default();
-            may_give(access, &current, owner, at)
+            may_give(access, &current, owner, author)
         }
         DocumentEvent::DocumentAudience { document, audience } => {
             let owner = owner_at(owners, document, at).unwrap_or_default();
-            may_change_audience(access, &owner, at)?;
+            may_change_audience(access, &owner, author)?;
             check_audience(&access.settings_at(Some(at)), &owner, audience).map_err(|e| e.to_string())
         }
-        DocumentEvent::DocumentLocked { .. } => access.may_at(at, Right::Lock),
-        DocumentEvent::DocumentUnlocked { .. } => access.may_at(at, Right::Unlock),
-        _ => access.may_at(at, Right::Write),
+        DocumentEvent::DocumentLocked { .. } => access.may_at(author, Right::Lock),
+        DocumentEvent::DocumentUnlocked { .. } => access.may_at(author, Right::Unlock),
+        _ => access.may_at(author, Right::Write),
     }
 }
 
@@ -148,6 +151,8 @@ pub struct GroupView {
     pub open: bool,
     /// Whether every member of the space sees that it is there.
     pub listed: bool,
+    /// The person who made it, if this device can open it.
+    pub made_by: Option<PersonId>,
 }
 
 /// The groups of a space: those this device can open, with their persons, and those listed in the space.
@@ -157,6 +162,7 @@ pub(crate) fn fold_groups(access: &Access, logs: &BTreeMap<StreamId, Log>) -> BT
         let mut name = access.listed.get(stream).cloned();
         let mut persons = BTreeSet::new();
         let mut removed = false;
+        let mut made_by = None;
         for (_, event) in log.ordered() {
             if event.kind == AUDIENCE {
                 if let Some(list) = event.members.get("persons").and_then(|p| p.as_array()) {
@@ -164,9 +170,11 @@ pub(crate) fn fold_groups(access: &Access, logs: &BTreeMap<StreamId, Log>) -> BT
                 }
                 continue;
             }
-            if !GROUP_KINDS.contains(&event.kind.as_str()) || access.may_at(&event.time, Right::Groups).is_err() {
+            let author = access.author(event);
+            if !GROUP_KINDS.contains(&event.kind.as_str()) || access.may_at(&author, Right::Groups).is_err() {
                 continue;
             }
+            made_by = made_by.or(author.person.ok());
             match event.payload::<GroupEvent>() {
                 Ok(GroupEvent::GroupNamed { name: named }) => name = Some(named),
                 Ok(GroupEvent::GroupRemoved) => removed = true,
@@ -182,6 +190,7 @@ pub(crate) fn fold_groups(access: &Access, logs: &BTreeMap<StreamId, Log>) -> BT
                     persons,
                     open: true,
                     listed: access.listed.contains_key(stream),
+                    made_by,
                 },
             );
         }
@@ -193,6 +202,7 @@ pub(crate) fn fold_groups(access: &Access, logs: &BTreeMap<StreamId, Log>) -> BT
             persons: BTreeSet::new(),
             open: false,
             listed: true,
+            made_by: None,
         });
     }
     groups
@@ -254,22 +264,24 @@ pub(crate) fn fold_links(
                 continue;
             }
             let Ok(payload) = event.payload::<LinkEvent>() else { continue };
-            let author = access.person_of(&event.time.device);
-            let owns = owner.person().is_some_and(|p| author.as_ref() == Some(p));
+            let author = access.author(event);
+            let owns = owner.person().is_some_and(|p| author.is(p));
             let result = match payload {
-                LinkEvent::LinkMade { link } => if owns { Ok(()) } else { access.may_at(&event.time, Right::Link) }
-                    .map(|()| {
+                LinkEvent::LinkMade { link } => {
+                    if owns { Ok(()) } else { access.may_at(&author, Right::Link) }.map(|()| {
                         links.entry(link.id.clone()).or_insert(LinkView {
                             link,
                             target: target.clone(),
                             stream: stream.clone(),
-                            made_by: author.clone(),
+                            made_by: author.person.clone().ok(),
                             at: event.time.clone(),
                         });
-                    }),
+                    })
+                }
                 LinkEvent::LinkRevoked { link } => {
-                    let maker = links.get(&link).is_some_and(|l: &LinkView| l.made_by == author && author.is_some());
-                    if maker || owns { Ok(()) } else { access.may_at(&event.time, Right::Share) }.map(|()| {
+                    let maker =
+                        links.get(&link).and_then(|l: &LinkView| l.made_by.as_ref()).is_some_and(|m| author.is(m));
+                    if maker || owns { Ok(()) } else { access.may_at(&author, Right::Share) }.map(|()| {
                         links.remove(&link);
                     })
                 }
@@ -317,7 +329,9 @@ impl Workspace {
         if self.view(space)?.access.roles().get(&role.id) == Some(&role) {
             return Ok(());
         }
-        self.write_space(space, &SpaceEvent::RoleDefined { role })
+        let event = SpaceEvent::RoleDefined { role };
+        self.may_tell(space, &event)?;
+        self.write_space(space, &event)
     }
 
     /// Removes a role; its persons fall back to what their devices may do. Needs `roles`.
@@ -326,7 +340,9 @@ impl Workspace {
         if !self.view(space)?.access.roles().contains_key(role) {
             return Err(AppError::NotFound(format!("no role {role:?}")));
         }
-        self.write_space(space, &SpaceEvent::RoleRemoved { role: role.to_owned() })
+        let event = SpaceEvent::RoleRemoved { role: role.to_owned() };
+        self.may_tell(space, &event)?;
+        self.write_space(space, &event)
     }
 
     /// Gives a person a role. Needs `roles`. What the relay enforces itself – writing, members, purging – follows the
@@ -346,28 +362,31 @@ impl Workspace {
             return Err(AppError::NotFound(format!("no person {person}")));
         }
         let given = view.access.role_of(person, None) == role;
+        let event = SpaceEvent::RoleGiven { person: person.clone(), role: role.to_owned() };
+        // Before the relay is asked: what is refused changes nothing.
+        self.may_tell(space, &event)?;
         self.permit(space, person, &rights)?;
         if given {
             return Ok(());
         }
-        self.write_space(space, &SpaceEvent::RoleGiven { person: person.clone(), role: role.to_owned() })
+        self.write_space(space, &event)
+    }
+
+    /// Whether an event about the space would count, as every device checks it.
+    fn may_tell(&self, space: &SpaceId, event: &SpaceEvent) -> Result<(), AppError> {
+        self.view(space)?.access.check_space(&self.author(space)?, event).map_err(AppError::NotAllowed)
     }
 
     /// Lets the devices of another person do what `rights` say, as far as the relay enforces it.
     fn permit(&mut self, space: &SpaceId, person: &PersonId, rights: &BTreeSet<Right>) -> Result<(), AppError> {
         let mine = self.permissions(space)?.unwrap_or_default();
-        if self.me(space)? == *person || !mine.contains(&Permission::Members) || self.streams.relay(space)?.is_none() {
+        if self.streams.person(space)? == *person
+            || !mine.contains(&Permission::Members)
+            || self.streams.relay(space)?.is_none()
+        {
             return Ok(());
         }
-        let wanted: BTreeSet<Permission> = [
-            (Right::Write, Permission::Write),
-            (Right::Members, Permission::Members),
-            (Right::Purge, Permission::Purge),
-        ]
-        .into_iter()
-        .filter(|(right, _)| rights.contains(right))
-        .map(|(_, permission)| permission)
-        .collect();
+        let wanted = crate::permissions_of(rights);
         let roster = self.streams.roster(space)?;
         let has: BTreeSet<Permission> =
             roster.devices_of(person).flat_map(|device| device.permissions.iter().copied()).collect();
@@ -407,9 +426,14 @@ impl Workspace {
     /// Gives this device's person a name the other members see – kept in a stream of its own, so that it can be
     /// erased ([`Workspace::erase_name`]).
     pub fn name_me(&mut self, space: &SpaceId, name_text: &str) -> Result<(), AppError> {
-        let name = aktujo_core::access::name(name_text)?;
         self.may_write(space)?;
         let me = self.me(space)?;
+        self.name_person(space, me, name_text)
+    }
+
+    /// Gives a person a name, in a stream of its own – the person itself, or a member with `members`.
+    pub(crate) fn name_person(&mut self, space: &SpaceId, me: PersonId, name_text: &str) -> Result<(), AppError> {
+        let name = aktujo_core::access::name(name_text)?;
         let view = self.view(space)?;
         if view.names.get(&me) == Some(&name) {
             return Ok(());
@@ -419,15 +443,11 @@ impl Workspace {
             _ => {
                 let above = self.streams.space_stream(space)?;
                 let stream = self.streams.new_stream(space, &Parent::Stream(above))?;
-                self.streams.write(
-                    space,
-                    &stream,
-                    &PersonEvent::PersonNamed { person: me.clone(), name: name.clone() },
-                )?;
+                self.put(space, &stream, &PersonEvent::PersonNamed { person: me.clone(), name: name.clone() })?;
                 return self.write_space(space, &SpaceEvent::PersonNameKept { person: me, stream });
             }
         };
-        self.streams.write(space, &stream, &PersonEvent::PersonNamed { person: me, name })?;
+        self.put(space, &stream, &PersonEvent::PersonNamed { person: me, name })?;
         self.refresh(space)
     }
 
@@ -491,7 +511,7 @@ impl Workspace {
         self.may_write(space)?;
         self.may(space, Right::Groups)?;
         let group = self.streams.new_group(space, persons)?;
-        self.streams.write(space, &group, &GroupEvent::GroupNamed { name: name.clone() })?;
+        self.put(space, &group, &GroupEvent::GroupNamed { name: name.clone() })?;
         if listed {
             self.write_space(space, &SpaceEvent::GroupListed { group: group.clone(), name })?;
         } else {
@@ -505,7 +525,7 @@ impl Workspace {
         let name = aktujo_core::access::name(name_text)?;
         self.may(space, Right::Groups)?;
         let listed = self.group(space, group)?.listed;
-        self.streams.write(space, group, &GroupEvent::GroupNamed { name: name.clone() })?;
+        self.put(space, group, &GroupEvent::GroupNamed { name: name.clone() })?;
         if listed {
             self.write_space(space, &SpaceEvent::GroupListed { group: group.clone(), name })
         } else {
@@ -548,12 +568,13 @@ impl Workspace {
     pub fn remove_group(&mut self, space: &SpaceId, group: &StreamId) -> Result<(), AppError> {
         self.may(space, Right::Groups)?;
         let listed = self.group(space, group)?.listed;
-        self.streams.write(space, group, &GroupEvent::GroupRemoved)?;
+        self.put(space, group, &GroupEvent::GroupRemoved)?;
         if listed {
             self.write_space(space, &SpaceEvent::GroupUnlisted { group: group.clone() })?;
         }
         self.refresh(space)?;
-        let streams: Vec<StreamId> = self.view(space)?.by_stream.keys().cloned().collect();
+        // Also those whoever asks does not see: nothing is shown to a group that is gone.
+        let streams: Vec<StreamId> = self.whole(space)?.by_stream.keys().cloned().collect();
         for stream in streams {
             if self.streams.store().parents(space, &stream)?.contains(&Parent::Stream(group.clone())) {
                 let targets = self.targets(space, &stream)?.unwrap_or_default();
@@ -585,7 +606,7 @@ impl Workspace {
             return Ok(());
         }
         let view = self.view(space)?;
-        may_give(&view.access, &current, &owner, &self.now()).map_err(AppError::NotAllowed)?;
+        may_give(&view.access, &current, &owner, &self.author(space)?).map_err(AppError::NotAllowed)?;
         let audience = self.document(space, document)?.audience.clone();
         check_audience(&view.access.settings(), &owner, &audience)?;
         self.write_document(space, &DocumentEvent::DocumentOwner { document: document.clone(), owner })?;
@@ -676,7 +697,7 @@ impl Workspace {
             password: password.filter(|p| !p.is_empty()).map(hash_password),
             download,
         };
-        self.streams.write(space, &stream, &LinkEvent::LinkMade { link })?;
+        self.put(space, &stream, &LinkEvent::LinkMade { link })?;
         self.refresh(space)?;
         Ok(self.view(space)?.links.get(&id).cloned().expect("just made"))
     }
@@ -691,7 +712,7 @@ impl Workspace {
         if found.made_by.as_ref() != Some(&me) && owner.person() != Some(&me) {
             self.may(space, Right::Share)?;
         }
-        self.streams.write(space, &found.stream, &LinkEvent::LinkRevoked { link: link.to_owned() })?;
+        self.put(space, &found.stream, &LinkEvent::LinkRevoked { link: link.to_owned() })?;
         self.refresh(space)
     }
 

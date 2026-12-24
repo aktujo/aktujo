@@ -21,7 +21,7 @@ fn spaces_in_a_servers_store_are_there_after_a_restart() {
 
     let mut first = server(&database);
     let space = first.found_space("School").unwrap();
-    first.start_sync(&space, &relay).unwrap();
+    first.start_sync(&space, &relay, None).unwrap();
     let file = NewFile { name: "Waltz.pdf", media_type: "application/pdf", bytes: b"%PDF waltz" };
     let waltz = first.add_document(&space, file).unwrap().document;
     first.set_title(&space, &waltz, "A slow waltz").unwrap();

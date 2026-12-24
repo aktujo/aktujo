@@ -43,6 +43,7 @@ use serde::{Deserialize, Serialize};
 use kept::Kept;
 
 mod access;
+mod acting;
 mod catalog;
 mod exporting;
 mod folders;
@@ -61,9 +62,10 @@ mod sharing;
 mod syncing;
 mod watching;
 
+pub use acting::{Acting, Persons};
 pub use aktujo_core::{
     ADMIN, Audience, CRYPT_DOMAIN, FolderSettings, GUEST, Grant, LockRule, Offer, Owner, Owners, RetentionRule, Right,
-    Role, Scope, Shows, Since, SpaceSettings, To, USER, kind_id,
+    Role, SERVER, Scope, Shows, Since, SpaceSettings, To, USER, kind_id,
 };
 pub use aktujo_doc::{
     Conflict, Document, DocumentId, FieldDef, FieldType, Find, Held, Kind, Lock, Reading, Revision, TemplateRef, Value,
@@ -234,6 +236,19 @@ pub struct Added {
     pub new: bool,
 }
 
+fn no_space(space: &SpaceId) -> AppError {
+    AppError::NotFound(format!("no space {space}"))
+}
+
+/// What the relay would let the devices of a person with `rights` do.
+pub(crate) fn permissions_of(rights: &BTreeSet<Right>) -> BTreeSet<Permission> {
+    [(Right::Write, Permission::Write), (Right::Members, Permission::Members), (Right::Purge, Permission::Purge)]
+        .into_iter()
+        .filter(|(right, _)| rights.contains(right))
+        .map(|(_, permission)| permission)
+        .collect()
+}
+
 /// A space as the workspace lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpaceInfo {
@@ -304,7 +319,7 @@ pub struct MemberDevice {
 }
 
 /// The state of one space, folded from its streams.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct View {
     name: Option<String>,
     documents: Documents,
@@ -315,8 +330,8 @@ struct View {
     streams: BTreeMap<DocumentId, StreamId>,
     /// The document of each document stream.
     by_stream: BTreeMap<StreamId, DocumentId>,
-    /// Where the bytes of each original are: the stream it was kept in and its parts there.
-    originals: BTreeMap<Sha256Hash, (StreamId, Vec<Sha256Hash>)>,
+    /// Where the bytes of each original are: the streams it was kept in, each with its parts there.
+    originals: BTreeMap<Sha256Hash, Vec<(StreamId, Vec<Sha256Hash>)>>,
     /// Rights, roles, settings and rules.
     access: access::Access,
     /// The folders this device can open.
@@ -329,6 +344,8 @@ struct View {
     links: BTreeMap<String, LinkView>,
     /// Events about folders, groups and links that were not allowed.
     refused: Vec<(kernoid_base::log::EventHash, String)>,
+    /// The stream of each event that did not apply, but for those of the space stream.
+    refused_in: BTreeMap<kernoid_base::log::EventHash, StreamId>,
 }
 
 /// One workspace: the data and what can be done with it.
@@ -345,6 +362,10 @@ pub struct Workspace {
     synced: BTreeMap<SpaceId, Synced>,
     /// How the last look at each watched folder went.
     watched: BTreeMap<(SpaceId, std::path::PathBuf), Watched>,
+    /// For whom it answers now, if not for the person of this device ([`acting`]).
+    acting: Option<Persons>,
+    /// What persons it answered for see of a space, by the day it was made on.
+    seen: BTreeMap<(SpaceId, PersonId), (String, View)>,
 }
 
 impl std::fmt::Debug for Workspace {
@@ -457,6 +478,8 @@ impl Workspace {
             reading: None,
             synced: BTreeMap::new(),
             watched: BTreeMap::new(),
+            acting: None,
+            seen: BTreeMap::new(),
         };
         watching::prepare(&workspace)?;
         // Also those this device still waits to be let into.
@@ -475,10 +498,22 @@ impl Workspace {
     /// kinds and the rights from the space stream, the documents, folders, groups and names from their own streams –
     /// each kind of stream told by its first event –, every event checked against the rights its author had.
     fn refresh(&mut self, space: &SpaceId) -> Result<(), AppError> {
+        let acting = self.acting.take();
+        let folded = self.fold(space);
+        self.acting = acting;
+        folded?;
+        self.seen.retain(|(of, _), _| of != space);
+        self.look_as_acting();
+        Ok(())
+    }
+
+    /// [`Workspace::refresh`], for the person of this device.
+    fn fold(&mut self, space: &SpaceId) -> Result<(), AppError> {
+        let mut events: BTreeMap<kernoid_base::log::EventHash, StreamId> = BTreeMap::new();
         let mut space_log = Log::new();
         let mut documents_log = Log::new();
         let mut streams = BTreeMap::new();
-        let mut originals = BTreeMap::new();
+        let mut originals: BTreeMap<Sha256Hash, Vec<(StreamId, Vec<Sha256Hash>)>> = BTreeMap::new();
         let mut skipped = Vec::new();
         let mut folder_logs: BTreeMap<StreamId, Log> = BTreeMap::new();
         let mut group_logs: BTreeMap<StreamId, Log> = BTreeMap::new();
@@ -504,11 +539,12 @@ impl Workspace {
                 }
                 let log = self.streams.log(space, &state.stream)?;
                 // Originals are kept in documents' streams, and snapshots of folders in theirs.
-                for (_, event) in log.ordered() {
+                for (hash, event) in log.ordered() {
+                    events.insert(hash, state.stream.clone());
                     if ORIGINAL_KINDS.contains(&event.kind.as_str())
                         && let Ok(OriginalEvent::OriginalKept { hash, parts }) = event.payload::<OriginalEvent>()
                     {
-                        originals.entry(hash).or_insert_with(|| (state.stream.clone(), parts));
+                        originals.entry(hash).or_default().push((state.stream.clone(), parts));
                     }
                 }
                 let first = log.ordered().into_iter().map(|(_, e)| e.kind.clone()).find(|kind| {
@@ -571,7 +607,7 @@ impl Workspace {
         for (_, event) in space_log.ordered() {
             if SPACE_KINDS.contains(&event.kind.as_str())
                 && let Ok(SpaceEvent::SpaceNamed { name: named }) = event.payload::<SpaceEvent>()
-                && access.may_at(&event.time, Right::Write).is_ok()
+                && access.may_at(&access.author(event), Right::Write).is_ok()
             {
                 name = Some(named);
             }
@@ -592,6 +628,9 @@ impl Workspace {
             }
         }
         let links = sharing::fold_links(&access, &documents, &by_stream, &folders, &link_logs, &mut refused);
+        let not_applied: BTreeSet<_> =
+            skipped.iter().map(|s| *s.event()).chain(refused.iter().map(|(hash, _)| *hash)).collect();
+        events.retain(|hash, _| not_applied.contains(hash));
         self.views.insert(
             space.clone(),
             View {
@@ -609,6 +648,7 @@ impl Workspace {
                 names,
                 links,
                 refused,
+                refused_in: events,
             },
         );
         self.reconcile(space)?;
@@ -618,8 +658,7 @@ impl Workspace {
     /// Forgets a stream that was purged: its keys, its events and its originals on this device.
     fn forget_stream(&mut self, space: &SpaceId, stream: &StreamId) -> Result<(), AppError> {
         if let (Some(view), Some(blobs)) = (self.views.get(space), &self.blobs) {
-            for (_, (of, parts)) in view.originals.iter().filter(|(_, (of, _))| of == stream) {
-                debug_assert_eq!(of, stream);
+            for (_, parts) in view.originals.values().flatten().filter(|(of, _)| of == stream) {
                 for part in parts {
                     blobs.remove(part)?;
                 }
@@ -632,7 +671,7 @@ impl Workspace {
     /// Where a stream is to be linked as the space says now: below the space stream if it is shown to the space, to
     /// each person and below each group it is shown to, to its owner's person, below each folder it is in.
     fn targets(&self, space: &SpaceId, stream: &StreamId) -> Result<Option<BTreeSet<Parent>>, AppError> {
-        let view = self.view(space)?;
+        let view = self.whole(space)?;
         let today = aktujo_core::day_of(now_ms());
         let (owner, audience, folders) = if let Some(document) = view.by_stream.get(stream) {
             let Some(document) = view.documents.get(document) else { return Ok(None) };
@@ -726,9 +765,12 @@ impl Workspace {
         Ok(())
     }
 
-    /// The person of this device in a space.
+    /// The person of this device in a space – or the one the workspace answers for now.
     pub fn me(&self, space: &SpaceId) -> Result<PersonId, AppError> {
-        Ok(self.streams.person(space)?)
+        match &self.acting {
+            None => Ok(self.streams.person(space)?),
+            Some(persons) => persons.get(space).cloned().ok_or_else(|| no_space(space)),
+        }
     }
 
     /// Whether the person of this device has a right in the space now – and, for what the relay enforces, whether this
@@ -757,17 +799,34 @@ impl Workspace {
         Ok(())
     }
 
-    /// The time this device's next event will at least have – for checking a command as the event will be checked.
-    pub(crate) fn now(&self) -> Hlc {
-        Hlc { wall_ms: now_ms(), counter: 0, device: self.device.clone() }
+    /// Who writes the next event, and the time it will at least have – for checking a command as the event will be
+    /// checked.
+    pub(crate) fn author(&self, space: &SpaceId) -> Result<access::Author, AppError> {
+        let mut at = Hlc { wall_ms: now_ms(), counter: 0, device: self.device.clone() };
+        if let Some(last) = self.whole(space)?.access.last_change()
+            && *last > at
+        {
+            at.clone_from(last);
+        }
+        Ok(access::Author { at, person: Ok(self.me(space)?) })
     }
 
-    /// The events of a space – of the space stream and of every document's stream – as one log.
+    /// The events of a space – of the space stream and of every document's stream – as one log; for a person the
+    /// workspace answers for, of the streams they see.
     pub(crate) fn space_log(&self, space: &SpaceId) -> Result<Log, AppError> {
         let mut all = Log::new();
-        if self.streams.space_stream(space).is_ok() {
+        if let Ok(space_stream) = self.streams.space_stream(space) {
+            let view = self.view(space)?;
+            let seen = |stream: &StreamId| {
+                self.acting.is_none()
+                    || *stream == space_stream
+                    || view.by_stream.contains_key(stream)
+                    || view.folders.contains_key(stream)
+                    || view.groups.get(stream).is_some_and(|group| group.open)
+                    || view.access.name_streams.values().any(|names| names == stream)
+            };
             for state in self.streams.streams(space)? {
-                if !state.inbox {
+                if !state.inbox && seen(&state.stream) {
                     all.merge(&self.streams.log(space, &state.stream)?);
                 }
             }
@@ -775,8 +834,40 @@ impl Workspace {
         Ok(all)
     }
 
+    /// The state of a space as this device knows it – whomever the workspace answers for: to keep the space in order,
+    /// never to show it.
+    fn whole(&self, space: &SpaceId) -> Result<&View, AppError> {
+        self.views.get(space).ok_or_else(|| no_space(space))
+    }
+
+    /// The state of a space as whoever asks sees it. Every query and every command looks through this.
     fn view(&self, space: &SpaceId) -> Result<&View, AppError> {
-        self.views.get(space).ok_or_else(|| AppError::NotFound(format!("no space {space}")))
+        match &self.acting {
+            None => self.whole(space),
+            Some(persons) => persons
+                .get(space)
+                .and_then(|person| self.seen.get(&(space.clone(), person.clone())))
+                .map(|(_, view)| view)
+                .ok_or_else(|| no_space(space)),
+        }
+    }
+
+    /// Every space whoever asks sees, with its state.
+    fn visible(&self) -> impl Iterator<Item = (&SpaceId, &View)> {
+        self.views.keys().filter_map(|space| Some((space, self.view(space).ok()?)))
+    }
+
+    /// Writes an event into a stream – for the person the workspace answers for, if it is not this device's.
+    pub(crate) fn put(&mut self, space: &SpaceId, stream: &StreamId, payload: &impl Serialize) -> Result<(), AppError> {
+        if self.acting.is_none() {
+            self.streams.write(space, stream, payload)?;
+            return Ok(());
+        }
+        let mut payload = serde_json::to_value(payload).expect("an event is JSON");
+        let person = self.me(space)?.to_string();
+        payload.as_object_mut().expect("an event is an object").insert(access::FOR.into(), person.into());
+        self.streams.write(space, stream, &payload)?;
+        Ok(())
     }
 
     /// What this device may do in a space, as the roster says – `None` while it waits to be added.
@@ -799,7 +890,7 @@ impl Workspace {
     pub(crate) fn write_space(&mut self, space: &SpaceId, payload: &impl Serialize) -> Result<(), AppError> {
         self.may_write(space)?;
         let stream = self.streams.space_stream(space)?;
-        self.streams.write(space, &stream, payload)?;
+        self.put(space, &stream, payload)?;
         self.refresh(space)
     }
 
@@ -812,7 +903,7 @@ impl Workspace {
     pub(crate) fn write_document(&mut self, space: &SpaceId, event: &DocumentEvent) -> Result<(), AppError> {
         self.may_write(space)?;
         let stream = self.stream_of(space, event.document())?;
-        self.streams.write(space, &stream, event)?;
+        self.put(space, &stream, event)?;
         self.refresh(space)
     }
 
@@ -825,14 +916,14 @@ impl Workspace {
     ) -> Result<Sha256Hash, AppError> {
         let hash = Sha256Hash::of(bytes);
         let parts = self.streams.put_original(space, stream, bytes)?;
-        self.streams.write(space, stream, &OriginalEvent::OriginalKept { hash, parts })?;
+        self.put(space, stream, &OriginalEvent::OriginalKept { hash, parts })?;
         Ok(hash)
     }
 
     /// The bytes of an original, from this device or the relay – `None` for one no space here names.
     pub(crate) fn original_bytes(&self, hash: &Sha256Hash) -> Result<Option<Vec<u8>>, AppError> {
-        for (space, view) in &self.views {
-            if let Some((stream, parts)) = view.originals.get(hash) {
+        for (space, view) in self.visible() {
+            if let Some((stream, parts)) = view.originals.get(hash).and_then(|kept| kept.first()) {
                 return Ok(Some(self.streams.original(space, stream, parts)?));
             }
         }
@@ -844,9 +935,12 @@ impl Workspace {
     /// Every space on this device, in the order of their identities – that is, of when they were founded.
     pub fn spaces(&self) -> Result<Vec<SpaceInfo>, AppError> {
         let mut spaces = Vec::new();
-        for (id, view) in &self.views {
+        for (id, view) in self.visible() {
             let relay = self.streams.relay(id)?;
-            let permissions = self.permissions(id)?;
+            let permissions = match &self.acting {
+                None => self.permissions(id)?,
+                Some(_) => Some(permissions_of(&view.access.rights_of(&self.me(id)?, None))),
+            };
             spaces.push(SpaceInfo {
                 id: id.clone(),
                 name: view.name.clone(),
@@ -864,6 +958,7 @@ impl Workspace {
 
     /// Founds a space with a name, on this device only until it is brought to a relay ([`Workspace::start_sync`]).
     pub fn found_space(&mut self, name: &str) -> Result<SpaceId, AppError> {
+        self.not_acting()?;
         let name = space_name(name)?;
         let device = self.device_name()?;
         let (space, code) = self.streams.found_local(device.as_deref(), None)?;
@@ -1045,8 +1140,17 @@ impl Workspace {
         let audience = adding.audience.unwrap_or_else(|| settings.audience.clone());
         audience.check()?;
         sharing::check_audience(&settings, &owner, &audience)?;
+        let today = aktujo_core::day_of(now_ms());
+        if self.acting.is_some()
+            && owner == Owner::Space
+            && folder.is_none()
+            && !view.shows(&me, &owner, &audience, &today)
+        {
+            // A device could still open what it added; a person a server acts for would lose sight of it.
+            return Err(AppError::NotAllowed("a document you add to the space is shown to you as well".into()));
+        }
         // A stream of its own, below what shows it first; the rest is linked once the document is there.
-        let first = match (&owner, audience.shows_space(&aktujo_core::day_of(now_ms()))) {
+        let first = match (&owner, audience.shows_space(&today)) {
             (_, true) => Parent::Stream(self.streams.space_stream(space)?),
             (Owner::Person(person), false) => Parent::Person(person.clone()),
             (Owner::Space, false) => Parent::Person(me.clone()),
@@ -1056,7 +1160,7 @@ impl Workspace {
         let document = DocumentId::generate(now_ms());
         let title = title_of_file(file.name);
         let event = DocumentEvent::DocumentAdded { document: document.clone(), title, original, owner, audience };
-        self.streams.write(space, &stream, &event)?;
+        self.put(space, &stream, &event)?;
         self.refresh(space)?;
         self.relink(space, &stream)?;
         if let Some(folder) = adding.folder {
@@ -1159,6 +1263,7 @@ impl Workspace {
     /// Gives this device a name people read – the other members of a space see it. It is used when this device
     /// founds a space, joins one or recovers one, not for spaces it is a member of already.
     pub fn set_device_name(&mut self, name: &str) -> Result<(), AppError> {
+        self.not_acting()?;
         let name = device_name(name)?;
         Ok(self.streams.store().set_setting(None, DEVICE_NAME, &name)?)
     }
@@ -1176,6 +1281,7 @@ impl Workspace {
     /// on paper; without it and without a device, the space is lost. `founding_key` is for a relay that lets only its
     /// holders found spaces, as `kernoid-relay` does unless told otherwise; it is sent this once and not kept.
     pub fn start_sync(&mut self, space: &SpaceId, relay: &str, founding_key: Option<&str>) -> Result<String, AppError> {
+        self.not_acting()?;
         self.view(space)?;
         let store = self.streams.store();
         let code = store.setting(Some(space), RECOVERY)?.filter(|code| !code.is_empty()).ok_or_else(|| {
@@ -1206,6 +1312,7 @@ impl Workspace {
         another_person: bool,
         permissions: &[Permission],
     ) -> Result<String, AppError> {
+        self.not_acting()?;
         self.view(space)?;
         let mine = self.permissions(space)?.unwrap_or_default();
         if let Some(more) = permissions.iter().find(|p| !mine.contains(p)) {
@@ -1218,6 +1325,7 @@ impl Workspace {
     /// synchronisation. If the relay cannot be reached now, the request is kept and sent with the next one; why is in
     /// [`Workspace::spaces`].
     pub fn join(&mut self, invitation: &str, name: Option<&str>) -> Result<SpaceId, AppError> {
+        self.not_acting()?;
         let name = self.name_or_own(name)?;
         match self.streams.join(invitation.trim(), name.as_deref(), None) {
             Ok(space) => {
@@ -1242,6 +1350,7 @@ impl Workspace {
         code: &str,
         name: Option<&str>,
     ) -> Result<SyncReport, AppError> {
+        self.not_acting()?;
         let name = self.name_or_own(name)?;
         let code: RecoveryCode =
             code.trim().parse().map_err(|_| AppError::NotFound("this is not a recovery code".into()))?;
@@ -1256,6 +1365,7 @@ impl Workspace {
         self.view(space)?;
         let roster = self.streams.roster(space)?;
         let me = self.streams.device_id(space).ok();
+        let whoever = self.me(space).ok();
         let view = self.view(space)?;
         let mut members: Vec<Member> = roster
             .persons()
@@ -1279,7 +1389,7 @@ impl Workspace {
                     name: own.or_else(|| person.name.clone()),
                     rights: view.access.roles().get(&role).map(|r| r.rights.clone()).unwrap_or_default(),
                     role,
-                    you: devices.iter().any(|device| device.this),
+                    you: whoever.as_ref() == Some(&person.id),
                     devices,
                 }
             })

@@ -1999,7 +1999,7 @@ export interface components {
          * @description A right in a space.
          * @enum {string}
          */
-        RightName: "read" | "write" | "members" | "roles" | "groups" | "share" | "link" | "lock" | "unlock" | "purge";
+        RightName: "read" | "write" | "members" | "roles" | "groups" | "share" | "link" | "lock" | "unlock" | "purge" | "act";
         /** @description A role to give a person. */
         RoleChoice: {
             /** @description The role's identity. */

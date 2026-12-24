@@ -34,11 +34,14 @@ pub enum Right {
     Unlock,
     /// Purge what belongs to the space.
     Purge,
+    /// Write for other persons, from a device marked as a server's (`docs/rfc/0011-servers-and-accounts.md`, section 5).
+    /// No role has it from the start: whoever has it can write as anyone.
+    Act,
 }
 
 impl Right {
     /// Every right, in order.
-    pub const ALL: [Right; 10] = [
+    pub const ALL: [Right; 11] = [
         Right::Read,
         Right::Write,
         Right::Members,
@@ -49,6 +52,7 @@ impl Right {
         Right::Lock,
         Right::Unlock,
         Right::Purge,
+        Right::Act,
     ];
 }
 
@@ -74,17 +78,25 @@ pub struct Role {
     pub rights: BTreeSet<Right>,
 }
 
-/// The role every right comes with.
+/// The role with every right but [`Right::Act`].
 pub const ADMIN: &str = "admin";
 /// The role that reads, writes and makes guest links.
 pub const USER: &str = "user";
 /// The role that reads.
 pub const GUEST: &str = "guest";
+/// The role a server gives itself in the spaces it founds: every right, [`Right::Act`] too.
+pub const SERVER: &str = "server";
+
+/// The role [`SERVER`], as a server defines it.
+pub fn server_role() -> Role {
+    Role { id: SERVER.into(), name: "Server".into(), rights: Right::ALL.into_iter().collect() }
+}
 
 /// The three roles aktujo comes with (`docs/rfc/0009-streams.md`, section 6); a space changes them like any other.
 pub fn builtin_roles() -> Vec<Role> {
+    let all_but_act = Right::ALL.into_iter().filter(|right| *right != Right::Act).collect();
     vec![
-        Role { id: ADMIN.into(), name: "Admin".into(), rights: Right::ALL.into_iter().collect() },
+        Role { id: ADMIN.into(), name: "Admin".into(), rights: all_but_act },
         Role { id: USER.into(), name: "User".into(), rights: [Right::Read, Right::Write, Right::Link].into() },
         Role { id: GUEST.into(), name: "Guest".into(), rights: [Right::Read].into() },
     ]
@@ -467,7 +479,8 @@ mod tests {
     #[test]
     fn the_roles_aktujo_comes_with() {
         let roles = builtin_roles();
-        assert_eq!(roles[0].rights.len(), Right::ALL.len());
+        assert_eq!(roles[0].rights.len(), Right::ALL.len() - 1);
+        assert!(roles.iter().all(|role| !role.rights.contains(&Right::Act)), "nobody writes for others by itself");
         assert!(roles[1].rights.contains(&Right::Link) && !roles[1].rights.contains(&Right::Purge));
         assert_eq!(roles[2].rights, [Right::Read].into());
         assert!(role_id("Admin").is_err() && role_id("library-2").is_ok());
