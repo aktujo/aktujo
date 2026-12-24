@@ -33,6 +33,7 @@ aktujo-test-relay = { path = "crates/aktujo-test-relay" }
 kernoid-accounts = "0.10.0"
 kernoid-base = "0.10.0"
 kernoid-db = "0.10.0"
+kernoid-platform = { version = "0.10.0", default-features = false }
 kernoid-relay = { version = "0.10.0", default-features = false }
 kernoid-blob = "0.10.0"
 kernoid-codec = "0.10.0"

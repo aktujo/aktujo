@@ -16,14 +16,17 @@
 //! The workspace is locked to read the state, then once for each original, so that a large space does not hold it.
 
 use std::{
+    collections::BTreeSet,
     fs,
     io::{self, Write},
+    ops::Deref,
     path::{Path, PathBuf},
     sync::Mutex,
 };
 
-use kernoid_base::Sha256Hash;
+use kernoid_base::{Sha256Hash, log::Event};
 use kernoid_codec::zip::ZipWriter;
+use kernoid_crypt::stream::PersonId;
 use serde_json::{Value as Json, json};
 
 use crate::{AppError, SpaceId, Workspace, search::day_of};
@@ -144,6 +147,9 @@ documents/      every version of every document as it was added (v1, v2 …), an
                 pages split by a form feed)
 events.jsonl    the events of the space as they are, one per line, in their order – everything above follows from them
 
+An export of one person in the space (\"person\" in space.json) holds the documents they own, what they wrote and what was
+written about those documents.
+
 Nothing here is encrypted: whoever has this export can read it. No keys are in it.
 The form is described at https://aktujo.dev.
 
@@ -152,6 +158,8 @@ aktujo – Export eines Space
 
 space.json      der Space, seine Arten und der Stand jedes Dokuments; documents/ jede Version jedes Dokuments und der
                 daraus gelesene Text; events.jsonl die Ereignisse des Space, wie sie sind.
+Der Export einer Person im Space (\"person\" in space.json) enthält ihre Dokumente, was sie geschrieben hat und was über
+diese Dokumente geschrieben wurde.
 Nichts hier ist verschlüsselt: Wer diesen Export hat, kann ihn lesen.
 ";
 
@@ -163,9 +171,15 @@ struct Plan {
 }
 
 impl Workspace {
-    fn export_plan(&self, space: &SpaceId) -> Result<Plan, AppError> {
+    /// What to export of a space – or, with `of`, of a person in it: the documents they own.
+    fn export_plan(&self, space: &SpaceId, of: Option<&PersonId>) -> Result<Plan, AppError> {
         let view = self.view(space)?;
-        let mut documents: Vec<_> = view.documents.active().chain(view.documents.trashed()).collect();
+        let mut documents: Vec<_> = view
+            .documents
+            .active()
+            .chain(view.documents.trashed())
+            .filter(|document| of.is_none_or(|person| document.owner.person() == Some(person)))
+            .collect();
         documents.sort_by(|a, b| a.added.cmp(&b.added));
         let mut files = vec![("README.txt".to_owned(), README.as_bytes().to_vec())];
         let mut originals = Vec::new();
@@ -228,7 +242,7 @@ impl Workspace {
                 "versions": versions,
             }));
         }
-        let state = json!({
+        let mut state = json!({
             "format": FORMAT,
             "program": format!("aktujo {}", env!("CARGO_PKG_VERSION")),
             "exported": kernoid_spaces::now_ms(),
@@ -242,10 +256,30 @@ impl Workspace {
                 .collect::<serde_json::Map<String, Json>>(),
             "documents": states,
         });
+        if let Some(person) = of {
+            let groups = view.groups.values().filter(|group| group.persons.contains(person));
+            state["person"] = json!({
+                "id": person.to_string(),
+                "name": view.names.get(person),
+                "role": view.access.role_of(person, None),
+                "groups": groups.map(|group| group.name.as_str()).collect::<Vec<_>>(),
+            });
+        }
         files.push(("space.json".into(), serde_json::to_vec_pretty(&state).expect("JSON")));
+        // Of a person: what they wrote, and what was written about their documents.
+        let own: BTreeSet<&str> = documents.iter().map(|document| document.id.as_str()).collect();
+        let theirs = |event: &Event| {
+            of.is_none_or(|person| {
+                view.access.author(event).person.as_ref() == Ok(person)
+                    || event.members.get("document").and_then(|id| id.as_str()).is_some_and(|id| own.contains(id))
+            })
+        };
         let log = self.space_log(space)?;
         let mut events = Vec::new();
-        for (hash, _) in log.ordered() {
+        for (hash, event) in log.ordered() {
+            if !theirs(event) {
+                continue;
+            }
             if let Some(canonical) = log.canonical(&hash) {
                 events.extend_from_slice(canonical);
                 events.push(b'\n');
@@ -269,8 +303,37 @@ pub struct Exported {
 
 /// Exports a space to `sink`: the state at once, then each original, the workspace locked only to read it.
 pub fn export(workspace: &Mutex<Workspace>, space: &SpaceId, sink: &mut dyn Sink) -> Result<Exported, AppError> {
-    let lock = || workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let plan = lock().export_plan(space)?;
+    export_from(|| workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), space, sink)
+}
+
+/// As [`export`], with what gives the workspace each time: one that answers for a person ([`crate::Acting`]) exports
+/// what that person sees.
+pub fn export_from<W: Deref<Target = Workspace>>(
+    lock: impl Fn() -> W,
+    space: &SpaceId,
+    sink: &mut dyn Sink,
+) -> Result<Exported, AppError> {
+    let plan = lock().export_plan(space, None)?;
+    write_plan(lock, &plan, sink)
+}
+
+/// Exports what a space holds of a person, for them to have: the documents they own, what they wrote and what was
+/// written about those documents, their name, role and groups. In the form of an export of a space.
+pub fn export_person<W: Deref<Target = Workspace>>(
+    lock: impl Fn() -> W,
+    space: &SpaceId,
+    person: &PersonId,
+    sink: &mut dyn Sink,
+) -> Result<Exported, AppError> {
+    let plan = lock().export_plan(space, Some(person))?;
+    write_plan(lock, &plan, sink)
+}
+
+fn write_plan<W: Deref<Target = Workspace>>(
+    lock: impl Fn() -> W,
+    plan: &Plan,
+    sink: &mut dyn Sink,
+) -> Result<Exported, AppError> {
     let mut written = 0;
     let mut missing = 0;
     for (path, hash) in &plan.originals {

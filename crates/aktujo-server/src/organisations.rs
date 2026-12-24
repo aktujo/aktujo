@@ -12,11 +12,13 @@ use aktujo_sdk::{AppError, FileKeys, KeyStore, Reader, SpaceId, Syncer, Worker, 
 use kernoid_accounts::Identity;
 use kernoid_crypt::seal::Key;
 use kernoid_db::{Db, Object};
+use kernoid_platform::privacy::kernoid_privacy::holder::Subject;
 use kernoid_relay::{
     Founder, Relay,
     node::{InProcess, Node, OnlyInProcess},
 };
 use kernoid_server::stores::Stores;
+use kernoid_spaces::transport::Transport;
 use tokio::runtime::Handle;
 use uuid::Uuid;
 
@@ -35,6 +37,10 @@ const SYNC_EVERY: Duration = Duration::from_secs(60);
 #[derive(Debug)]
 pub struct Organisation {
     name: String,
+    pub(crate) db: Db,
+    pub(crate) runtime: Handle,
+    pub(crate) relay: Relay,
+    pub(crate) founder: Founder,
     relay_url: String,
     workspace: Arc<Mutex<Workspace>>,
     worker: Arc<Worker>,
@@ -126,6 +132,44 @@ impl Organisations {
         Ok(organisation)
     }
 
+    /// The organisation of a tenant, if it has been here.
+    pub async fn known(&self, name: &str) -> Result<Option<Arc<Organisation>>> {
+        if self.db.get(tables::organisations().at([name])).await?.is_none() {
+            return Ok(None);
+        }
+        self.get(name).await.map(Some)
+    }
+
+    pub(crate) fn identity(&self) -> &Identity {
+        &self.identity
+    }
+
+    /// Whether an account founds the spaces of its organisation.
+    pub(crate) async fn founded_by(&self, account: &Subject) -> Result<bool> {
+        let row = self.db.get(tables::organisations().at([account.owner.as_str()])).await?;
+        Ok(row.map(|row| row.get::<Uuid>("founder")).transpose()?.is_some_and(|id| id.to_string() == account.id))
+    }
+
+    /// Removes an organisation with all its spaces, here and at the relay.
+    pub(crate) async fn remove(&self, name: &str) -> Result<()> {
+        let Some(organisation) = self.known(name).await? else { return Ok(()) };
+        let gone = organisation.clone();
+        tokio::task::spawn_blocking(move || {
+            let spaces = gone.lock().spaces()?;
+            spaces.iter().try_for_each(|space| gone.remove_space(&space.id))
+        })
+        .await??;
+        // With those the node had forgotten before the relay was told; and with who was in them.
+        for space in organisation.relay.spaces(organisation.founder.tenant).await? {
+            organisation.relay.remove_space(organisation.founder.tenant, &space.space).await?;
+        }
+        self.db.remove(tables::organisations().at([name])).await?;
+        let mut open = self.open.lock().await;
+        let closed = open.as_mut().and_then(|open| open.remove(name));
+        tokio::task::spawn_blocking(move || drop((closed, organisation))).await?;
+        Ok(())
+    }
+
     /// Who founds an organisation's spaces at the relay: a service account, since a space goes with the account of its
     /// founder.
     async fn founder(&self, name: &str) -> Result<Founder> {
@@ -147,17 +191,18 @@ impl Organisations {
             None,
             Arc::new(OnlyInProcess(founder)),
         );
-        let transport = Arc::new(InProcess::new(relay, &self.origin, self.runtime.clone()));
+        let here = InProcess::new(relay.clone(), &self.origin, self.runtime.clone());
+        let transport = Arc::new(Entered { here, runtime: self.runtime.clone() });
         let node = Node::new(self.db.clone(), &founder.tenant.to_string(), self.key.clone(), self.runtime.clone())
             .map_err(|error| ServerError::Node(error.to_string()))?;
         let reader = self.reader.clone();
         let relay_url = format!("{}/relay/{SCHEME}", self.origin);
-        let name = name.to_owned();
+        let (name, db, runtime) = (name.to_owned(), self.db.clone(), self.runtime.clone());
         let opened = tokio::task::spawn_blocking(move || {
             let workspace = Arc::new(Mutex::new(Workspace::on_server(Box::new(node), transport, DEVICE)?));
             let worker = Arc::new(Worker::start(workspace.clone(), reader));
             let syncer = Arc::new(Syncer::start(workspace.clone(), Some(worker.clone()), SYNC_EVERY));
-            Ok::<_, AppError>(Organisation { name, relay_url, workspace, worker, syncer })
+            Ok::<_, AppError>(Organisation { name, db, runtime, relay, founder, relay_url, workspace, worker, syncer })
         });
         Ok(opened.await??)
     }
@@ -168,6 +213,26 @@ impl Organisations {
         // Dropping them waits for their threads, which wait for the database: not on a worker of the runtime.
         tokio::task::spawn_blocking(move || drop(open)).await?;
         Ok(())
+    }
+}
+
+/// The way to the relay from any thread. [`InProcess`] of kernoid 0.10.0 sets its time limit before it is on the runtime,
+/// and panics on a thread that has not entered one – as those of the SDK that read and synchronise.
+struct Entered {
+    here: InProcess,
+    runtime: Handle,
+}
+
+impl Transport for Entered {
+    fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<Vec<u8>>,
+    ) -> std::result::Result<(u16, Vec<u8>), String> {
+        let _entered = self.runtime.enter();
+        self.here.send(method, url, headers, body)
     }
 }
 

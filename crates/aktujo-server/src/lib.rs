@@ -6,8 +6,10 @@
 //! organisation one node ([`Organisation`]) that holds every key of its spaces, answers for whoever asks, and writes
 //! what they do in their name. A server is one process on one database ([`Server::start`]).
 
+mod holder;
 mod lease;
 mod organisations;
+mod persons;
 mod settings;
 mod setup;
 mod tables;
@@ -20,6 +22,7 @@ use kernoid_server::stores::Stores;
 use tokio_util::sync::CancellationToken;
 
 pub use organisations::{Organisation, Organisations};
+pub use persons::{Account, Left};
 pub use settings::{Settings, SettingsError};
 pub use setup::{First, Made, set_up};
 
@@ -46,6 +49,8 @@ pub enum ServerError {
     Accounts(#[from] kernoid_accounts::IdentityError),
     #[error(transparent)]
     Workspace(#[from] aktujo_sdk::AppError),
+    #[error("the account is in this space already")]
+    Already,
     #[error("the store of the spaces: {0}")]
     Node(String),
     #[error("the server's key: {0}")]
@@ -80,7 +85,9 @@ impl Server {
         let lease = Arc::new(lease::Lease::take(db.clone(), shutdown.clone()).await?);
         let started = async {
             let organisations = Arc::new(Organisations::new(&settings, &stores).await?);
-            let program = Program::new().without_personal_data();
+            // Whoever was erased since the backup that was restored is erased again in there: the organisations are
+            // there before.
+            let program = Program::new().holder(Arc::new(holder::Accounts(organisations.clone())));
             let kernoid = Embedded::start_with(config, program, shutdown.clone()).await?;
             organisations.open_all().await?;
             Ok((kernoid, organisations))

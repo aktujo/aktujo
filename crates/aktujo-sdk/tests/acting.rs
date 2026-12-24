@@ -200,6 +200,62 @@ fn a_person_leaves_and_an_admin_cannot_take_the_server_over() {
     assert_eq!(server.workspace.conflicts(&space).unwrap(), Vec::<String>::new());
 }
 
+#[test]
+fn what_nobody_else_sees_goes_with_the_person() {
+    let mut server = server();
+    let (space, ada, bob, eve) = (server.space.clone(), server.ada.clone(), server.bob.clone(), server.eve.clone());
+    let owned = |audience: Audience| aktujo_sdk::Adding {
+        owner: Some(Owner::Person(bob.clone())),
+        audience: Some(audience),
+        folder: None,
+    };
+    let mut as_bob = server.act(&bob);
+    let diary = as_bob.add_document_as(&space, file(b"my diary"), owned(Audience::private())).unwrap().document;
+    let secret = as_bob.add_document_as(&space, file(b"a secret"), owned(Audience::private())).unwrap().document;
+    let letter = as_bob.add_document_as(&space, file(b"to eve"), owned(shown_to(&eve, None))).unwrap().document;
+    let plan = as_bob.add_document(&space, file(b"the plan")).unwrap().document;
+    drop(as_bob);
+    server.workspace.lock(&space, &secret, "kept", None).unwrap();
+
+    // What a person is given of themselves: theirs, not what others own.
+    let kept = std::sync::Mutex::new(std::mem::take(&mut server.workspace));
+    let folder = std::env::temp_dir().join(format!("aktujo-person-{bob}"));
+    let mut sink = aktujo_sdk::Folder::create(&folder).unwrap();
+    let exported = aktujo_sdk::export_person(|| kept.lock().unwrap(), &space, &bob, &mut sink).unwrap();
+    assert_eq!((exported.documents, exported.missing), (4, 0));
+    let state: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("space.json")).unwrap()).unwrap();
+    assert_eq!((state["person"]["name"].as_str(), state["person"]["role"].as_str()), (Some("Bob"), Some(USER)));
+    let events = std::fs::read_to_string(folder.join("events.jsonl")).unwrap();
+    assert!(events.contains(diary.as_str()) && !events.contains("Ada"), "{events}");
+    std::fs::remove_dir_all(&folder).unwrap();
+    server.workspace = kept.into_inner().unwrap();
+
+    // The admin sees neither the diary nor the letter, and has them go where they belong.
+    refused(server.act(&ada).give_role(&space, &ada, USER));
+    server.act(&ada).remove_person(&space, &bob, Leaving::To(ada.clone())).unwrap();
+    missing(server.workspace.document(&space, &diary));
+    let locked = server.workspace.document(&space, &secret).unwrap();
+    assert_eq!(locked.owner, Owner::Space);
+    missing(server.act(&ada).document(&space, &secret));
+    assert_eq!(server.act(&ada).document(&space, &letter).unwrap().owner, Owner::Person(ada.clone()));
+    server.act(&eve).document(&space, &letter).unwrap();
+    server.act(&eve).document(&space, &plan).unwrap();
+    assert_eq!(server.workspace.conflicts(&space).unwrap(), Vec::<String>::new());
+
+    // Forgotten: also when it is asked twice; and then the space itself.
+    server.workspace.keep_name(&space, &eve, "  Eva  Example ").unwrap();
+    let names = |w: &Workspace| w.members(&space).unwrap().into_iter().filter_map(|m| m.name).collect::<Vec<_>>();
+    assert!(names(&server.workspace).contains(&"Eva Example".to_owned()));
+    for _ in 0..2 {
+        server.workspace.erase_person(&space, &eve).unwrap();
+    }
+    assert_eq!(server.workspace.others(&space).unwrap(), [ada]);
+    server.workspace.forget_space(&space).unwrap();
+    missing(server.workspace.documents(&space));
+    assert!(server.workspace.spaces().unwrap().is_empty());
+    assert!(server.workspace.search(&Search { words: "plan".into(), ..Search::default() }).unwrap().is_empty());
+}
+
 /// A program that writes past the SDK: it names another person in its events, as a server does.
 #[test]
 fn nobody_else_writes_in_anothers_name() {
