@@ -1,6 +1,6 @@
 ---
 title: Build it in
-nav_order: 3
+nav_order: 4
 ---
 
 # Build aktujo into your program
@@ -193,8 +193,8 @@ streams.sync(&space)?;
 ```
 
 The client is synchronous: from an async handler, call it in `tokio::task::spawn_blocking`. A server whose spaces
-live in PostgreSQL – kernoid's node (`kernoid-relay`, feature `node`) – comes with aktujo's server mode
-([RFC 0011](rfc/0011-servers-and-accounts.md); OPEN).
+live in PostgreSQL – kernoid's node (`kernoid-relay`, feature `node`) – is how [aktujo's own server](server.md)
+does it; `crates/aktujo-server` shows how the SDK stands on it, and acts for the people who are signed in.
 
 ## Versions
 

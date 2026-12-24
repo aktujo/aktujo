@@ -1,0 +1,133 @@
+---
+title: A server for many people
+nav_order: 3
+---
+
+# A server for many people
+
+`aktujo serve --config server.toml` runs an archive that many people reach from their browsers: they sign in, each sees
+what they may see, and several organisations can share one server without seeing each other. The design is
+[RFC 0011](rfc/0011-servers-and-accounts.md). Without `--config`, `aktujo serve` stays what it is: the archive of one
+person, on their own computer, without accounts.
+
+**The server reads everything.** In a browser there are no keys; the server holds them, shows each person what they may
+see, and writes what they do in their name. Whoever runs the server can read its spaces. Use it where that is right – an
+office, a school, a club with a machine of its own – and the apps with a [relay](install.md#a-relay) where it is not.
+
+It is in `aktujo`, not in `aktujo-minimal`.
+
+## Where the accounts are
+
+| | `[kernoid]` | `[provider]` |
+|---|---|---|
+| Accounts | the server's own, managed in its web app at `/app/` | elsewhere, at an OpenID provider – a [kernoid](https://kernoid.org) or another |
+| Signing in | password, passkeys, second factors, single sign-on | whatever the provider has |
+| The server needs | PostgreSQL | a folder |
+| Adding someone to a space | by the address of their account | by their address, once they have signed in here |
+| Deleting an account | erases the person in every space | tells aktujo nothing: remove the person from the spaces by hand |
+
+The file has the section of one of them.
+
+## With accounts of its own
+
+```toml
+# The address people use. It cannot be changed later: the spaces carry it. A host name, no IP address.
+public_url = "https://docs.example.org"
+# The key of the server, made at the first start. With it and the database, everything can be read.
+key_file = "/var/lib/aktujo-key/key"
+
+[kernoid.http]
+listen = "0.0.0.0:443"
+[kernoid.http.tls]
+certificate = "/etc/aktujo/fullchain.pem"
+key = "/etc/aktujo/key.pem"
+
+[kernoid.database]
+url = "postgres://aktujo:…@127.0.0.1/aktujo"            # what the server works as
+migrate_url = "postgres://aktujo_owner:…@127.0.0.1/aktujo" # the owner of the tables, used at the start
+
+[kernoid.blob]
+kind = "folder"                                          # or "s3"
+path = "/var/lib/aktujo/originals"
+
+[kernoid.encryption]
+main_key = "…"                                           # 32 bytes in hex: openssl rand -hex 32
+```
+
+What is below `[kernoid]` is kernoid's own [configuration](https://kernoid.dev/configuration/): certificates by ACME,
+S3, sending mail for invitations and new passwords. Each value can come from the environment instead –
+`KERNOID__DATABASE__URL`, `KERNOID__ENCRYPTION__MAIN_KEY` –, which keeps secrets out of the file. Mailboxes, calendars
+and the file store of kernoid are off. Tested with PostgreSQL 18. The server opens two pools of `max_connections` each.
+
+Then make the first organisation, and start:
+
+```sh
+aktujo set-up --config server.toml --organisation "Our office" --administrator ada@example.org --name Ada
+aktujo serve --config server.toml
+```
+
+`set-up` prints how the administrator gets in for the first time. Further accounts and organisations are made in kernoid's
+web app, at `/app/`.
+
+**Never delete the service account `aktujo`** of an organisation: its spaces belong to it, and go with it.
+
+## With accounts elsewhere
+
+```toml
+public_url = "https://docs.example.org"
+key_file = "/var/lib/aktujo-key/key"
+data = "/var/lib/aktujo"        # a file of SQLite, and the originals beside it
+
+[http]
+listen = "127.0.0.1:8074"
+trusted_proxies = ["127.0.0.1/32"]   # the proxy with TLS in front; or [http.tls] with certificate and key
+
+[provider]
+issuer = "https://id.example.org"
+client_id = "aktujo"
+client_secret = "…"             # or AKTUJO__PROVIDER__CLIENT_SECRET
+role = "archivist"              # the role that lets people in
+# everyone = true               # instead of a role: whoever can sign in at the provider
+```
+
+At the provider, register a web application with the address `https://docs.example.org/auth/callback` to come back to, and
+`https://docs.example.org/auth/backchannel-logout` for its logouts. There is nothing to set up: whoever signs in may found
+a space.
+
+- **`role` or `everyone`** has to be said. With `everyone = true` at a provider that is open to the world, the world may
+  use your server.
+- `roles_claim` names the claim with the roles at a provider that is no kernoid; `scopes` what is asked for;
+  `allow_private = true` allows a provider at a private address or without TLS.
+- A tenant of a kernoid is an organisation here. A provider without tenants has one organisation, with everyone in it.
+- An address counts only if the provider says that it has checked it (`email_verified`). Without one, a person is added by
+  the identity the provider gives them.
+
+## TLS and proxies
+
+The server does not start where passwords would travel in the open: it wants TLS of its own, a proxy it is told to trust,
+or an address that only its own machine reaches. A proxy has to send `X-Forwarded-For`, `X-Forwarded-Host` and
+`X-Forwarded-Proto` – or `Forwarded`, with `forwarded_headers = "forwarded"` – and overwrite what a client sent of them.
+It must let bodies of 256 MiB through.
+
+To try it out on one machine: `public_url = "http://docs.localhost:8074"`, and with `[kernoid]` also
+`public_scheme = "http"` in `[kernoid.http]`.
+
+## Guest links
+
+For people without an account: the links are made at a document or a folder and lead to
+`/aktujo/links/<organisation>/g/…` on the same address. Ten wrong passwords from one address, or a hundred for one link,
+within an hour close it to further tries – for a quarter of an hour at first, then for longer.
+
+## Backups
+
+Together: the database – with `[provider]` the whole folder `data`, while the server is stopped – and the originals. And
+**the key file, apart from both**: without it, a backup cannot be read by anyone, the server included; with it, by
+everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cannot be backed up yet (OPEN).
+
+## What it does not do yet
+
+- **One server process** for a database: a second one refuses to start.
+- **Watched folders, invitations, joining a space, other sources of templates** belong to a device and are not there.
+- **Apps** reach a server's spaces later; until then they are used in the browser.
+- **Load** is not measured yet (OPEN): the state of every space is in memory, and folded anew after changes.
+- A space founded right before a crash may be left without anyone in it (OPEN).
