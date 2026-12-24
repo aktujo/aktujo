@@ -1153,14 +1153,16 @@ impl Workspace {
 
     /// Brings a space founded on this device to a relay: everything written so far goes there, and from then on it
     /// synchronises. Returns the recovery code made when the space was founded – shown this once: the person keeps it
-    /// on paper; without it and without a device, the space is lost.
-    pub fn start_sync(&mut self, space: &SpaceId, relay: &str) -> Result<String, AppError> {
+    /// on paper; without it and without a device, the space is lost. `founding_key` is for a relay that lets only its
+    /// holders found spaces, as `kernoid-relay` does unless told otherwise; it is sent this once and not kept.
+    pub fn start_sync(&mut self, space: &SpaceId, relay: &str, founding_key: Option<&str>) -> Result<String, AppError> {
         self.view(space)?;
         let store = self.streams.store();
         let code = store.setting(Some(space), RECOVERY)?.filter(|code| !code.is_empty()).ok_or_else(|| {
             AppError::NotAllowed("a space is brought to a relay by the device that founded it, once".into())
         })?;
-        match self.streams.publish(space, relay.trim(), None) {
+        let founding_key = founding_key.map(str::trim).filter(|key| !key.is_empty());
+        match self.streams.publish(space, relay.trim(), founding_key) {
             Ok(_) => {
                 self.streams.store().set_setting(Some(space), RECOVERY, "")?;
                 self.note_synced(space, None);

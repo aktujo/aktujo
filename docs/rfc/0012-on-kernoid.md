@@ -325,10 +325,8 @@ taking a permission away would take the rights from what they wrote before.
 
 **`aktujo relay` stays gone** (maintainer, 2026-12-23): decision 5 holds. It is not missed: since 0.10.0 kernoid has the
 program `kernoid-relay`, a relay by itself on one file of SQLite, without accounts, PostgreSQL or object storage
-([kernoid.dev/relay](https://kernoid.dev/relay/)). By default a space is founded there with a founding key.
-
-**OPEN:** aktujo does not pass a founding key yet (`Streams::publish` takes one), so such a relay must let anyone found
-spaces while a space is brought to it (`docs/install.md`).
+([kernoid.dev/relay](https://kernoid.dev/relay/)). By default a space is founded there with a founding
+key, which `start_sync` takes and does not keep.
 
 **OPEN:** devices of a space that
 synchronise directly, without a relay (KPR 0012, 16 to 22) – such a space cannot be brought to a relay later.

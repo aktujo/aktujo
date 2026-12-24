@@ -250,7 +250,7 @@ impl Prompt {
             Prompt::Unfile => "tui.unfilePrompt",
             Prompt::Lock => "doc.lockReason",
             Prompt::NewSpace => "space.name",
-            Prompt::StartSync => "sync.relay",
+            Prompt::StartSync => "tui.relay",
             Prompt::Invite => "tui.rights",
             Prompt::Join => "sync.invitationField",
             Prompt::RemoveMember => "tui.removeMember",
@@ -556,8 +556,13 @@ impl App {
             Prompt::Lock => self.on_document(|w, s, d| w.lock(&s.id, &d.id, &text, None).map(|_| ())),
             Prompt::StartSync => {
                 let texts = self.texts.clone();
+                // The address, and after a space the founding key, if the relay asks for one.
+                let (relay, key) = match text.trim().split_once(char::is_whitespace) {
+                    Some((relay, key)) => (relay, Some(key)),
+                    None => (text.trim(), None),
+                };
                 self.on_space(|w, s| {
-                    let code = w.start_sync(&s.id, &text)?;
+                    let code = w.start_sync(&s.id, relay, key)?;
                     Ok(texts.fill("tui.codeShown", &[("code", &code)]))
                 });
             }
@@ -1435,7 +1440,7 @@ mod tests {
 
     #[test]
     fn a_space_is_synchronised_and_shared() {
-        let url = aktujo_test_relay::start();
+        let url = aktujo_test_relay::start_with_key("krf1.example");
         let workspace = Arc::new(Mutex::new(Workspace::in_memory("laptop").unwrap()));
         let mut app = App::new(workspace.clone(), None, None, Texts::of("en"));
         typed(&mut app, "Home");
@@ -1443,6 +1448,9 @@ mod tests {
         typed(&mut app, "Laptop");
         app.key(KeyCode::Char('S').into());
         typed(&mut app, &url);
+        assert!(!app.message.starts_with("Recovery code"), "the relay asks for its key");
+        app.key(KeyCode::Char('S').into());
+        typed(&mut app, &format!("{url} krf1.example"));
         assert!(app.message.starts_with("Recovery code"), "{}", app.message);
         app.key(KeyCode::Char('i').into());
         typed(&mut app, "x");

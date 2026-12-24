@@ -2153,6 +2153,8 @@ export interface components {
         StandingView: "new" | "taken" | "update";
         /** @description Where to synchronise a space through. */
         StartSync: {
+            /** @description A founding key, for a relay that lets only its holders found spaces. It is sent to the relay and not kept. */
+            founding_key?: string | null;
             /** @description The address of a kernoid relay, e.g. `https://relay.example.org`. */
             relay: string;
         };

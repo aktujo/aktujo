@@ -13,6 +13,7 @@
 
   let name = $state("");
   let relay = $state("");
+  let foundingKey = $state("");
   let code = $state<string | null>(null);
   let anotherPerson = $state(false);
   let given = $state<Permission[]>(["write"]);
@@ -50,12 +51,13 @@
     busy = true;
     const { data, error: problem } = await api.POST("/api/v1/spaces/{space}/sync/start", {
       params: { path },
-      body: { relay },
+      body: { relay, founding_key: foundingKey.trim() || undefined },
     });
     busy = false;
     error = problem?.error ?? "";
     if (data) {
       code = data.recovery_code;
+      foundingKey = "";
       onchange();
     }
   }
@@ -150,11 +152,19 @@
   {:else if !space.relay}
     <p>{t("sync.notYet")}</p>
     {#if space.queued}<p class="note">{t("sync.queued", { count: space.queued })}</p>{/if}
-    <form class="row" onsubmit={start}>
+    <form class="stack" onsubmit={start}>
       <input bind:value={relay} placeholder="https://relay.example.org" aria-label={t("sync.relay")} required />
+      <p class="note">{t("sync.relayHint")}</p>
+      <input
+        type="password"
+        autocomplete="off"
+        bind:value={foundingKey}
+        placeholder={t("sync.foundingKey")}
+        aria-label={t("sync.foundingKey")}
+      />
+      <p class="note">{t("sync.foundingKeyHint")}</p>
       <button type="submit" disabled={busy || !relay.trim()}>{t("sync.start")}</button>
     </form>
-    <p class="note">{t("sync.relayHint")}</p>
   {:else}
     <p>{t("sync.via", { relay: space.relay })}</p>
     {#if space.queued}<p class="note">{t("sync.queued", { count: space.queued })}</p>{/if}

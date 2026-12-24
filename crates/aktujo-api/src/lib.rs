@@ -1021,7 +1021,7 @@ async fn start_sync(
     Json(start): Json<StartSync>,
 ) -> Answer<RecoveryCodeView> {
     let space = space(&id)?;
-    let code = shared.blocking(move |w| w.start_sync(&space, &start.relay)).await?;
+    let code = shared.blocking(move |w| w.start_sync(&space, &start.relay, start.founding_key.as_deref())).await?;
     Ok(Json(RecoveryCodeView { recovery_code: code }))
 }
 

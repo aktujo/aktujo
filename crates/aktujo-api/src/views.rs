@@ -1004,6 +1004,9 @@ pub struct DeviceName {
 pub struct StartSync {
     /// The address of a kernoid relay, e.g. `https://relay.example.org`.
     pub relay: String,
+    /// A founding key, for a relay that lets only its holders found spaces. It is sent to the relay and not kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub founding_key: Option<String>,
 }
 
 /// The recovery code of a space: shown once, kept on paper.

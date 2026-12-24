@@ -67,15 +67,17 @@ With the first, on the machine that is to be the relay:
 
 ```sh
 cargo install kernoid-relay --locked --no-default-features --features program
-KERNOID_RELAY__FOUNDING=anyone kernoid-relay --data relay-data --domain aktujo serve
+kernoid-relay --data relay-data keys add "Our archive"      # a founding key, shown this once
+kernoid-relay --data relay-data --domain aktujo serve
 ```
 
 In aktujo, its address is then `http://127.0.0.1:8480/relay/aktujo`. For other machines to reach it, it needs HTTPS –
 its documentation says how, and how to back it up.
 
-`KERNOID_RELAY__FOUNDING=anyone` lets everyone who reaches the relay found spaces; aktujo cannot use the founding keys of
-`kernoid-relay` yet (OPEN). Start it with `nobody` instead once your spaces are there: they go on, and members are still
-invited. In a kernoid, open the relay for a tenant (`KERNOID__RELAY__OPEN_FOR_TENANT`).
+Whoever brings a space to the relay gives the founding key along with the address, once; aktujo does not keep it. Nobody
+needs it to join a space: its members invite others. `kernoid-relay keys revoke` ends a key, and the spaces founded with
+it go on. A kernoid asks for the token of an account instead, unless the relay is open for a tenant
+(`KERNOID__RELAY__OPEN_FOR_TENANT`).
 
 The relay keeps everything in its one file, up to 2 GiB a space and 10 GiB in all. For an archive of scans, let it keep
 large originals in a folder (`blob.kind = "folder"`) and raise `limits.space_bytes` and `limits.bytes`; both are in its

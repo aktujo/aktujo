@@ -7373,6 +7373,13 @@
           "relay"
         ],
         "properties": {
+          "founding_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A founding key, for a relay that lets only its holders found spaces. It is sent to the relay and not kept."
+          },
           "relay": {
             "type": "string",
             "description": "The address of a kernoid relay, e.g. `https://relay.example.org`."

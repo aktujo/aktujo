@@ -37,11 +37,11 @@ fn devices_and_people_share_a_space() {
     let space = laptop.found_space("Home").unwrap();
     let lease = laptop.add_document(&space, pdf("Lease.pdf", b"%PDF-1.7 lease")).unwrap().document;
     assert!(laptop.spaces().unwrap()[0].queued > 0);
-    let code = laptop.start_sync(&space, &url).unwrap();
+    let code = laptop.start_sync(&space, &url, None).unwrap();
     let info = &laptop.spaces().unwrap()[0];
     assert_eq!(info.queued, 0);
     assert!(info.permissions.as_ref().unwrap().contains(&Permission::Members));
-    assert!(laptop.start_sync(&space, &url).is_err(), "the code is shown once");
+    assert!(laptop.start_sync(&space, &url, None).is_err(), "the code is shown once");
 
     // The person's phone joins as another device of the person and writes; an adviser joins as another person and
     // reads.
@@ -109,7 +109,7 @@ fn offline_writes_wait_and_devices_synchronise_in_the_background() {
     assert!(laptop.set_device_name("  ").is_err());
     let space = laptop.found_space("Home").unwrap();
     assert_eq!(laptop.spaces().unwrap()[0].synced, None);
-    laptop.start_sync(&space, &url).unwrap();
+    laptop.start_sync(&space, &url, None).unwrap();
     let invitation = laptop.invite(&space, false, &[Permission::Write]).unwrap();
 
     let phone = Arc::new(Mutex::new(Workspace::in_memory("phone").unwrap()));
@@ -136,7 +136,7 @@ fn offline_writes_wait_and_devices_synchronise_in_the_background() {
 
     // A space founded here, at a relay that cannot be reached: it stays on this device, with its code.
     let lost = laptop.found_space("Elsewhere").unwrap();
-    assert!(laptop.start_sync(&lost, "http://127.0.0.1:9").is_err());
+    assert!(laptop.start_sync(&lost, "http://127.0.0.1:9", None).is_err());
     assert!(laptop.spaces().unwrap().iter().any(|s| s.id == lost && s.relay.is_none()));
     let reports = laptop.sync_all().unwrap();
     assert!(reports[&space].is_ok());
@@ -150,7 +150,7 @@ fn audiences_groups_locks_and_purges_reach_every_device() {
     let mut pupil = Workspace::in_memory("pupil").unwrap();
     let mut teacher = Workspace::in_memory("teacher").unwrap();
     let space = laptop.found_space("School").unwrap();
-    laptop.start_sync(&space, &url).unwrap();
+    laptop.start_sync(&space, &url, None).unwrap();
     let for_pupil = laptop.invite(&space, true, &[Permission::Write]).unwrap();
     let for_teacher = laptop.invite(&space, true, &[Permission::Write]).unwrap();
     pupil.join(&for_pupil, Some("Pupil")).unwrap();
@@ -225,7 +225,7 @@ fn a_role_given_later_reaches_the_relay() {
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     let mut other = Workspace::in_memory("other").unwrap();
     let space = laptop.found_space("Office").unwrap();
-    laptop.start_sync(&space, &url).unwrap();
+    laptop.start_sync(&space, &url, None).unwrap();
     let invitation = laptop.invite(&space, true, &[]).unwrap();
     other.join(&invitation, Some("Other")).unwrap();
     laptop.sync(&space).unwrap();
@@ -267,7 +267,7 @@ fn what_an_admin_by_invitation_did_outlives_the_role() {
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     let mut other = Workspace::in_memory("other").unwrap();
     let space = laptop.found_space("Office").unwrap();
-    laptop.start_sync(&space, &url).unwrap();
+    laptop.start_sync(&space, &url, None).unwrap();
     let invitation = laptop.invite(&space, true, &[Permission::Write, Permission::Members]).unwrap();
     other.join(&invitation, Some("Other")).unwrap();
     laptop.sync(&space).unwrap();
@@ -292,7 +292,7 @@ fn a_request_to_join_waits_for_the_relay_and_over_a_restart() {
     let url = aktujo_test_relay::start();
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     let space = laptop.found_space("Home").unwrap();
-    laptop.start_sync(&space, &url).unwrap();
+    laptop.start_sync(&space, &url, None).unwrap();
     let invitation = laptop.invite(&space, false, &[Permission::Write]).unwrap();
 
     let folder = std::env::temp_dir().join(format!("aktujo-joining-{}", std::process::id()));
@@ -317,4 +317,24 @@ fn a_request_to_join_waits_for_the_relay_and_over_a_restart() {
     assert_eq!(tablet.join(&nowhere, None).unwrap(), space);
     let info = &tablet.spaces().unwrap()[0];
     assert!(info.waiting && info.synced.as_ref().unwrap().problem.is_some());
+}
+
+#[test]
+fn a_relay_may_ask_for_a_founding_key() {
+    let url = aktujo_test_relay::start_with_key("krf1.example");
+    let mut laptop = Workspace::in_memory("laptop").unwrap();
+    let space = laptop.found_space("Home").unwrap();
+    for wrong in [None, Some("  "), Some("krf1.other")] {
+        assert!(laptop.start_sync(&space, &url, wrong).is_err(), "{wrong:?}");
+        let info = &laptop.spaces().unwrap()[0];
+        assert!(info.relay.is_none() && info.synced.as_ref().unwrap().problem.is_some());
+    }
+    // The recovery code is still there to be shown, and who joins needs no key.
+    laptop.start_sync(&space, &url, Some(" krf1.example\n")).unwrap();
+    let invitation = laptop.invite(&space, false, &[Permission::Write]).unwrap();
+    let mut phone = Workspace::in_memory("phone").unwrap();
+    phone.join(&invitation, None).unwrap();
+    laptop.sync(&space).unwrap();
+    phone.sync(&space).unwrap();
+    assert_eq!(phone.spaces().unwrap()[0].name.as_deref(), Some("Home"));
 }
