@@ -6,7 +6,6 @@
 //! Fetching runs without the workspace ([`fetch_catalog`], [`fetch_template`]), so that a slow source never holds it;
 //! what was fetched is then planned and applied in the workspace ([`Workspace::plan`], [`Workspace::apply`]).
 
-use kernoid_spaces::store::Backend as _;
 use std::{collections::BTreeMap, time::Duration};
 
 use aktujo_doc::{Conflict, Kind, TemplateRef, merge};

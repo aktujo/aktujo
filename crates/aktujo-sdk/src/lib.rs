@@ -33,11 +33,14 @@ use kernoid_crypt::RecoveryCode;
 pub use kernoid_crypt::stream::{PersonId, StreamId};
 use kernoid_spaces::{
     SyncError, now_ms,
-    store::streams::Parent,
-    store::{Backend as _, Store as EventStore},
+    store::Store as EventStore,
+    store::streams::{Parent, StreamBackend},
     streams::Streams,
+    transport::Transport,
 };
 use serde::{Deserialize, Serialize};
+
+use kept::Kept;
 
 mod access;
 mod catalog;
@@ -47,6 +50,7 @@ mod guests;
 mod importing;
 #[cfg(feature = "scan")]
 mod improving;
+mod kept;
 mod keys;
 mod locks;
 #[cfg(feature = "ocr")]
@@ -329,9 +333,9 @@ struct View {
 
 /// One workspace: the data and what can be done with it.
 pub struct Workspace {
-    streams: Streams,
-    /// The originals, sealed – to remove those of a purged stream.
-    blobs: Arc<dyn Blobs>,
+    streams: Streams<Kept>,
+    /// The originals, sealed – to remove those of a purged stream. None in a server: its relay keeps them.
+    blobs: Option<Arc<dyn Blobs>>,
     /// The device name events are written under.
     device: DeviceId,
     views: BTreeMap<SpaceId, View>,
@@ -370,7 +374,8 @@ impl Workspace {
             device.parse().map_err(|_| AppError::Folder(format!("{device:?} is not a device name")))?;
         let store = EventStore::in_memory()?;
         let blobs: Arc<dyn Blobs> = Arc::new(MemoryBlobs::new());
-        Self::on(Streams::open(CRYPT_DOMAIN, device.clone(), store).with_blobs(blobs.clone()), blobs, device)
+        let streams = Streams::open(CRYPT_DOMAIN, device.clone(), Kept::from(store)).with_blobs(blobs.clone());
+        Self::on(streams, Some(blobs), device)
     }
 
     /// The workspace in the data folder `folder`, made if it is not there: the database encrypted with SQLCipher,
@@ -425,10 +430,25 @@ impl Workspace {
         let store = EventStore::open_encrypted(&folder.join(DATABASE), &derived.database)?;
         // kernoid seals every original with its stream's key; the folder holds them as they are.
         let blobs: Arc<dyn Blobs> = Arc::new(FolderBlobs::open(&folder.join(ORIGINALS))?);
-        Self::on(Streams::open(CRYPT_DOMAIN, info.device.clone(), store).with_blobs(blobs.clone()), blobs, info.device)
+        let streams = Streams::open(CRYPT_DOMAIN, info.device.clone(), Kept::from(store)).with_blobs(blobs.clone());
+        Self::on(streams, Some(blobs), info.device)
     }
 
-    fn on(streams: Streams, blobs: Arc<dyn Blobs>, device: DeviceId) -> Result<Self, AppError> {
+    /// The workspace of a server's node (`docs/rfc/0011-servers-and-accounts.md`): its spaces kept in `spaces`, their
+    /// relay reached through `relay`, where the originals are too. What is made from the spaces – the state of each, the
+    /// search index – is in memory. Its devices are marked as a server's. No other process may write in `spaces`.
+    pub fn on_server(
+        spaces: Box<dyn StreamBackend>,
+        relay: Arc<dyn Transport>,
+        device: &str,
+    ) -> Result<Self, AppError> {
+        let device: DeviceId =
+            device.parse().map_err(|_| AppError::Folder(format!("{device:?} is not a device name")))?;
+        let kept = Kept::on_server(spaces)?;
+        Self::on(Streams::with_transport(CRYPT_DOMAIN, device.clone(), kept, relay).as_server(), None, device)
+    }
+
+    fn on(streams: Streams<Kept>, blobs: Option<Arc<dyn Blobs>>, device: DeviceId) -> Result<Self, AppError> {
         let mut workspace = Workspace {
             streams,
             blobs,
@@ -597,11 +617,11 @@ impl Workspace {
 
     /// Forgets a stream that was purged: its keys, its events and its originals on this device.
     fn forget_stream(&mut self, space: &SpaceId, stream: &StreamId) -> Result<(), AppError> {
-        if let Some(view) = self.views.get(space) {
+        if let (Some(view), Some(blobs)) = (self.views.get(space), &self.blobs) {
             for (_, (of, parts)) in view.originals.iter().filter(|(_, (of, _))| of == stream) {
                 debug_assert_eq!(of, stream);
                 for part in parts {
-                    self.blobs.remove(part)?;
+                    blobs.remove(part)?;
                 }
             }
         }

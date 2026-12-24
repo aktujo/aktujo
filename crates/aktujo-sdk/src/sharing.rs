@@ -16,7 +16,10 @@ use kernoid_crypt::{
     password,
     stream::{Permission, PersonId},
 };
-use kernoid_spaces::{store::streams::Parent, streams::AUDIENCE};
+use kernoid_spaces::{
+    store::streams::{Parent, StreamBackend as _},
+    streams::AUDIENCE,
+};
 
 use crate::{AppError, DocumentId, FolderView, Sha256Hash, SpaceId, StreamId, Workspace, access::Access};
 
