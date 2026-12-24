@@ -39,6 +39,10 @@ pub(crate) fn organisations() -> &'static Arc<Collection> {
     PART.of("aktujo_organisations")
 }
 
+pub(crate) fn persons() -> &'static Arc<Collection> {
+    PART.of("aktujo_persons")
+}
+
 pub(crate) fn process() -> &'static Arc<Collection> {
     PART.of("aktujo_process")
 }

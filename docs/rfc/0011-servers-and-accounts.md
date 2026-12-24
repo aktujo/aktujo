@@ -98,12 +98,18 @@ to persons:
   are made only by invitation – no account is made by signing in with single sign-on alone (notenwart: pupils are
   minors).
 - The person's **name** in a space is sealed as [0007](0007-erasure-and-locks.md) says; the server fills it from the
-  account's name and keeps it current.
+  account's name and brings it up to date whenever the account asks for something.
 - **The server founds the spaces**, not the person who asks for one: the founder at the relay is a service account of the
   organisation, since a space goes with the account of its founder. Whoever asked becomes its first admin.
+  That account must not be deleted while the organisation lives: its spaces are its own at the relay.
+- **A space keeps an admin**: the last one is neither removed nor given another role, and an account that is the only
+  admin of a space others are in is not erased before someone else has the role.
 - **Deleting an account** erases the person in every space of it, as [0007](0007-erasure-and-locks.md) ("When a person
   leaves", forgetting) says: kernoid deletes the account and asks aktujo to erase what it holds
-  (`kernoid_server::embedded::Program::holder`). Taking an account out of one space leaves the choices made there.
+  (`kernoid_server::embedded::Program::holder`). Taking an account out of one space leaves the choices made there; what
+  nobody else sees is purged in either case. A space nobody is in any more is removed; if documents in it are locked, it
+  stays, and the erasure is held back until they are not. Deleting an **organisation** removes all its spaces, locked or
+  not.
   **Export** of everything about an
   account (GDPR, Articles 15 and 20) gathers its persons' documents, branches and records across spaces.
 

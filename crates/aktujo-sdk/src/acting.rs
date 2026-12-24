@@ -72,7 +72,7 @@ impl View {
 
     /// The streams of the documents and folders a person sees: what is shown to them, and all that is in a folder shown
     /// to them, down to the bottom. None without the right to read.
-    fn streams_seen_by(&self, person: &PersonId, today: &str) -> BTreeSet<StreamId> {
+    pub(crate) fn streams_seen_by(&self, person: &PersonId, today: &str) -> BTreeSet<StreamId> {
         if !self.access.rights_of(person, None).contains(&Right::Read) {
             return BTreeSet::new();
         }
@@ -168,6 +168,19 @@ impl Workspace {
         }
     }
 
+    /// Refuses to take from a space at a server its last admin: there is no device that founded it, whose person could
+    /// give the role again.
+    pub(crate) fn keeps_an_admin(&self, space: &SpaceId, person: &PersonId) -> Result<(), AppError> {
+        let last = self.acting.is_some()
+            && self.whole(space)?.access.role_of(person, None) == ADMIN
+            && !self.has_other_admin(space, person)?;
+        if last {
+            Err(AppError::NotAllowed("the last admin of the space: name another one first".into()))
+        } else {
+            Ok(())
+        }
+    }
+
     // For servers
 
     /// Founds a space with a name at a relay, for a server ([`Workspace::on_server`]): it gives itself the role
@@ -201,6 +214,48 @@ impl Workspace {
         self.give_role(space, &person, role)?;
         self.name_person(space, person.clone(), name)?;
         Ok(person)
+    }
+
+    /// Keeps the name of a person as the server's account of them has it, whatever the person may write themselves. Too
+    /// long a name is cut; without one, the name stays as it is.
+    pub fn keep_name(&mut self, space: &SpaceId, person: &PersonId, name: &str) -> Result<(), AppError> {
+        self.not_acting()?;
+        let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(100).collect();
+        if name.trim().is_empty() || self.streams.roster(space)?.person(person).is_none() {
+            return Ok(());
+        }
+        self.name_person(space, person.clone(), &name)
+    }
+
+    /// The persons of a space besides the server.
+    pub fn others(&self, space: &SpaceId) -> Result<Vec<PersonId>, AppError> {
+        let own = self.streams.person(space)?;
+        Ok(self.streams.roster(space)?.persons().map(|p| p.id.clone()).filter(|p| *p != own).collect())
+    }
+
+    /// Whether the space is here.
+    pub fn has_space(&self, space: &SpaceId) -> bool {
+        self.views.contains_key(space)
+    }
+
+    /// Whether a document of a space is locked, whoever sees it.
+    pub fn has_locked(&self, space: &SpaceId) -> Result<bool, AppError> {
+        let documents = &self.whole(space)?.documents;
+        Ok(documents.active().chain(documents.trashed()).any(|document| document.is_locked()))
+    }
+
+    /// Forgets a space with all that is kept of it here; its relay is told by the server.
+    pub fn forget_space(&mut self, space: &SpaceId) -> Result<(), AppError> {
+        self.not_acting()?;
+        let view = self.views.get_mut(space).ok_or_else(|| crate::no_space(space))?;
+        // Out of the search index first.
+        *view = View { name: view.name.take(), ..View::default() };
+        self.index(space)?;
+        self.streams.forget(space)?;
+        self.views.remove(space);
+        self.synced.remove(space);
+        self.seen.retain(|(of, _), _| of != space);
+        Ok(())
     }
 
     /// Whether a space has a person with the role [`ADMIN`] besides `person` – and besides the server.

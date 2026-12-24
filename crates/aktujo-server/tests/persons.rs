@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Accounts in spaces: two in one, one deleted, one that takes along what is kept of it, and a deleted organisation.
+
+mod common;
+
+use std::time::Duration;
+
+use aktujo_sdk::{ADMIN, Adding, AppError, Audience, Leaving, NewFile, Owner, USER};
+use aktujo_server::{Account, Organisation, ServerError};
+use axum::http::StatusCode;
+use common::{Place, Running, blocking};
+use serde_json::{Value, json};
+
+fn account(id: impl ToString, name: &str) -> Account {
+    Account { id: id.to_string(), name: name.into(), address: format!("{}@one.example", name.to_lowercase()) }
+}
+
+fn file(bytes: &'static [u8]) -> NewFile<'static> {
+    NewFile { name: "note.txt", media_type: "text/plain", bytes }
+}
+
+fn names(organisation: &Organisation, asker: &Account, space: &aktujo_sdk::SpaceId) -> Vec<String> {
+    let members = organisation.act_as(asker).unwrap().members(space).unwrap();
+    members.into_iter().filter_map(|member| member.name).collect()
+}
+
+/// Deletes an account as an administrator does.
+async fn delete(running: &Running, token: &str, account: &str) {
+    let path = format!("/v1/accounts/{account}");
+    let (status, answer) = running.send("PATCH", &path, token, json!({"active": false})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(running.send("DELETE", &path, token, Value::Null).await.0, StatusCode::NO_CONTENT);
+}
+
+async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    for _ in 0..300 {
+        if done().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{what} did not happen in time");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_accounts_in_one_space_and_one_is_deleted() {
+    let Some(place) = Place::new().await else { return };
+    let running = place.server().await;
+    let tenant = running.first().await;
+    let token = running.sign_in("ada@one.example").await;
+    let (_, me) = running.send("GET", "/v1/sessions/current", &token, Value::Null).await;
+    let ada =
+        account(me["account"]["id"].as_str().or(me["account_id"].as_str()).unwrap_or_else(|| panic!("{me}")), "Ada");
+    let bob = account(running.account(tenant, "bob@one.example", "Bob").await, "Bob");
+    let organisation = running.server.organisations().get(&tenant.to_string()).await.unwrap();
+
+    let (at, a, b) = (organisation.clone(), ada.clone(), bob.clone());
+    let (library, alone) = blocking(move || {
+        let library = at.found_for(&a, "Library").unwrap();
+        assert!(at.act_as(&b).unwrap().spaces().unwrap().is_empty(), "not Bob's");
+        assert!(matches!(at.add(&b, &library, &b, ADMIN), Err(ServerError::Workspace(AppError::NotFound(_)))));
+        at.add(&a, &library, &b, USER).unwrap();
+        assert!(matches!(at.add(&a, &library, &b, USER), Err(ServerError::Already)));
+        assert!(matches!(at.add(&b, &library, &a, USER), Err(ServerError::Already)));
+
+        let private =
+            |owner| Adding { owner: Some(Owner::Person(owner)), audience: Some(Audience::private()), folder: None };
+        let person = at.persons(&b.id).unwrap()[&library].clone();
+        let mut as_bob = at.act_as(&b).unwrap();
+        as_bob.add_document_as(&library, file(b"Bob's diary"), private(person)).unwrap();
+        let shared = Adding { owner: Some(Owner::Space), ..Adding::default() };
+        as_bob.add_document_as(&library, file(b"minutes"), shared).unwrap();
+        drop(as_bob);
+        assert_eq!(at.act_as(&a).unwrap().documents(&library).unwrap().len(), 1);
+        assert_eq!(at.act_as(&b).unwrap().documents(&library).unwrap().len(), 2);
+
+        // Bob's name is the account's, now and later.
+        let renamed = Account { name: "Robert".into(), ..b.clone() };
+        drop(at.act_as(&renamed).unwrap());
+        assert!(names(&at, &a, &library).contains(&"Robert".to_owned()));
+
+        // A space Ada is in alone, and one of Bob's in which Ada is.
+        let alone = at.found_for(&b, "Bob alone").unwrap();
+        at.act_as(&b).unwrap().add_document(&alone, file(b"nobody else's")).unwrap();
+        assert_eq!((at.sole_admin_of(&a.id).unwrap(), at.sole_admin_of(&b.id).unwrap()), (1, 0));
+        (library, alone)
+    })
+    .await;
+    // The thread that synchronises reaches the relay too.
+    let (at, space) = (organisation.clone(), library.clone());
+    until("synchronising in the background", async || {
+        let (at, space) = (at.clone(), space.clone());
+        at.syncer().wake();
+        blocking(move || {
+            let spaces = at.lock().spaces().unwrap();
+            spaces.iter().any(|s| s.id == space && s.synced.as_ref().is_some_and(|synced| synced.problem.is_none()))
+        })
+        .await
+    })
+    .await;
+
+    // What is kept of Bob, for him to have.
+    let asked = json!({"kind": "export", "account": bob.id});
+    let (status, asked) = running.send("POST", "/v1/privacy/requests", &token, asked).await;
+    assert!(status.is_success(), "{status} {asked}");
+    let request = format!("/v1/privacy/requests/{}", asked["id"].as_str().unwrap());
+    until("Bob's export", async || running.send("GET", &request, &token, Value::Null).await.1["state"] == "done").await;
+    let (status, archive) = running.send_bytes("GET", &format!("{request}/export"), &token, "", Vec::new()).await;
+    assert_eq!(status, StatusCode::OK);
+    let entries: Vec<_> = [&library, &alone].map(|space| format!("aktujo/{space}/space.json")).into();
+    let holds = |name: &str| archive.windows(name.len()).any(|bytes| bytes == name.as_bytes());
+    assert!(entries.iter().all(|name| holds(name)), "{entries:?} in an archive of {} bytes", archive.len());
+
+    // Ada is the only admin of a space Bob is in: she cannot be forgotten before someone else is.
+    let refused = json!({"kind": "erase", "account": ada.id});
+    let (status, answer) = running.send("POST", "/v1/privacy/requests", &token, refused).await;
+    assert!(status.is_client_error(), "{status} {answer}");
+
+    delete(&running, &token, &bob.id).await;
+    let (at, b) = (organisation.clone(), bob.id.clone());
+    until("Bob's erasure", async || {
+        let (at, b) = (at.clone(), b.clone());
+        blocking(move || at.persons(&b).unwrap().is_empty()).await
+    })
+    .await;
+    let (at, a) = (organisation.clone(), ada.clone());
+    blocking(move || {
+        assert_eq!(names(&at, &a, &library).len(), 2, "Ada and the server");
+        assert!(!at.lock().has_space(&alone), "nobody is left in it");
+        assert_eq!(at.lock().documents(&library).unwrap().len(), 1, "the diary is gone, the minutes stay");
+        assert_eq!(at.lock().conflicts(&library).unwrap(), Vec::<String>::new());
+    })
+    .await;
+    running.server.stop().await.unwrap();
+    place.remove().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn leaving_a_space_and_locked_documents() {
+    let Some(place) = Place::new().await else { return };
+    let running = place.server().await;
+    let tenant = running.first().await;
+    let ada = account(running.account(tenant, "ada2@one.example", "Ada").await, "Ada");
+    let bob = account(running.account(tenant, "bob@one.example", "Bob").await, "Bob");
+    let organisation = running.server.organisations().get(&tenant.to_string()).await.unwrap();
+    blocking(move || {
+        let space = organisation.found_for(&ada, "Library").unwrap();
+        let person = organisation.add(&ada, &space, &bob, USER).unwrap();
+        let own = organisation.persons(&ada.id).unwrap()[&space].clone();
+        assert!(organisation.remove(&bob, &space, &own, Leaving::ToSpace).is_err(), "a user removes nobody");
+        assert!(organisation.remove(&ada, &space, &own, Leaving::ToSpace).is_err(), "nor an admin themselves");
+        organisation.remove(&ada, &space, &person, Leaving::ToSpace).unwrap();
+        assert!(organisation.act_as(&bob).unwrap().spaces().unwrap().is_empty());
+        let again = organisation.add(&ada, &space, &bob, USER).unwrap();
+        assert_ne!(again, person, "a new pseudonym");
+        organisation.remove(&ada, &space, &again, Leaving::Erase).unwrap();
+
+        // What is locked keeps the space, and the note of who was in it.
+        let mut as_ada = organisation.act_as(&ada).unwrap();
+        let document = as_ada.add_document(&space, file(b"a receipt")).unwrap().document;
+        as_ada.lock(&space, &document, "kept ten years", None).unwrap();
+        drop(as_ada);
+        for _ in 0..2 {
+            assert_eq!(organisation.erase(&ada.id, true).unwrap().locked, 1);
+        }
+        assert!(organisation.lock().has_space(&space));
+        assert_eq!(organisation.erase(&ada.id, false).unwrap().locked, 0);
+        assert!(!organisation.lock().has_space(&space) && organisation.persons(&ada.id).unwrap().is_empty());
+    })
+    .await;
+    running.server.stop().await.unwrap();
+    place.remove().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_organisation_leaves_nothing() {
+    let Some(place) = Place::new().await else { return };
+    let running = place.server().await;
+    let token = running.sign_in("ada@one.example").await;
+    let tenant = running.organisation("Two", "two.example").await;
+    let cleo = account(running.account(tenant, "cleo@two.example", "Cleo").await, "Cleo");
+    let organisations = running.server.organisations().clone();
+    let organisation = organisations.get(&tenant.to_string()).await.unwrap();
+    let asker = cleo.clone();
+    blocking(move || {
+        let space = organisation.found_for(&asker, "Library").unwrap();
+        let document = organisation.act_as(&asker).unwrap().add_document(&space, file(b"a receipt")).unwrap().document;
+        organisation.act_as(&asker).unwrap().lock(&space, &document, "kept ten years", None).unwrap();
+    })
+    .await;
+
+    let path = format!("/v1/instance/tenants/{tenant}");
+    let (status, answer) = running.send("PATCH", &path, &token, json!({"active": false})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, answer) = running.send("DELETE", &format!("{path}?with_content=true"), &token, Value::Null).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    let pool = running.server.kernoid().state().db.clone();
+    until("the organisation's erasure", async || organisations.known(&tenant.to_string()).await.unwrap().is_none())
+        .await;
+    for table in ["aktujo_persons", "relay_spaces", "node_spaces"] {
+        let count = sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}"));
+        assert_eq!(sqlx::query_scalar::<_, i64>(count).fetch_one(&pool).await.unwrap(), 0, "{table}");
+    }
+    assert!(organisations.get(&tenant.to_string()).await.is_err(), "not made again");
+    running.server.stop().await.unwrap();
+    place.remove().await;
+}

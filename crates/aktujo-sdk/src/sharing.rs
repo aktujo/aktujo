@@ -362,6 +362,9 @@ impl Workspace {
             return Err(AppError::NotFound(format!("no person {person}")));
         }
         let given = view.access.role_of(person, None) == role;
+        if role != aktujo_core::ADMIN {
+            self.keeps_an_admin(space, person)?;
+        }
         let event = SpaceEvent::RoleGiven { person: person.clone(), role: role.to_owned() };
         // Before the relay is asked: what is refused changes nothing.
         self.may_tell(space, &event)?;

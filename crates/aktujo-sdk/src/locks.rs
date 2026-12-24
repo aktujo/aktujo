@@ -331,8 +331,12 @@ impl Workspace {
 
     /// Removes a person with all their devices (`docs/rfc/0007-erasure-and-locks.md`, When a person leaves): the
     /// documents of the space stay; the person's shared documents go to the space, to another person, or – when the
-    /// person asked to be forgotten – are purged with their name. Locked documents are never purged: they stay with
-    /// the space. Needs `members`.
+    /// person asked to be forgotten – are purged with their name. Documents nobody else sees are purged in any case,
+    /// where this device can read them at all. Locked documents are never purged: they stay with the space. Needs
+    /// `members`, and `purge` to forget a person.
+    ///
+    /// What becomes of the documents is written by this device as itself, also when it acts for someone: they do not
+    /// see all of them.
     pub fn remove_person(&mut self, space: &SpaceId, person: &PersonId, leaving: Leaving) -> Result<(), AppError> {
         self.may(space, Right::Members)?;
         if *person == self.me(space)? {
@@ -344,7 +348,57 @@ impl Workspace {
         if self.streams.roster(space)?.person(person).is_none() {
             return Err(AppError::NotFound(format!("no person {person}")));
         }
-        // All of them, also those a server does not show to whoever removes the person.
+        self.keeps_an_admin(space, person)?;
+        if let Leaving::To(other) = &leaving
+            && (other == person || self.streams.roster(space)?.person(other).is_none())
+        {
+            return Err(AppError::NotFound(format!("no person {other} to give the documents to")));
+        }
+        if leaving == Leaving::Erase {
+            self.may(space, Right::Purge)?;
+        }
+        // Removed first: handing on a person's documents is allowed for whoever removed them, once they are gone.
+        self.streams.remove_person(space, person)?;
+        self.refresh(space)?;
+        let acting = self.acting.take();
+        let settled = self.settle(space, person, &leaving);
+        self.acting = acting;
+        self.look_as_acting();
+        settled
+    }
+
+    /// Forgets a person for good, for a server whose account was deleted: takes them out of the space if they are still
+    /// in it, purges the documents they own and their name. Asked again after it failed halfway, it goes on; locked
+    /// documents stay with the space.
+    pub fn erase_person(&mut self, space: &SpaceId, person: &PersonId) -> Result<(), AppError> {
+        self.not_acting()?;
+        if self.streams.roster(space)?.person(person).is_some() {
+            return self.remove_person(space, person, Leaving::Erase);
+        }
+        self.settle(space, person, &Leaving::Erase)
+    }
+
+    /// The documents of `person` nobody else in the space sees.
+    fn seen_by_nobody_else(&self, space: &SpaceId, person: &PersonId) -> Result<BTreeSet<DocumentId>, AppError> {
+        let view = self.whole(space)?;
+        let today = aktujo_core::day_of(kernoid_spaces::now_ms());
+        let server = self.streams.person(space)?;
+        let roster = self.streams.roster(space)?;
+        let others = roster.persons().filter(|p| p.id != *person && !(self.blobs.is_none() && p.id == server));
+        let seen: BTreeSet<_> = others.flat_map(|p| view.streams_seen_by(&p.id, &today)).collect();
+        let own = Owner::Person(person.clone());
+        let owned = view.documents.active().chain(view.documents.trashed()).filter(|d| d.owner == own);
+        Ok(owned
+            .filter(|d| view.streams.get(&d.id).is_some_and(|stream| !seen.contains(stream)))
+            .map(|d| d.id.clone())
+            .collect())
+    }
+
+    /// Hands on or purges what a person who is no longer in the space owns there, as this device itself.
+    fn settle(&mut self, space: &SpaceId, person: &PersonId, leaving: &Leaving) -> Result<(), AppError> {
+        // A device that may not purge hands them to the space, which shows them to nobody either.
+        let may_purge = self.may(space, Right::Purge).is_ok();
+        let private = self.seen_by_nobody_else(space, person)?;
         let owned: Vec<(DocumentId, bool)> = self
             .whole(space)?
             .documents
@@ -353,28 +407,26 @@ impl Workspace {
             .filter(|d| d.owner == Owner::Person(person.clone()))
             .map(|d| (d.id.clone(), d.is_locked()))
             .collect();
-        // Removed first: handing on a person's documents is allowed for whoever removed them, once they are gone.
-        self.streams.remove_person(space, person)?;
-        self.refresh(space)?;
         for (document, locked) in owned {
-            let to = match &leaving {
-                Leaving::ToSpace => Owner::Space,
-                Leaving::To(other) => Owner::Person(other.clone()),
-                Leaving::Erase if locked => Owner::Space,
-                Leaving::Erase => {
-                    if !self.document(space, &document)?.trashed {
-                        self.write_document(space, &DocumentEvent::DocumentTrashed { document: document.clone() })?;
-                    }
-                    let stream = self.stream_of(space, &document)?;
-                    self.purge_stream(space, &stream)?;
-                    continue;
+            let purge = *leaving == Leaving::Erase || may_purge && private.contains(&document);
+            if purge && !locked {
+                if !self.document(space, &document)?.trashed {
+                    self.write_document(space, &DocumentEvent::DocumentTrashed { document: document.clone() })?;
                 }
+                let stream = self.stream_of(space, &document)?;
+                self.purge_stream(space, &stream)?;
+                continue;
+            }
+            let to = match leaving {
+                // What is private is no one else's to have, locked or not.
+                Leaving::To(other) if !private.contains(&document) => Owner::Person(other.clone()),
+                _ => Owner::Space,
             };
             self.write_document(space, &DocumentEvent::DocumentOwner { document: document.clone(), owner: to })?;
             let stream = self.stream_of(space, &document)?;
             self.relink(space, &stream)?;
         }
-        if leaving == Leaving::Erase
+        if *leaving == Leaving::Erase
             && let Some(stream) = self.view(space)?.access.name_streams.get(person).cloned()
             && !self.view(space)?.access.purged.contains_key(&stream)
         {

@@ -76,7 +76,7 @@ pub use catalog::{
     Catalog, Choice, DEFAULT_SOURCE, Entry, ListedKind, OFFICIAL_AUTHOR, Origin as TemplateOrigin, Plan, Planned,
     Source, SourceInfo, Standing, Step, Template, fetch_catalog, fetch_template, source_url, template_of_file,
 };
-pub use exporting::{Exported, Folder, Sink, Zip, export, export_name};
+pub use exporting::{Exported, Folder, Sink, Zip, export, export_from, export_name, export_person};
 pub use folders::FolderView;
 pub use guests::{GuestDocument, GuestError, GuestFile, GuestView};
 pub use importing::{Files, FolderFiles, Imported, ZipFiles, import, import_error};
