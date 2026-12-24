@@ -282,22 +282,26 @@ kernoid's RFCs are called KPR since 2026-12-20, with the same numbers: kernoid R
 | Before | Now |
 |---|---|
 | `kernoid-log` | `kernoid-base`, feature `log` (the crate is gone since 0.9.0) |
-| aktujo's tables and queries on FTS5 | `kernoid-search` (KPR 0017): words folded and stemmed by language, a query language, excerpts. The index is built anew on the first search; the tables of 0.5 are dropped |
+| aktujo's tables and queries on FTS5 | `kernoid-search` (KPR 0017): words folded and stemmed by language, a query language, excerpts. |
 | `ureq` for the catalogs | `kernoid-http`, the client `kernoid-spaces` has anyway |
-| `argon2` for the passwords of guest links | `kernoid-crypt`, feature `password`; passwords set before stay valid |
+| `argon2` for the passwords of guest links | `kernoid-crypt`, feature `password` |
 | `clap` | `kernoid-base`, feature `cli`; the commands are the same |
 | a kernoid in containers for the tests of syncing, on Linux only | `kernoid-relay` in the tests' own process, in memory (`aktujo-test-relay`), on every platform |
-| `keyring` for the key of a data folder | `kernoid-crypt`, feature `keystore`; the entries of 0.5 are found (checked on macOS both ways; on Windows and Linux the names are the same in the source of both) |
+| `keyring` for the key of a data folder | `kernoid-crypt`, feature `keystore` |
 | the ZIP writer of the export, `crc32fast`, `hex` | `kernoid-codec`, features `zip` and `base64` |
 | percent-encoding and HTML escaping in the API | `kernoid-codec`, feature `percent`; `kernoid-markup`, feature `xml` |
-| comparing the secrets of guest links, their proofs | `kernoid-crypt`, feature `secret`; links made before stay valid |
-| `axum::serve` | `kernoid-config`, feature `serve`: a limit of connections for the guests' address, idle ones closed, an end on SIGTERM too |
+| comparing the secrets of guest links, their proofs | `kernoid-crypt`, feature `secret` |
+| `axum::serve` | `kernoid-config`, feature `serve`: for the guests' address a limit of connections, and of requests and bodies of each address (`gate`), also behind a proxy; idle ones closed, an end on SIGTERM too |
 
 The calendar of days (`day_of`, `days_of`) is `jiff`'s now, which kernoid uses as well.
 
-**The data folder** stays in format 2; kernoid brings its tables in the database from schema 3 to 6 when the folder is
-opened first. aktujo 0.5 refuses it from then on. Checked 2026-12-23 with a folder written by 0.5.0: document, search,
-export.
+**The data folder** is in format 3. kernoid 0.10.0 starts its database anew, at schema 1, and reads none from before;
+aktujo keeps no way over either (maintainer, 2026-12-24: compatibility does not matter for now). Without a format of
+its own a folder would be harmed by the other version: 0.5 takes schema 1 for an old one of its own. So each refuses the
+other's and leaves it as it is.
+
+**Joining without the relay.** A request to join is kept when the relay cannot be reached, and sent with the next
+synchronisation (`Streams::join`, `Streams::waiting`).
 
 **A role reaches the relay.** Giving a person a role now changes what the relay lets the person's devices do – `write`,
 `members`, `purge` – with `Streams::set_permissions`. This closes an open point of step 5. A person without a role given to them has

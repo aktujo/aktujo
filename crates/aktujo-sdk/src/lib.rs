@@ -101,9 +101,9 @@ const FOLDER: &str = "aktujo.json";
 const DEVICE_NAME: &str = "device.name";
 /// The setting of a space founded here that holds its recovery code until it is brought to a relay and the code shown.
 const RECOVERY: &str = "space.recovery";
-/// The format of a data folder: 2 since aktujo 0.5 (kernoid's spaces of streams); aktujo 0.4 wrote 1, which is not
-/// read (`docs/rfc/0012-on-kernoid.md`, decision 8).
-const FORMAT: u32 = 2;
+/// The format of a data folder: 3 on kernoid 0.10.0, whose database starts anew. Those before – 1 of aktujo 0.4, 2 of
+/// 0.5 – are not read (`docs/rfc/0012-on-kernoid.md`, section 9), and they do not read this one.
+const FORMAT: u32 = 3;
 /// The folder of the originals in a data folder.
 const ORIGINALS: &str = "originals";
 
@@ -374,7 +374,7 @@ impl Workspace {
     }
 
     /// The workspace in the data folder `folder`, made if it is not there: the database encrypted with SQLCipher,
-    /// the originals sealed beside it, the secret of the database in `keys`. A data folder of aktujo 0.4 is not read.
+    /// the originals sealed beside it, the secret of the database in `keys`. A data folder of another format is refused and left as it is.
     pub fn open(folder: &Path, keys: &dyn KeyStore) -> Result<Self, AppError> {
         fs::create_dir_all(folder)?;
         let info_path = folder.join(FOLDER);
@@ -399,14 +399,14 @@ impl Workspace {
             }
             Err(error) => return Err(error.into()),
         };
-        if info.format == 1 {
-            return Err(AppError::Folder(format!(
-                "{} was made by aktujo 0.4, which aktujo 0.5 does not read – keep using 0.4 for it",
-                folder.display()
-            )));
-        }
         if info.format != FORMAT {
-            return Err(AppError::Folder(format!("format {} of the data folder is not known", info.format)));
+            let whose = if info.format < FORMAT { "an older" } else { "a newer" };
+            return Err(AppError::Folder(format!(
+                "{} was made by {whose} aktujo (format {}, this one reads {FORMAT}); it was left as it is – take that \
+                 aktujo for it, or another folder",
+                folder.display(),
+                info.format
+            )));
         }
         let name = format!("data-{}", info.key);
         let secret = match keys.get(&name)? {
@@ -438,9 +438,9 @@ impl Workspace {
             synced: BTreeMap::new(),
             watched: BTreeMap::new(),
         };
-        search::prepare(&workspace)?;
         watching::prepare(&workspace)?;
-        for space in workspace.streams.spaces()? {
+        // Also those this device still waits to be let into.
+        for space in workspace.streams.spaces()?.into_iter().chain(workspace.streams.waiting()?) {
             workspace.refresh(&space)?;
         }
         Ok(workspace)
@@ -1193,12 +1193,23 @@ impl Workspace {
     }
 
     /// Asks to join a space with an invitation; its documents arrive once a device of it took this one in, at a later
-    /// synchronisation.
+    /// synchronisation. If the relay cannot be reached now, the request is kept and sent with the next one; why is in
+    /// [`Workspace::spaces`].
     pub fn join(&mut self, invitation: &str, name: Option<&str>) -> Result<SpaceId, AppError> {
         let name = self.name_or_own(name)?;
-        let space = self.streams.join(invitation.trim(), name.as_deref(), None)?;
-        self.refresh(&space)?;
-        Ok(space)
+        match self.streams.join(invitation.trim(), name.as_deref(), None) {
+            Ok(space) => {
+                self.refresh(&space)?;
+                Ok(space)
+            }
+            Err(error) => {
+                let kept = self.streams.waiting()?.into_iter().find(|space| !self.views.contains_key(space));
+                let Some(space) = kept else { return Err(error.into()) };
+                self.refresh(&space)?;
+                self.note_synced(&space, Some(error.to_string()));
+                Ok(space)
+            }
+        }
     }
 
     /// Brings a space back to this device with its recovery code, when no other device of it is left.
@@ -1348,6 +1359,24 @@ pub(crate) mod tests {
 
     fn money(amount: &str) -> Value {
         Value::Money { amount: amount.into(), currency: "EUR".into() }
+    }
+
+    #[test]
+    fn a_folder_of_another_format_is_left_as_it_is() {
+        let scratch = Scratch::new("format");
+        let keys = MemoryKeys::default();
+        drop(Workspace::open(&scratch.0, &keys).unwrap());
+        let file = scratch.0.join(FOLDER);
+        let mine = fs::read_to_string(&file).unwrap();
+        for (other, whose) in [(FORMAT - 1, "older"), (FORMAT + 1, "newer")] {
+            let theirs = mine.replace(&format!("\"format\": {FORMAT}"), &format!("\"format\": {other}"));
+            assert_ne!(theirs, mine);
+            fs::write(&file, &theirs).unwrap();
+            let database = fs::read(scratch.0.join(DATABASE)).unwrap();
+            let error = Workspace::open(&scratch.0, &keys).err().unwrap().to_string();
+            assert!(error.contains(whose), "{error}");
+            assert_eq!(fs::read(scratch.0.join(DATABASE)).unwrap(), database);
+        }
     }
 
     #[test]

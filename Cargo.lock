@@ -2075,6 +2075,8 @@ dependencies = [
 [[package]]
 name = "kernoid-base"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a075f17e758d2999afb4b9b7ce6f406d4790e10056e4dbbec23c5df47b41790"
 dependencies = [
  "getrandom 0.4.3",
  "kernoid-codec",
@@ -2087,15 +2089,22 @@ dependencies = [
 [[package]]
 name = "kernoid-blob"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6cf5009a01a6cedca5e6fbb2d95698fd54811ab2c6d6ff03eb80065e074c96c8"
 dependencies = [
+ "bytes",
+ "futures-util",
  "kernoid-base",
  "sha2 0.11.1",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
 name = "kernoid-codec"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ded1d6a8828505159cba1353ee3914bbe29d27e3ee3a2b3c3e5a5d7c05307195"
 dependencies = [
  "jiff",
  "thiserror 2.0.21",
@@ -2104,8 +2113,11 @@ dependencies = [
 [[package]]
 name = "kernoid-config"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61b5bab4883c574fef44021f27bcc70cc5e5a3675205913c3c3228125fd73e5e"
 dependencies = [
  "axum",
+ "http-body-util",
  "hyper-util",
  "ipnet",
  "rustls",
@@ -2123,6 +2135,8 @@ dependencies = [
 [[package]]
 name = "kernoid-crypt"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce0361b9e9c68038a1857f2dfa24bb99e210f82caecd3b5414701d0f7f8e2c26"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -2148,6 +2162,8 @@ dependencies = [
 [[package]]
 name = "kernoid-db"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34564d4d2300786453a3a99a999895326aaab26d178bc3b87219f6c5d769f1c4"
 dependencies = [
  "jiff",
  "serde_json",
@@ -2160,6 +2176,8 @@ dependencies = [
 [[package]]
 name = "kernoid-http"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8456cc46b89a08dbac7b814e0e840b53a09d0bb21d62a0fe7aedc21347032f8"
 dependencies = [
  "bytes",
  "kernoid-codec",
@@ -2174,14 +2192,19 @@ dependencies = [
 [[package]]
 name = "kernoid-markup"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1298ea0ed8f59fb2dc125a2942536a3eeca6235a6807861795a8bb57cdfc9a4f"
 
 [[package]]
 name = "kernoid-relay"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd82685c14387ab5bd1f3dbed5314b3ad1252c255abd29e4d778e1135183af99"
 dependencies = [
  "axum",
  "jiff",
  "kernoid-base",
+ "kernoid-blob",
  "kernoid-crypt",
  "kernoid-db",
  "serde",
@@ -2193,6 +2216,8 @@ dependencies = [
 [[package]]
 name = "kernoid-search"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ecacf1da31735d93a3a8a8e0a5ba5824b63a173281ff2ed54d09a21b2ad74af"
 dependencies = [
  "kernoid-base",
  "kernoid-crypt",
@@ -2206,6 +2231,8 @@ dependencies = [
 [[package]]
 name = "kernoid-spaces"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9f44c6f61a39b6267693b47eb75b98d39301d08ea9ecb1e794832a4f0788bfc"
 dependencies = [
  "js-sys",
  "kernoid-base",
@@ -5470,103 +5497,3 @@ checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
 ]
-
-[[patch.unused]]
-name = "kernoid-access"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-accounts"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-auth"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-client"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-credentials"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-dav"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-files"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-groupware"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-imap"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-jmap"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-jobs"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-mail"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-mime"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-modules"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-passport"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-pim"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-platform"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-privacy"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-proof"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-runner"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-server"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-sieve"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-smtp"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-store"
-version = "0.10.0"
-
-[[patch.unused]]
-name = "kernoid-web"
-version = "0.10.0"

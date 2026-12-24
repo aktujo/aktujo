@@ -286,3 +286,35 @@ fn what_an_admin_by_invitation_did_outlives_the_role() {
         assert!(workspace.roles(&space).unwrap().iter().any(|r| r.id == "clerk"), "defined while an admin");
     }
 }
+
+#[test]
+fn a_request_to_join_waits_for_the_relay_and_over_a_restart() {
+    let url = aktujo_test_relay::start();
+    let mut laptop = Workspace::in_memory("laptop").unwrap();
+    let space = laptop.found_space("Home").unwrap();
+    laptop.start_sync(&space, &url).unwrap();
+    let invitation = laptop.invite(&space, false, &[Permission::Write]).unwrap();
+
+    let folder = std::env::temp_dir().join(format!("aktujo-joining-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let keys = aktujo_sdk::MemoryKeys::default();
+    // Let in after a restart in between.
+    Workspace::open(&folder, &keys).unwrap().join(&invitation, Some("Phone")).unwrap();
+    let mut phone = Workspace::open(&folder, &keys).unwrap();
+    assert!(phone.spaces().unwrap()[0].waiting);
+    laptop.sync(&space).unwrap();
+    phone.sync(&space).unwrap();
+    assert!(!phone.spaces().unwrap()[0].waiting);
+    assert_eq!(phone.spaces().unwrap()[0].name.as_deref(), Some("Home"));
+    drop(phone);
+    std::fs::remove_dir_all(&folder).unwrap();
+
+    // Where nothing answers the request is kept, and the space says why it waits.
+    let port = url.split(':').nth(2).unwrap().split('/').next().unwrap();
+    let nowhere = invitation.replace(&format!(":{port}/"), ":1/");
+    assert_ne!(nowhere, invitation);
+    let mut tablet = Workspace::in_memory("tablet").unwrap();
+    assert_eq!(tablet.join(&nowhere, None).unwrap(), space);
+    let info = &tablet.spaces().unwrap()[0];
+    assert!(info.waiting && info.synced.as_ref().unwrap().problem.is_some());
+}

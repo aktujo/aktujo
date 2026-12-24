@@ -17,7 +17,7 @@ use kernoid_search::{
     Change, Changes, Document as Indexed, Field, Index, IndexError, Indexer, Language, Query, SearchOptions, Snippet,
     Source, SourceError, Weight, query::ClauseKind,
 };
-use kernoid_spaces::store::{Backend as _, rusqlite};
+use kernoid_spaces::store::rusqlite;
 
 pub(crate) use aktujo_core::day_of;
 
@@ -31,8 +31,6 @@ const INDEX: &str = "documents";
 const TEXT: &str = "text";
 /// How many documents are indexed in one transaction.
 const ROUND: usize = 200;
-/// The device setting aktujo 0.5 kept the version of its own index under.
-const OLD_FORMAT_KEY: &str = "search.format";
 
 /// Where in the bin to look.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -220,16 +218,6 @@ fn parse_id(id: &str) -> Option<(SpaceId, DocumentId)> {
 /// The index in the database of the data folder.
 fn index(workspace: &Workspace) -> Result<Index<'_>, AppError> {
     Ok(Index::open(workspace.streams.store().connection(), INDEX, FORMAT, &Language::ALL)?)
-}
-
-/// Removes the index of aktujo 0.5, which kept its own tables; kernoid's is made when it is opened.
-pub(crate) fn prepare(workspace: &Workspace) -> Result<(), AppError> {
-    let store = workspace.streams.store();
-    if store.setting(None, OLD_FORMAT_KEY)?.is_some_and(|format| !format.is_empty()) {
-        store.connection().execute_batch("DROP TABLE IF EXISTS search; DROP TABLE IF EXISTS search_stamps;")?;
-        store.set_setting(None, OLD_FORMAT_KEY, "")?;
-    }
-    Ok(())
 }
 
 impl From<rusqlite::Error> for AppError {
@@ -489,17 +477,11 @@ mod tests {
         };
         let workspace = Workspace::open(&scratch.0, &keys).unwrap();
         assert_eq!(words(&workspace, "kaufvertrag"), vec![id.clone()]);
-        // The tables of aktujo 0.5 go, and an index that lost its documents is built again from the state.
-        let store = workspace.streams.store();
-        store.set_setting(None, OLD_FORMAT_KEY, "2").unwrap();
-        store.connection().execute_batch("CREATE TABLE search (x); CREATE TABLE search_stamps (x);").unwrap();
+        // An index that lost its documents is built again from the state.
         index(&workspace).unwrap().rebuild().unwrap();
         assert!(words(&workspace, "kaufvertrag").is_empty());
         drop(workspace);
         let workspace = Workspace::open(&scratch.0, &keys).unwrap();
         assert_eq!(words(&workspace, "kaufvertrag"), [id]);
-        let old = "SELECT count(*) FROM sqlite_master WHERE name IN ('search', 'search_stamps')";
-        let left: i64 = workspace.streams.store().connection().query_row(old, [], |r| r.get(0)).unwrap();
-        assert_eq!(left, 0);
     }
 }

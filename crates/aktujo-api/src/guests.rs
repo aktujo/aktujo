@@ -7,19 +7,26 @@
 use std::{
     net::SocketAddr,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use axum::{
     Form, Router,
     extract::{Path, Query, State},
     http::{HeaderValue, StatusCode, header},
+    middleware,
     response::{Html, IntoResponse, Response},
     routing::get,
 };
 use kernoid_codec::percent;
-use kernoid_config::serve::{
-    listener::{self, Connections, IDLE},
-    shutdown_signal,
+use kernoid_config::{
+    ForwardedHeaders,
+    serve::{
+        forwarded,
+        gate::{self, Bodies, Gate},
+        listener::{self, Connections, IDLE},
+        shutdown_signal,
+    },
 };
 use kernoid_markup::xml::escape;
 use serde::Deserialize;
@@ -35,7 +42,13 @@ const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src 'se
 /// total counts.
 const TOTAL: usize = 1000;
 const PER_ADDRESS: usize = 100;
-/// This machine and private networks, where a proxy is.
+/// What one address may ask: so many requests a second after so many at once – guessing a password is slow, opening a
+/// link with many files is not.
+const REQUESTS: u32 = 10;
+const BURST: u32 = 200;
+/// The only body a guest sends is a password; an answer may have to fetch a file from the relay first.
+const BODIES: Bodies = Bodies { most: 16 * 1024, memory: 4 * 1024 * 1024, timeout: Duration::from_secs(120) };
+/// This machine and private networks, where a proxy is; the address it names in `X-Forwarded-For` is the guest's.
 const PROXIES: [&str; 5] = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
 
 type Shared = Arc<Mutex<Workspace>>;
@@ -225,13 +238,21 @@ pub fn guest_routes(workspace: Arc<Mutex<Workspace>>) -> Router {
         .with_state(workspace)
 }
 
+/// Puts what one address may ask around the pages.
+fn limited(app: Router) -> Router {
+    let trusted_proxies = PROXIES.iter().map(|network| network.parse().expect("a network")).collect();
+    let listener = forwarded::Listener { trusted_proxies, headers: ForwardedHeaders::XForwarded, tls: false };
+    app.layer(middleware::from_fn_with_state(Arc::new(Gate::new(REQUESTS, BURST, BODIES)), gate::layer))
+        .layer(middleware::from_fn_with_state(listener, forwarded::layer))
+}
+
 /// Serves the pages of guest links at `address`, until interrupted; `ready` is told the address.
 pub async fn serve_guests(app: Router, address: SocketAddr, ready: impl FnOnce(SocketAddr)) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     ready(listener.local_addr()?);
     let proxies = PROXIES.iter().map(|network| network.parse().expect("a network")).collect();
     let limits = Connections { total: TOTAL, per_address: PER_ADDRESS, proxies, idle: IDLE };
-    listener::serve_within(listener, None, app, limits, shutdown_signal(), crate::GRACE).await
+    listener::serve_within(listener, None, limited(app), limits, shutdown_signal(), crate::GRACE).await
 }
 
 #[cfg(test)]
@@ -247,6 +268,36 @@ mod tests {
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    #[tokio::test]
+    async fn an_address_is_held_to_its_requests_also_behind_a_proxy() {
+        let router = limited(guest_routes(Arc::new(Mutex::new(Workspace::in_memory("laptop").unwrap()))));
+        let ask = |guest: &'static str, body: usize| {
+            let peer = axum::extract::ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 4711)));
+            let request = axum::http::Request::post("/g/a/b")
+                .header("x-forwarded-for", guest)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .extension(peer)
+                .body(Body::from(format!("password={}", "x".repeat(body))))
+                .unwrap();
+            let router = router.clone();
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        assert_eq!(ask("192.0.2.1", BODIES.most).await, StatusCode::PAYLOAD_TOO_LARGE);
+        let mut refused = false;
+        for _ in 0..BURST * 2 {
+            match ask("192.0.2.1", 1).await {
+                StatusCode::NOT_FOUND => {}
+                status => {
+                    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+                    refused = true;
+                    break;
+                }
+            }
+        }
+        assert!(refused);
+        assert_eq!(ask("192.0.2.2", 1).await, StatusCode::NOT_FOUND, "another guest is not held to it");
     }
 
     #[tokio::test]

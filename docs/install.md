@@ -77,9 +77,12 @@ its documentation says how, and how to back it up.
 `kernoid-relay` yet (OPEN). Start it with `nobody` instead once your spaces are there: they go on, and members are still
 invited. In a kernoid, open the relay for a tenant (`KERNOID__RELAY__OPEN_FOR_TENANT`).
 
-Use version 0.10.0, which this version of aktujo is built on, or later: giving a member another role changes what the
-relay lets their devices do, which relays before 0.8.3 do not know. Update every device of a space, too: aktujo 0.5
-does not know it either.
+The relay keeps everything in its one file, up to 2 GiB a space and 10 GiB in all. For an archive of scans, let it keep
+large originals in a folder (`blob.kind = "folder"`) and raise `limits.space_bytes` and `limits.bytes`; both are in its
+documentation.
+
+Relay and devices need the same generation: version 0.10.0 of kernoid or later, and this version of aktujo on every
+device of a space.
 
 More:
 
@@ -95,8 +98,9 @@ An export is **not encrypted**: keep it as safe as the papers in it.
 
 ## Updating
 
-A newer aktujo opens the data folder of an older one, from 0.5 on, and brings its database up to date; the older one
-does not open it any more. Keep a copy of the folder and its key before updating, or an export.
+Before 1.0 the data folder may change without a way over. This version does not open the folders of aktujo 0.5 and
+before, and they do not open its own; a folder of another version is refused and left as it is. Start with a new folder
+(`--data <folder>`), and keep the old program for the old one.
 
 ## From the source
 
