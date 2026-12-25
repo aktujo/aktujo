@@ -29,7 +29,7 @@ use kernoid_codec::zip::ZipWriter;
 use kernoid_crypt::stream::PersonId;
 use serde_json::{Value as Json, json};
 
-use crate::{AppError, SpaceId, Workspace, search::day_of};
+use crate::{AppError, SpaceId, Workspace, fetching, search::day_of};
 
 /// The form of `space.json`: 2 since aktujo 0.5, whose `events.jsonl` holds the events of every stream of the space;
 /// an export of aktujo 0.4 (form 1) is not read (`docs/rfc/0012-on-kernoid.md`, decision 8).
@@ -184,6 +184,8 @@ impl Workspace {
         let mut files = vec![("README.txt".to_owned(), README.as_bytes().to_vec())];
         let mut originals = Vec::new();
         let mut states = Vec::new();
+        // Told at the end, so that all that has to be fetched is asked for at once.
+        let mut unread = None;
         for (i, document) in documents.iter().enumerate() {
             let folder = format!("documents/{:04} {}", i + 1, safe(&document.title));
             let mut versions = Vec::new();
@@ -191,7 +193,10 @@ impl Workspace {
                 let file = format!("{folder}/v{} {}", n + 1, safe(&version.original.name));
                 originals.push((file.clone(), version.original.hash));
                 let text = match version.read.as_ref().and_then(|r| r.text) {
-                    Some(hash) => match self.stored_text(&hash)? {
+                    Some(hash) => match self.stored_text(&hash).unwrap_or_else(|error| {
+                        unread.get_or_insert(error);
+                        None
+                    }) {
                         Some(read) => {
                             let path = format!("{folder}/v{} text.txt", n + 1);
                             // The original may have that very name (also on a system that does not tell capitals apart).
@@ -241,6 +246,9 @@ impl Workspace {
                 "changed": document.changed.wall_ms,
                 "versions": versions,
             }));
+        }
+        if let Some(error) = unread {
+            return Err(error);
         }
         let mut state = json!({
             "format": FORMAT,
@@ -313,7 +321,7 @@ pub fn export_from<W: Deref<Target = Workspace>>(
     space: &SpaceId,
     sink: &mut dyn Sink,
 ) -> Result<Exported, AppError> {
-    let plan = lock().export_plan(space, None)?;
+    let plan = fetching(&lock, |workspace| workspace.export_plan(space, None))?;
     write_plan(lock, &plan, sink)
 }
 
@@ -325,7 +333,7 @@ pub fn export_person<W: Deref<Target = Workspace>>(
     person: &PersonId,
     sink: &mut dyn Sink,
 ) -> Result<Exported, AppError> {
-    let plan = lock().export_plan(space, Some(person))?;
+    let plan = fetching(&lock, |workspace| workspace.export_plan(space, Some(person)))?;
     write_plan(lock, &plan, sink)
 }
 
@@ -338,7 +346,7 @@ fn write_plan<W: Deref<Target = Workspace>>(
     let mut missing = 0;
     for (path, hash) in &plan.originals {
         // Not on this device and the relay out of reach: named in `space.json`, its file missing.
-        let bytes = lock().original_bytes(hash).ok().flatten();
+        let bytes = fetching(&lock, |workspace| workspace.original_bytes(hash)).ok().flatten();
         match bytes {
             Some(bytes) => {
                 sink.file(path, &bytes)?;

@@ -9,10 +9,15 @@
 //! indexed; a change of [`FORMAT`] builds it anew. Nothing in it is needed to rebuild it: it is made from the events
 //! and the text kept by hash.
 
-use std::collections::BTreeMap;
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use aktujo_core::days_of;
 use aktujo_doc::{Document, Value};
+use aktujo_extract::Extraction;
 use kernoid_search::{
     Change, Changes, Document as Indexed, Field, Index, IndexError, Indexer, Language, Query, SearchOptions, Snippet,
     Source, SourceError, Weight, query::ClauseKind,
@@ -238,8 +243,22 @@ impl From<IndexError> for AppError {
 /// The documents of a space as they are now, for the index to compare with what it holds.
 struct Now<'a> {
     workspace: &'a Workspace,
+    index: &'a Index<'a>,
     space: &'a SpaceId,
     entries: BTreeMap<String, Entry>,
+    /// Texts a server has to fetch first.
+    wanted: RefCell<BTreeSet<Sha256Hash>>,
+}
+
+impl Now<'_> {
+    /// The text of a document. A server takes only what is at hand: this is done after every change, with the workspace
+    /// held.
+    fn text(&self, hash: &Sha256Hash) -> Option<Arc<Extraction>> {
+        match self.workspace.courier {
+            Some(_) => self.workspace.text_at_hand(hash),
+            None => self.workspace.stored_text(hash).ok().flatten(),
+        }
+    }
 }
 
 impl Source for Now<'_> {
@@ -247,12 +266,25 @@ impl Source for Now<'_> {
 
     fn changes(&self, _cursor: Option<&()>, _limit: usize) -> Result<Changes<()>, SourceError> {
         // A text whose bytes have not arrived yet has a stamp of its own, so that it is indexed again once they have.
-        let stamp = |entry: &Entry| match entry.text {
-            Some(hash) if matches!(self.workspace.stored_text(&hash), Ok(None)) => format!("{} waiting", entry.stamp()),
-            _ => entry.stamp(),
-        };
-        let changes =
-            self.entries.iter().map(|(id, entry)| Change { id: id.clone(), stamp: Some(stamp(entry)) }).collect();
+        let mut changes = Vec::new();
+        for (id, entry) in &self.entries {
+            let stamp = entry.stamp();
+            let waits = match entry.text {
+                None => false,
+                Some(hash) if self.workspace.courier.is_some() => {
+                    let indexed =
+                        self.index.stamp(id).map_err(|error| SourceError(error.to_string()))?.as_ref() == Some(&stamp);
+                    let waits = !indexed && self.workspace.text_at_hand(&hash).is_none();
+                    if waits {
+                        self.wanted.borrow_mut().insert(hash);
+                    }
+                    waits
+                }
+                Some(hash) => matches!(self.workspace.stored_text(&hash), Ok(None)),
+            };
+            changes
+                .push(Change { id: id.clone(), stamp: Some(if waits { format!("{stamp} waiting") } else { stamp }) });
+        }
         Ok(Changes { changes, cursor: (), more: false, complete: vec![self.space.as_str().to_owned()] })
     }
 }
@@ -262,7 +294,7 @@ impl Indexer for Now<'_> {
         let Some(entry) = self.entries.get(id) else { return Ok(None) };
         let mut document = entry.document.clone();
         // A text that is not readable is left out. Each page is a field, so that long documents are indexed whole.
-        if let Some(Ok(Some(read))) = entry.text.map(|hash| self.workspace.stored_text(&hash)) {
+        if let Some(read) = entry.text.and_then(|hash| self.text(&hash)) {
             document.fields.extend(read.pages.iter().map(|page| Field::new(TEXT, page.text(), Weight::Low, None)));
         }
         Ok(Some(document))
@@ -271,7 +303,7 @@ impl Indexer for Now<'_> {
 
 impl Workspace {
     /// Brings the index of a space up to date with its state.
-    pub(crate) fn index(&self, space: &SpaceId) -> Result<(), AppError> {
+    pub(crate) fn index(&mut self, space: &SpaceId) -> Result<(), AppError> {
         let view = self.view(space)?;
         let kinds = view.kinds.to_vec();
         let mut entries = BTreeMap::new();
@@ -279,9 +311,16 @@ impl Workspace {
             let folders = self.folders_of(space, &document.id)?.into_iter().map(|f| f.name.clone()).collect();
             entries.insert(id_of(space, &document.id), Entry::of(space, document, folders, &kinds));
         }
-        let now = Now { workspace: self, space, entries };
         let index = index(self)?;
+        let now = Now { workspace: self, index: &index, space, entries, wanted: RefCell::default() };
         while index.update(&now, &now, ROUND)?.more {}
+        let wanted = now.wanted.into_inner();
+        drop(index);
+        if wanted.is_empty() {
+            self.wanted.remove(space);
+        } else {
+            self.wanted.insert(space.clone(), wanted);
+        }
         Ok(())
     }
 

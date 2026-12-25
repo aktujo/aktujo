@@ -242,6 +242,12 @@ impl Shared {
         Acting::new(workspace, self.asker.as_ref().map(|(_, persons)| persons.clone()))
     }
 
+    /// Does `look`, which reads originals: nobody holds the workspace while they come from the relay of a server
+    /// ([`aktujo_sdk::fetching`]).
+    fn fetching<T, E>(&self, look: impl Fn(&Workspace) -> Result<T, E>) -> Result<T, E> {
+        aktujo_sdk::fetching(|| self.lock(), look)
+    }
+
     /// Reads what was added and synchronises.
     fn wake(&self) {
         if let Some(worker) = &self.background.worker {
@@ -309,7 +315,11 @@ fn ids(space_id: &str, document: &str) -> Result<(SpaceId, DocumentId), ApiError
     Ok((space(space_id)?, document.parse().map_err(|_| not_found("such document"))?))
 }
 
-fn document_view(
+fn document_view(shared: &Shared, language: &str, space: &SpaceId, id: &DocumentId) -> Answer<DocumentView> {
+    shared.fetching(|workspace| view_of(workspace, shared, language, space, id))
+}
+
+fn view_of(
     workspace: &Workspace,
     shared: &Shared,
     language: &str,
@@ -771,7 +781,7 @@ async fn add_document(
         audience: file.private.then(aktujo_sdk::Audience::private),
         folder: file.folder.as_deref().map(|f| f.trim().parse().map_err(|_| not_found("such folder"))).transpose()?,
     };
-    let added = shared.lock().add_document_as(&space(&id)?, new_file, adding)?;
+    let added = aktujo_sdk::add_document_with(|| shared.lock(), &space(&id)?, new_file, adding)?;
     shared.wake();
     let status = if added.new { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(AddedView { document: added.document.to_string(), new: added.new })))
@@ -787,7 +797,7 @@ async fn document(
     Path((s, d)): Path<(String, String)>,
 ) -> Answer<DocumentView> {
     let (space, id) = ids(&s, &d)?;
-    document_view(&shared.lock(), &shared, &language, &space, &id)
+    document_view(&shared, &language, &space, &id)
 }
 
 /// Whether to download a file rather than show it.
@@ -893,13 +903,13 @@ async fn original(
     Query(download): Query<Download>,
 ) -> Result<Response, ApiError> {
     let (space, id) = ids(&s, &d)?;
-    let workspace = shared.lock();
-    let document = workspace.document(&space, &id)?;
-    let version =
-        number.checked_sub(1).and_then(|i| document.versions.get(i)).ok_or_else(|| not_found("such version"))?;
-    let original = version.original.clone();
-    let bytes = workspace.original(&original.hash)?;
-    drop(workspace);
+    let (original, bytes) = shared.fetching(|workspace| {
+        let document = workspace.document(&space, &id)?;
+        let version =
+            number.checked_sub(1).and_then(|i| document.versions.get(i)).ok_or_else(|| not_found("such version"))?;
+        let bytes = workspace.original(&version.original.hash)?;
+        Ok::<_, ApiError>((version.original.clone(), bytes))
+    })?;
     let shown = !download.download && SHOWN.contains(&original.media_type.as_str());
     let media_type = if SHOWN.contains(&original.media_type.as_str()) || original.media_type.starts_with("text/plain") {
         original.media_type.clone()
@@ -930,7 +940,7 @@ async fn original(
     responses((status = 200, body = Vec<PageText>), (status = 404, body = Problem, description = "no document, or not read yet")))]
 async fn text(shared: Shared, Path((s, d)): Path<(String, String)>) -> Answer<Vec<PageText>> {
     let (space, id) = ids(&s, &d)?;
-    let extraction = shared.lock().read_text(&space, &id)?.ok_or_else(|| not_found("text read yet"))?;
+    let extraction = shared.fetching(|w| w.read_text(&space, &id))?.ok_or_else(|| not_found("text read yet"))?;
     Ok(Json(
         extraction
             .pages
@@ -961,10 +971,9 @@ async fn add_version(
 ) -> Answer<DocumentView> {
     let (space, id) = ids(&s, &d)?;
     let new_file = NewFile { name: &file.name, media_type: media_type(&headers), bytes: &bytes };
-    let mut workspace = shared.lock();
-    workspace.add_version(&space, &id, new_file)?;
+    aktujo_sdk::add_version_with(|| shared.lock(), &space, &id, new_file)?;
     shared.wake();
-    document_view(&workspace, &shared, &language, &space, &id)
+    document_view(&shared, &language, &space, &id)
 }
 
 /// Runs a command on a document and answers with the document as it is then.
@@ -975,10 +984,9 @@ fn change(
     command: impl FnOnce(&mut Workspace, &SpaceId, &DocumentId) -> Result<(), AppError>,
 ) -> Answer<DocumentView> {
     let (space, id) = ids(&s, &d)?;
-    let mut workspace = shared.lock();
-    command(&mut workspace, &space, &id)?;
+    command(&mut shared.lock(), &space, &id)?;
     shared.changed();
-    document_view(&workspace, shared, language, &space, &id)
+    document_view(shared, language, &space, &id)
 }
 
 /// Gives a document a new title.

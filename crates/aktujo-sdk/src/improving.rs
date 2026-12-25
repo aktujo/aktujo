@@ -7,6 +7,8 @@
 //! functions here work on them), so that a slow page holds nothing. Only in the full build: `aktujo-minimal` has no
 //! `aktujo-scan`.
 
+use std::ops::DerefMut;
+
 use aktujo_scan::{DPI, Written};
 use image::{DynamicImage, ImageFormat};
 
@@ -84,6 +86,43 @@ impl Workspace {
         }
         Ok(())
     }
+}
+
+/// As [`Workspace::add_improved`], with what gives the workspace each time: nobody holds it while the file goes to the
+/// relay of a server.
+pub fn add_improved_with<W: DerefMut<Target = Workspace>>(
+    lock: impl Fn() -> W,
+    space: &SpaceId,
+    id: &DocumentId,
+    from: &str,
+    written: &Written,
+) -> Result<(), AppError> {
+    let name = improved_name(from, written.extension);
+    let file = NewFile { name: &name, media_type: written.media_type, bytes: &written.bytes };
+    crate::add_version_with(lock, space, id, file)
+}
+
+/// As [`Workspace::add_combined`], with what gives the workspace each time.
+pub fn add_combined_with<W: DerefMut<Target = Workspace>>(
+    lock: impl Fn() -> W,
+    space: &SpaceId,
+    ids: &[DocumentId],
+    from: &str,
+    written: &Written,
+) -> Result<(), AppError> {
+    let (first, others) = ids.split_first().ok_or_else(|| AppError::NotFound("no documents".into()))?;
+    {
+        let workspace = lock();
+        for id in ids {
+            workspace.document(space, id)?;
+        }
+    }
+    add_improved_with(&lock, space, first, from, written)?;
+    let mut workspace = lock();
+    for id in others {
+        workspace.trash(space, id)?;
+    }
+    Ok(())
 }
 
 /// The name of an improved file: the stem of the one it came from with the new extension.

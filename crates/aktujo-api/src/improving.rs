@@ -164,7 +164,7 @@ async fn work<T: Send + 'static>(
 
 fn file_of(shared: &Shared, s: &str, d: &str, number: Option<usize>) -> Result<VersionFile, ApiError> {
     let (space, id) = ids(s, d)?;
-    Ok(shared.lock().version_file(&space, &id, number)?)
+    Ok(shared.fetching(|w| w.version_file(&space, &id, number))?)
 }
 
 fn png(bytes: Vec<u8>) -> Response {
@@ -242,10 +242,9 @@ async fn improve(
     let name = file.name.clone();
     let improve: Improve = view.into();
     let written = work(move || aktujo_sdk::improved(&file, &improve)).await?;
-    let mut workspace = shared.lock();
-    workspace.add_improved(&space, &id, &name, &written)?;
+    aktujo_sdk::add_improved_with(|| shared.lock(), &space, &id, &name, &written)?;
     shared.wake();
-    document_view(&workspace, &shared, &language, &space, &id)
+    document_view(&shared, &language, &space, &id)
 }
 
 /// Makes one document of several: their pages as a PDF, improved as asked, the newest version of the first; the
@@ -268,16 +267,15 @@ async fn combine(
     if documents.len() < 2 {
         return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "two documents or more are combined".into()));
     }
-    let files = {
-        let workspace = shared.lock();
-        documents.iter().map(|id| workspace.version_file(&space, id, None)).collect::<Result<Vec<_>, _>>()?
-    };
+    let files = documents
+        .iter()
+        .map(|id| shared.fetching(|w| w.version_file(&space, id, None)))
+        .collect::<Result<Vec<_>, _>>()?;
     let name = files[0].name.clone();
     let improve: Improve = request.improve.into();
     let written = work(move || aktujo_sdk::combined(&files, &improve)).await?;
-    let mut workspace = shared.lock();
-    workspace.add_combined(&space, &documents, &name, &written)?;
+    aktujo_sdk::add_combined_with(|| shared.lock(), &space, &documents, &name, &written)?;
     shared.wake();
     shared.changed();
-    document_view(&workspace, &shared, &language, &space, &documents[0])
+    document_view(&shared, &language, &space, &documents[0])
 }

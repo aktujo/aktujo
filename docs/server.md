@@ -137,7 +137,10 @@ everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cann
   folded anew after every change. On a Mac with ten cores, with 600 small files in a space, one person waits some 10 ms for a
   list and up to a quarter of a second for an upload; eight programs uploading without a pause get three to nine files a
   second in. Scans, OCR and thousands of documents are not measured yet (OPEN).
-- **Object storage that hangs** – one that does not answer at all, unlike one that refuses – holds up the whole
-  organisation until it does (OPEN): a file is fetched while the others wait.
+- **Object storage that hangs or is away** holds up only who needs a file from it; everything else goes on, and what was
+  read from a document is found again once it is back. Two things still wait for it with everyone else (OPEN): locking a
+  document with some hundred versions, and a link to exactly the present state of a folder with some hundred documents –
+  their snapshots are larger than the 64 KiB that stay in the database. Each request that waits keeps a thread of the
+  server.
 - **After a crash** the server waits up to a minute before it starts: the lease of the one before has to run out.
 - A space founded right before a crash may be left without anyone in it (OPEN).

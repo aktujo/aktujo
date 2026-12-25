@@ -220,9 +220,12 @@ What kernoid has is taken from it:
 - **Importing an export** into an organisation, and **sources of templates** of an organisation's own.
 - **Load**: a node folds the state of a space in memory again after every change. Measured with 600 small files
   ([a server for many people](../server.md#what-it-does-not-do-yet)); scans, OCR and thousands of documents are not.
-- **The network outside the lock**: fetching a file and synchronising hold the lock of an organisation while the relay and
-  the object storage are asked; one that hangs holds up everyone.
-  Files are taken into memory whole, up to 256 MiB each; how many people read scans at once is not limited by the server.
+- **The network outside the lock**: files and texts are fetched and brought while nobody holds the workspace
+  (`aktujo_sdk::fetching`, `add_document_with`): kernoid's engine signs the requests while it is held, and they are sent
+  afterwards. Large snapshots – of locks and of links to a fixed state – are still brought with it held, and
+  synchronising holds it while the relay's database is asked.
+- **Memory**: files are taken into memory whole, up to 256 MiB each; how many people read scans at once is not limited
+  by the server.
 - **The server's keys** in a key management service or hardware.
 - **Guests** ([0008](0008-visibility.md), section 8) and signing guests ([0010](0010-signatures.md)): no accounts; whether
   a server keeps anything about them beyond the link.

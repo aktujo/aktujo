@@ -16,8 +16,9 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
+    ops::DerefMut,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 use aktujo_core::{
@@ -40,11 +41,14 @@ use kernoid_spaces::{
 };
 use serde::{Deserialize, Serialize};
 
+use courier::{Courier, Sealed};
 use kept::Kept;
+use reading::Texts;
 
 mod access;
 mod acting;
 mod catalog;
+mod courier;
 mod exporting;
 mod folders;
 mod guests;
@@ -76,14 +80,15 @@ pub use catalog::{
     Catalog, Choice, DEFAULT_SOURCE, Entry, ListedKind, OFFICIAL_AUTHOR, Origin as TemplateOrigin, Plan, Planned,
     Source, SourceInfo, Standing, Step, Template, fetch_catalog, fetch_template, source_url, template_of_file,
 };
+pub use courier::fetching;
 pub use exporting::{Exported, Folder, Sink, Zip, export, export_from, export_name, export_person};
 pub use folders::FolderView;
 pub use guests::{GuestDocument, GuestError, GuestFile, GuestView, Pass};
 pub use importing::{Files, FolderFiles, Imported, ZipFiles, import, import_error};
 #[cfg(feature = "scan")]
 pub use improving::{
-    Colour, Crop, Improve, Quad, ScanError, VersionFile, combined, find_corners, improved, page_count, page_png,
-    preview_png,
+    Colour, Crop, Improve, Quad, ScanError, VersionFile, add_combined_with, add_improved_with, combined, find_corners,
+    improved, page_count, page_png, preview_png,
 };
 pub use kernoid_base::{Sha256Hash, SpaceId};
 pub use kernoid_crypt::stream::Permission;
@@ -215,6 +220,25 @@ pub struct NewFile<'a> {
     pub bytes: &'a [u8],
 }
 
+impl NewFile<'_> {
+    fn check(&self) -> Result<(), AppError> {
+        if self.name.trim().is_empty() || self.media_type.trim().is_empty() {
+            return Err(AppError::Folder("a file needs a name and a media type".into()));
+        }
+        Ok(())
+    }
+
+    /// What names it in a document.
+    fn original(&self) -> Original {
+        Original {
+            hash: Sha256Hash::of(self.bytes),
+            name: self.name.trim().to_owned(),
+            media_type: self.media_type.trim().to_owned(),
+            size: self.bytes.len() as u64,
+        }
+    }
+}
+
 /// How a new document is added: whose it is, whom it is shown to, into which folder. Left out: as the space and the
 /// folder say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -234,6 +258,69 @@ pub struct Added {
     pub document: DocumentId,
     /// Whether it is a new document – false if the same bytes were in the space already.
     pub new: bool,
+}
+
+/// Whose a document to be added is, and who sees it.
+struct Belonging {
+    owner: Owner,
+    audience: Audience,
+}
+
+/// What is to be done to add a file.
+enum Planning {
+    /// Nothing: this document has it.
+    There(DocumentId),
+    New(Belonging),
+}
+
+/// As [`Workspace::add_document_as`], with what gives the workspace each time: nobody holds it while the file goes to
+/// the relay of a server.
+pub fn add_document_with<W: DerefMut<Target = Workspace>>(
+    lock: impl Fn() -> W,
+    space: &SpaceId,
+    file: NewFile<'_>,
+    adding: Adding,
+) -> Result<Added, AppError> {
+    let stream = {
+        let mut workspace = lock();
+        match workspace.plan_document(space, &file, &adding)? {
+            Planning::There(document) => return Ok(Added { document, new: false }),
+            Planning::New(planned) => workspace.stream_for(space, &planned)?,
+        }
+    };
+    let sealed = courier::bring(&lock, space, &stream, file.bytes)?;
+    let mut workspace = lock();
+    // Looked at again: what counted before may have changed meanwhile.
+    match workspace.plan_document(space, &file, &adding)? {
+        Planning::There(document) => {
+            // Somebody else added it. What was brought for nothing goes, if it can; nothing names it.
+            let _ = workspace.streams.purge(space, &stream);
+            Ok(Added { document, new: false })
+        }
+        Planning::New(planned) => {
+            workspace.note_original(space, &stream, sealed)?;
+            workspace.write_added(space, &stream, &file, planned, adding.folder)
+        }
+    }
+}
+
+/// As [`Workspace::add_version`], with what gives the workspace each time: nobody holds it while the file goes to the
+/// relay of a server.
+pub fn add_version_with<W: DerefMut<Target = Workspace>>(
+    lock: impl Fn() -> W,
+    space: &SpaceId,
+    id: &DocumentId,
+    file: NewFile<'_>,
+) -> Result<(), AppError> {
+    let stream = lock().stream_for_version(space, id, &file)?;
+    let Some(stream) = stream else { return Ok(()) };
+    let sealed = courier::bring(&lock, space, &stream, file.bytes)?;
+    let mut workspace = lock();
+    if workspace.stream_for_version(space, id, &file)?.is_none() {
+        return Ok(());
+    }
+    workspace.note_original(space, &stream, sealed)?;
+    workspace.write_document(space, &DocumentEvent::DocumentVersion { document: id.clone(), original: file.original() })
 }
 
 fn no_space(space: &SpaceId) -> AppError {
@@ -366,6 +453,12 @@ pub struct Workspace {
     acting: Option<Persons>,
     /// What persons it answered for see of a space, by the day it was made on.
     seen: BTreeMap<(SpaceId, PersonId), (String, View)>,
+    /// In a server: what goes between it and its relay, so that nobody waits for an original of somebody else.
+    courier: Option<Arc<Courier>>,
+    /// Texts read from documents, at hand – in a server, whose relay has them.
+    texts: Mutex<Texts>,
+    /// The texts the search index waits for, which are to be fetched first.
+    wanted: BTreeMap<SpaceId, BTreeSet<Sha256Hash>>,
 }
 
 impl std::fmt::Debug for Workspace {
@@ -396,7 +489,7 @@ impl Workspace {
         let store = EventStore::in_memory()?;
         let blobs: Arc<dyn Blobs> = Arc::new(MemoryBlobs::new());
         let streams = Streams::open(CRYPT_DOMAIN, device.clone(), Kept::from(store)).with_blobs(blobs.clone());
-        Self::on(streams, Some(blobs), device)
+        Self::on(streams, Some(blobs), None, device)
     }
 
     /// The workspace in the data folder `folder`, made if it is not there: the database encrypted with SQLCipher,
@@ -452,7 +545,7 @@ impl Workspace {
         // kernoid seals every original with its stream's key; the folder holds them as they are.
         let blobs: Arc<dyn Blobs> = Arc::new(FolderBlobs::open(&folder.join(ORIGINALS))?);
         let streams = Streams::open(CRYPT_DOMAIN, info.device.clone(), Kept::from(store)).with_blobs(blobs.clone());
-        Self::on(streams, Some(blobs), info.device)
+        Self::on(streams, Some(blobs), None, info.device)
     }
 
     /// The workspace of a server's node (`docs/rfc/0011-servers-and-accounts.md`): its spaces kept in `spaces`, their
@@ -466,10 +559,17 @@ impl Workspace {
         let device: DeviceId =
             device.parse().map_err(|_| AppError::Folder(format!("{device:?} is not a device name")))?;
         let kept = Kept::on_server(spaces)?;
-        Self::on(Streams::with_transport(CRYPT_DOMAIN, device.clone(), kept, relay).as_server(), None, device)
+        let courier = Arc::new(Courier::new(relay));
+        let streams = Streams::with_transport(CRYPT_DOMAIN, device.clone(), kept, courier.clone()).as_server();
+        Self::on(streams, None, Some(courier), device)
     }
 
-    fn on(streams: Streams<Kept>, blobs: Option<Arc<dyn Blobs>>, device: DeviceId) -> Result<Self, AppError> {
+    fn on(
+        streams: Streams<Kept>,
+        blobs: Option<Arc<dyn Blobs>>,
+        courier: Option<Arc<Courier>>,
+        device: DeviceId,
+    ) -> Result<Self, AppError> {
         let mut workspace = Workspace {
             streams,
             blobs,
@@ -480,6 +580,9 @@ impl Workspace {
             watched: BTreeMap::new(),
             acting: None,
             seen: BTreeMap::new(),
+            courier,
+            texts: Mutex::default(),
+            wanted: BTreeMap::new(),
         };
         watching::prepare(&workspace)?;
         // Also those this device still waits to be let into.
@@ -934,14 +1037,42 @@ impl Workspace {
         Ok(hash)
     }
 
+    /// Notes where an original is that was brought to the relay. Returns its SHA-256.
+    pub(crate) fn note_original(
+        &mut self,
+        space: &SpaceId,
+        stream: &StreamId,
+        sealed: Sealed,
+    ) -> Result<Sha256Hash, AppError> {
+        let (hash, parts) = sealed.into_parts();
+        self.put(space, stream, &OriginalEvent::OriginalKept { hash, parts })?;
+        Ok(hash)
+    }
+
     /// The bytes of an original, from this device or the relay – `None` for one no space here names.
     pub(crate) fn original_bytes(&self, hash: &Sha256Hash) -> Result<Option<Vec<u8>>, AppError> {
-        for (space, view) in self.visible() {
-            if let Some((stream, parts)) = view.originals.get(hash).and_then(|kept| kept.first()) {
-                return Ok(Some(self.streams.original(space, stream, parts)?));
+        let Some((space, stream, parts)) = self.place_of(hash) else { return Ok(None) };
+        if !self.courier.as_ref().is_some_and(|courier| courier.is_fetching()) {
+            return Ok(Some(self.streams.original(space, stream, parts)?));
+        }
+        // Each part by itself, so that all that are missing are asked for at once.
+        let mut whole = Ok(Vec::new());
+        for part in parts {
+            match (&mut whole, self.streams.original(space, stream, std::slice::from_ref(part))) {
+                (Ok(whole), Ok(bytes)) => whole.extend(bytes),
+                (Ok(_), Err(error)) => whole = Err(error),
+                (Err(_), _) => {}
             }
         }
-        Ok(None)
+        Ok(Some(whole?))
+    }
+
+    /// Where an original is, if a space whoever asks sees names it.
+    pub(crate) fn place_of(&self, hash: &Sha256Hash) -> Option<(&SpaceId, &StreamId, &[Sha256Hash])> {
+        self.visible().find_map(|(space, view)| {
+            let (stream, parts) = view.originals.get(hash)?.first()?;
+            Some((space, stream, parts.as_slice()))
+        })
     }
 
     // Spaces
@@ -1099,17 +1230,6 @@ impl Workspace {
         self.original_bytes(hash)?.ok_or_else(|| AppError::NotFound(format!("no original {hash}")))
     }
 
-    /// Keeps a file as an original in a document's stream.
-    fn original_of(&mut self, space: &SpaceId, stream: &StreamId, file: &NewFile<'_>) -> Result<Original, AppError> {
-        let name = file.name.trim();
-        let media_type = file.media_type.trim();
-        if name.is_empty() || media_type.is_empty() {
-            return Err(AppError::Folder("a file needs a name and a media type".into()));
-        }
-        let hash = self.keep_original(space, stream, file.bytes)?;
-        Ok(Original { hash, name: name.to_owned(), media_type: media_type.to_owned(), size: file.bytes.len() as u64 })
-    }
-
     /// Adds a file as a new document, titled after its name, as the space and its settings say. The same bytes twice
     /// in a space are one document: then nothing is written and that document is returned.
     pub fn add_document(&mut self, space: &SpaceId, file: NewFile<'_>) -> Result<Added, AppError> {
@@ -1119,7 +1239,19 @@ impl Workspace {
     /// Adds a file as a new document – whose, shown to whom and into which folder as `adding` says, else as the space
     /// and the folder say.
     pub fn add_document_as(&mut self, space: &SpaceId, file: NewFile<'_>, adding: Adding) -> Result<Added, AppError> {
+        let planned = match self.plan_document(space, &file, &adding)? {
+            Planning::There(document) => return Ok(Added { document, new: false }),
+            Planning::New(planned) => planned,
+        };
+        let stream = self.stream_for(space, &planned)?;
+        self.keep_original(space, &stream, file.bytes)?;
+        self.write_added(space, &stream, &file, planned, adding.folder)
+    }
+
+    /// Who a file belongs to that is to be added, and who sees it – or the document that has it already.
+    fn plan_document(&self, space: &SpaceId, file: &NewFile<'_>, adding: &Adding) -> Result<Planning, AppError> {
         self.may_write(space)?;
+        file.check()?;
         let hash = Sha256Hash::of(file.bytes);
         let view = self.view(space)?;
         if let Some(document) = view
@@ -1128,7 +1260,7 @@ impl Workspace {
             .chain(view.documents.trashed())
             .find(|d| d.versions.iter().any(|v| v.original.hash == hash))
         {
-            return Ok(Added { document: document.id.clone(), new: false });
+            return Ok(Planning::There(document.id.clone()));
         }
         let folder = match &adding.folder {
             Some(folder) => {
@@ -1138,7 +1270,7 @@ impl Workspace {
         };
         let settings = view.access.settings();
         let me = self.me(space)?;
-        let owner = match (adding.owner, settings.owners) {
+        let owner = match (adding.owner.clone(), settings.owners) {
             (_, Owners::Space) => Owner::Space,
             (Some(owner), _) => owner,
             (None, Owners::Chosen { offer }) => match folder.and_then(|f| f.settings.default_owner).unwrap_or(offer) {
@@ -1151,7 +1283,7 @@ impl Workspace {
         {
             return Err(AppError::NotAllowed("a document added belongs to the space or to you".into()));
         }
-        let audience = adding.audience.unwrap_or_else(|| settings.audience.clone());
+        let audience = adding.audience.clone().unwrap_or_else(|| settings.audience.clone());
         audience.check()?;
         sharing::check_audience(&settings, &owner, &audience)?;
         let today = aktujo_core::day_of(now_ms());
@@ -1163,21 +1295,43 @@ impl Workspace {
             // A device could still open what it added; a person a server acts for would lose sight of it.
             return Err(AppError::NotAllowed("a document you add to the space is shown to you as well".into()));
         }
-        // A stream of its own, below what shows it first; the rest is linked once the document is there.
-        let first = match (&owner, audience.shows_space(&today)) {
+        Ok(Planning::New(Belonging { owner, audience }))
+    }
+
+    /// A stream of its own for a document, below what shows it first; the rest is linked once the document is there.
+    fn stream_for(&mut self, space: &SpaceId, planned: &Belonging) -> Result<StreamId, AppError> {
+        let today = aktujo_core::day_of(now_ms());
+        let first = match (&planned.owner, planned.audience.shows_space(&today)) {
             (_, true) => Parent::Stream(self.streams.space_stream(space)?),
             (Owner::Person(person), false) => Parent::Person(person.clone()),
-            (Owner::Space, false) => Parent::Person(me.clone()),
+            (Owner::Space, false) => Parent::Person(self.me(space)?),
         };
-        let stream = self.streams.new_stream(space, &first)?;
-        let original = self.original_of(space, &stream, &file)?;
+        Ok(self.streams.new_stream(space, &first)?)
+    }
+
+    /// Writes that a document was added, whose original is in its stream.
+    fn write_added(
+        &mut self,
+        space: &SpaceId,
+        stream: &StreamId,
+        file: &NewFile<'_>,
+        planned: Belonging,
+        folder: Option<StreamId>,
+    ) -> Result<Added, AppError> {
         let document = DocumentId::generate(now_ms());
         let title = title_of_file(file.name);
-        let event = DocumentEvent::DocumentAdded { document: document.clone(), title, original, owner, audience };
-        self.put(space, &stream, &event)?;
+        let Belonging { owner, audience } = planned;
+        let event = DocumentEvent::DocumentAdded {
+            document: document.clone(),
+            title,
+            original: file.original(),
+            owner,
+            audience,
+        };
+        self.put(space, stream, &event)?;
         self.refresh(space)?;
-        self.relink(space, &stream)?;
-        if let Some(folder) = adding.folder {
+        self.relink(space, stream)?;
+        if let Some(folder) = folder {
             self.file(space, &document, &folder)?;
         }
         Ok(Added { document, new: true })
@@ -1185,14 +1339,24 @@ impl Workspace {
 
     /// Adds a file as the newest version of a document.
     pub fn add_version(&mut self, space: &SpaceId, id: &DocumentId, file: NewFile<'_>) -> Result<(), AppError> {
+        let Some(stream) = self.stream_for_version(space, id, &file)? else { return Ok(()) };
+        self.keep_original(space, &stream, file.bytes)?;
+        self.write_document(space, &DocumentEvent::DocumentVersion { document: id.clone(), original: file.original() })
+    }
+
+    /// The stream of a document for a new version; none if the newest is the same file.
+    fn stream_for_version(
+        &self,
+        space: &SpaceId,
+        id: &DocumentId,
+        file: &NewFile<'_>,
+    ) -> Result<Option<StreamId>, AppError> {
         self.may_write(space)?;
-        let hash = Sha256Hash::of(file.bytes);
-        if self.document(space, id)?.current().original.hash == hash {
-            return Ok(());
+        file.check()?;
+        if self.document(space, id)?.current().original.hash == Sha256Hash::of(file.bytes) {
+            return Ok(None);
         }
-        let stream = self.stream_of(space, id)?;
-        let original = self.original_of(space, &stream, &file)?;
-        self.write_document(space, &DocumentEvent::DocumentVersion { document: id.clone(), original })
+        Ok(Some(self.stream_of(space, id)?))
     }
 
     /// Gives a document a new title.

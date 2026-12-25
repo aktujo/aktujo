@@ -754,7 +754,7 @@ async fn unlock(
 async fn revision(shared: Shared, Path((s, d, r)): Path<(String, String, String)>) -> Answer<RevisionView> {
     let (space, id) = ids(&s, &d)?;
     let hash = r.parse().map_err(|_| not_found("such revision"))?;
-    let revision = shared.lock().revision(&space, &id, &hash)?;
+    let revision = shared.fetching(|w| w.revision(&space, &id, &hash))?;
     Ok(Json(RevisionView {
         document: revision.document.to_string(),
         title: revision.title,

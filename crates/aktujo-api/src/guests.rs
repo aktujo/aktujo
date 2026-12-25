@@ -265,14 +265,15 @@ impl Refused {
     }
 }
 
-/// Runs `look` on a thread that may wait for the workspace.
+/// Runs `look` on a thread that may wait for the workspace – again, if it needs something the relay of a server has to
+/// send first ([`aktujo_sdk::fetching`]).
 async fn looked<T: Send + 'static>(
     guests: Guests,
-    look: impl FnOnce(&Guests, &Workspace) -> Result<T, Refused> + Send + 'static,
+    look: impl Fn(&Guests, &Workspace) -> Result<T, Refused> + Send + 'static,
 ) -> Result<T, Refused> {
     let answer = tokio::task::spawn_blocking(move || {
-        let workspace = guests.workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        look(&guests, &workspace)
+        let lock = || guests.workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        aktujo_sdk::fetching(lock, |workspace| look(&guests, workspace))
     });
     answer.await.unwrap_or(Err(Refused::Link(GuestError::Gone)))
 }

@@ -10,16 +10,17 @@
 //! [`Workspace::finish_reading`] writes what came of it. [`Worker`] does this on a thread of its own.
 
 use std::{
-    sync::{Arc, Mutex, mpsc},
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::{Arc, Mutex, MutexGuard, mpsc},
     thread,
 };
 
-use aktujo_doc::{Document, DocumentEvent};
+use aktujo_doc::{Document, DocumentEvent, Original};
 use aktujo_extract::{Extraction, Extractor, Method, Options, Page, Pure};
 use aktujo_rules::{Recogniser, Rules};
 use serde::{Deserialize, Serialize};
 
-use crate::{AppError, DocumentId, Sha256Hash, SpaceId, Workspace};
+use crate::{AppError, DocumentId, Sha256Hash, SpaceId, StreamId, Workspace, courier, fetching};
 
 /// The format of the text that was read, as it is kept.
 const TEXT_FORMAT: u32 = 1;
@@ -29,6 +30,46 @@ const TEXT_FORMAT: u32 = 1;
 struct StoredText {
     format: u32,
     pages: Vec<Page>,
+}
+
+/// The most bytes of texts kept at hand.
+const TEXTS: usize = 64 * 1024 * 1024;
+/// How many texts are fetched before the search index is brought up to date with them.
+const FETCHED: usize = 50;
+/// After so many texts in a row that could not be fetched, the others are not tried: the relay's storage is away.
+const FAILED: usize = 5;
+
+/// Texts read from documents, at hand: those used last, as many as [`TEXTS`] allows. Not all at a server are: what is
+/// missing is fetched ([`fetch_texts`]).
+#[derive(Default)]
+pub(crate) struct Texts {
+    held: BTreeMap<Sha256Hash, (usize, Arc<Extraction>)>,
+    /// The one used last at the end.
+    order: VecDeque<Sha256Hash>,
+    size: usize,
+}
+
+impl Texts {
+    fn get(&mut self, hash: &Sha256Hash) -> Option<Arc<Extraction>> {
+        let (_, text) = self.held.get(hash)?;
+        let text = text.clone();
+        self.order.retain(|other| other != hash);
+        self.order.push_back(*hash);
+        Some(text)
+    }
+
+    /// Keeps a text of `size` bytes – the last one always, however large it is.
+    fn keep(&mut self, hash: Sha256Hash, size: usize, text: Arc<Extraction>) {
+        if self.held.insert(hash, (size, text)).is_some() {
+            return;
+        }
+        self.order.push_back(hash);
+        self.size += size;
+        while self.size > TEXTS && self.order.len() > 1 {
+            let oldest = self.order.pop_front().expect("more than one");
+            self.size -= self.held.remove(&oldest).map_or(0, |(size, _)| size);
+        }
+    }
 }
 
 /// Where a document is in reading.
@@ -135,6 +176,19 @@ impl Workspace {
     /// The next version to read, the documents added first first: of documents outside the bin, in spaces this
     /// device may write in, whose original is here. It counts as being read until [`Workspace::finish_reading`].
     pub fn next_to_read(&mut self, ocr: bool) -> Result<Option<Job>, AppError> {
+        for (space, document, original) in self.waiting_to_read(ocr) {
+            // Not here and the relay out of reach: another time.
+            if let Some(bytes) = self.original_bytes(&original.hash).ok().flatten()
+                && let Some(job) = self.begin_reading(space, document, original, bytes, ocr)
+            {
+                return Ok(Some(job));
+            }
+        }
+        Ok(None)
+    }
+
+    /// What waits to be read, the documents added first first.
+    fn waiting_to_read(&self, ocr: bool) -> Vec<(SpaceId, DocumentId, Original)> {
         let mut waiting: Vec<(&SpaceId, &Document)> = Vec::new();
         for (space, view) in &self.views {
             if self.may_write(space).is_ok() {
@@ -142,22 +196,24 @@ impl Workspace {
             }
         }
         waiting.sort_by(|a, b| a.1.added.cmp(&b.1.added));
-        for (space, document) in waiting {
-            let original = &document.current().original;
-            // Not here and the relay out of reach: another time.
-            if let Some(bytes) = self.original_bytes(&original.hash).ok().flatten() {
-                let job = Job {
-                    space: space.clone(),
-                    document: document.id.clone(),
-                    version: original.hash,
-                    media_type: original.media_type.clone(),
-                    bytes,
-                };
-                self.reading = Some((job.space.clone(), job.document.clone()));
-                return Ok(Some(job));
-            }
+        waiting.into_iter().map(|(s, d)| (s.clone(), d.id.clone(), d.current().original.clone())).collect()
+    }
+
+    /// Hands out a version that waits, with its bytes – unless it does no more.
+    fn begin_reading(
+        &mut self,
+        space: SpaceId,
+        id: DocumentId,
+        original: Original,
+        bytes: Vec<u8>,
+        ocr: bool,
+    ) -> Option<Job> {
+        let document = self.document(&space, &id).ok()?;
+        if document.trashed || document.current().original.hash != original.hash || !waits(document, ocr) {
+            return None;
         }
-        Ok(None)
+        self.reading = Some((space.clone(), id.clone()));
+        Some(Job { space, document: id, version: original.hash, media_type: original.media_type, bytes })
     }
 
     /// Writes what reading a job gave: the text as an original, the `document_read` event, and – for the newest
@@ -169,27 +225,41 @@ impl Workspace {
         reader: &Reader,
     ) -> Result<(), AppError> {
         self.reading = None;
+        let Some(stream) = self.stream_of_reading(&job)? else { return Ok(()) };
+        let text = match &result {
+            Ok(extraction) => Some(self.keep_original(&job.space, &stream, &text_bytes(extraction))?),
+            Err(_) => None,
+        };
+        self.write_reading(job, result, text, reader)
+    }
+
+    /// The stream of the document of a job; none if the version is gone.
+    fn stream_of_reading(&self, job: &Job) -> Result<Option<StreamId>, AppError> {
         let document = self.document(&job.space, &job.document)?;
         if !document.versions.iter().any(|v| v.original.hash == job.version) {
-            return Ok(());
+            return Ok(None);
         }
+        Ok(Some(self.stream_of(&job.space, &job.document)?))
+    }
+
+    fn write_reading(
+        &mut self,
+        job: Job,
+        result: Result<Extraction, String>,
+        text: Option<Sha256Hash>,
+        reader: &Reader,
+    ) -> Result<(), AppError> {
         let ocr = reader.ocr();
         let event = match &result {
-            Ok(extraction) => {
-                let stored = StoredText { format: TEXT_FORMAT, pages: extraction.pages.clone() };
-                let json = serde_json::to_vec(&stored).expect("text as JSON");
-                let stream = self.stream_of(&job.space, &job.document)?;
-                let text = self.keep_original(&job.space, &stream, &json)?;
-                DocumentEvent::DocumentRead {
-                    document: job.document.clone(),
-                    version: job.version,
-                    text: Some(text),
-                    ocr,
-                    pages: extraction.pages.len() as u32,
-                    unread: extraction.pages.iter().filter(|p| p.method == Method::None).count() as u32,
-                    error: None,
-                }
-            }
+            Ok(extraction) => DocumentEvent::DocumentRead {
+                document: job.document.clone(),
+                version: job.version,
+                text,
+                ocr,
+                pages: extraction.pages.len() as u32,
+                unread: extraction.pages.iter().filter(|p| p.method == Method::None).count() as u32,
+                error: None,
+            },
             Err(error) => DocumentEvent::DocumentRead {
                 document: job.document.clone(),
                 version: job.version,
@@ -219,11 +289,24 @@ impl Workspace {
         let Some(hash) = document.current().read.as_ref().and_then(|r| r.text) else {
             return Ok(None);
         };
-        self.stored_text(&hash)
+        Ok(self.stored_text(&hash)?.map(Arc::unwrap_or_clone))
     }
 
-    /// The text kept under `hash`, if its bytes are on this device.
-    pub(crate) fn stored_text(&self, hash: &Sha256Hash) -> Result<Option<Extraction>, AppError> {
+    fn texts(&self) -> MutexGuard<'_, Texts> {
+        self.texts.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The text kept under `hash`, if it is at hand and a space whoever asks sees names it.
+    pub(crate) fn text_at_hand(&self, hash: &Sha256Hash) -> Option<Arc<Extraction>> {
+        self.place_of(hash)?;
+        self.texts().get(hash)
+    }
+
+    /// The text kept under `hash`: at hand, from this device or from the relay.
+    pub(crate) fn stored_text(&self, hash: &Sha256Hash) -> Result<Option<Arc<Extraction>>, AppError> {
+        if let Some(text) = self.text_at_hand(hash) {
+            return Ok(Some(text));
+        }
         let Some(bytes) = self.original_bytes(hash)? else {
             return Ok(None);
         };
@@ -232,7 +315,11 @@ impl Workspace {
         if stored.format != TEXT_FORMAT {
             return Err(AppError::Reading(format!("format {} of the text {hash} is not known", stored.format)));
         }
-        Ok(Some(Extraction { pages: stored.pages }))
+        let text = Arc::new(Extraction { pages: stored.pages });
+        if self.courier.is_some() {
+            self.texts().keep(*hash, bytes.len(), text.clone());
+        }
+        Ok(Some(text))
     }
 
     /// A better title than the file name, from the kind's name (in `language`, if it has one) and the fields its
@@ -259,16 +346,93 @@ impl Workspace {
     }
 }
 
-/// Reads every version that waits, one after the other, the workspace locked only between them. Returns how many
-/// were read.
+fn text_bytes(extraction: &Extraction) -> Vec<u8> {
+    let stored = StoredText { format: TEXT_FORMAT, pages: extraction.pages.clone() };
+    serde_json::to_vec(&stored).expect("text as JSON")
+}
+
+/// Reads every version that waits, one after the other. The workspace is locked only between them, and not while a file
+/// is fetched from the relay of a server or a text brought there. Returns how many were read.
 pub fn read_all(workspace: &Mutex<Workspace>, reader: &Reader) -> Result<usize, AppError> {
+    let lock = || workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let ocr = reader.ocr();
     let mut count = 0;
+    // Not here and the relay out of reach: another time.
+    let mut missing = BTreeSet::new();
     loop {
-        let job = workspace.lock().expect("not poisoned").next_to_read(reader.ocr())?;
-        let Some(job) = job else { return Ok(count) };
+        let waiting = lock().waiting_to_read(ocr);
+        let Some((space, id, original)) = waiting.into_iter().find(|(_, _, o)| !missing.contains(&o.hash)) else {
+            return Ok(count);
+        };
+        let hash = original.hash;
+        let Some(bytes) = fetching(lock, |w| w.original_bytes(&hash)).ok().flatten() else {
+            missing.insert(hash);
+            continue;
+        };
+        let job = lock().begin_reading(space, id, original, bytes, ocr);
+        let Some(job) = job else { continue };
         let result = reader.read(&job);
-        workspace.lock().expect("not poisoned").finish_reading(job, result, reader)?;
+        let stream = {
+            let mut workspace = lock();
+            workspace.reading = None;
+            workspace.stream_of_reading(&job)?
+        };
+        let Some(stream) = stream else { continue };
+        let sealed = match &result {
+            Ok(extraction) => {
+                let bytes = text_bytes(extraction);
+                Some((bytes.len(), courier::bring(lock, &job.space, &stream, &bytes)?))
+            }
+            Err(_) => None,
+        };
+        let mut workspace = lock();
+        let text = match sealed {
+            Some((size, sealed)) => {
+                let text = workspace.note_original(&job.space, &stream, sealed)?;
+                if let (Ok(extraction), true) = (&result, workspace.courier.is_some()) {
+                    workspace.texts().keep(text, size, Arc::new(extraction.clone()));
+                }
+                Some(text)
+            }
+            None => None,
+        };
+        workspace.write_reading(job, result, text, reader)?;
         count += 1;
+    }
+}
+
+/// Fetches the texts the search index of a server waits for, and brings it up to date with them. What cannot be fetched
+/// now is tried again the next time, after the others.
+fn fetch_texts(workspace: &Mutex<Workspace>, missing: &mut BTreeSet<Sha256Hash>) {
+    let lock = || workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut wanted: Vec<(SpaceId, Sha256Hash)> = {
+        let workspace = lock();
+        workspace.wanted.iter().flat_map(|(space, texts)| texts.iter().map(|t| (space.clone(), *t))).collect()
+    };
+    wanted.sort_by_key(|(_, text)| missing.contains(text));
+    let mut failed = 0;
+    for some in wanted.chunks(FETCHED) {
+        let mut spaces = BTreeSet::new();
+        for (space, text) in some {
+            if failed == FAILED {
+                break;
+            }
+            match fetching(lock, |w| w.stored_text(text)) {
+                Ok(_) => {
+                    failed = 0;
+                    missing.remove(text);
+                    spaces.insert(space);
+                }
+                Err(_) => {
+                    failed += 1;
+                    missing.insert(*text);
+                }
+            }
+        }
+        for space in spaces {
+            // One that is gone meanwhile has no index.
+            let _ = lock().index(space);
+        }
     }
 }
 
@@ -291,7 +455,9 @@ impl Worker {
         let thread = thread::Builder::new()
             .name("aktujo-reading".into())
             .spawn(move || {
+                let mut missing = BTreeSet::new();
                 loop {
+                    fetch_texts(&workspace, &mut missing);
                     let result = read_all(&workspace, &reader);
                     *seen.lock().expect("not poisoned") = result.err().map(|e| e.to_string());
                     if woken.recv().is_err() {
