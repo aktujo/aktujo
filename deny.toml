@@ -9,15 +9,18 @@ all-features = true
 [advisories]
 # Unmaintained crates are reported, but only direct dependencies fail the build.
 unmaintained = "workspace"
-# Four of rpgp 0.21's dependencies, which come only with the server mode: kernoid's accounts and server take them through
-# kernoid-crypt's `openpgp`. aktujo uses no OpenPGP – no key of its own or of its people is one. None has a version with
-# the fix that rpgp takes; kernoid accepts the same four (its deny.toml says why for its own use). To be taken out with
-# the first kernoid whose identity is built without rpgp, or whose rpgp has the fixes.
+# Four of rpgp 0.21's dependencies, which come only with the server mode: kernoid's accounts and server take them
+# through kernoid-crypt's `openpgp`; the SDK and aktujo-minimal are without them. A server does one thing with OpenPGP: it reads
+# the public recovery key an administrator may set (`/v1/tenant/e2e/recovery-key`) and checks its self-signatures. No
+# secret key is made, read or used, and kernoid's mail is not built in. Three of the four are about secret keys, the
+# fourth is about a backend that is not built (looked at with kernoid 0.10.0, 2026-12-25). None has a version with the
+# fix that rpgp takes; kernoid accepts the same four. To be looked at again with each kernoid, and to be taken out with
+# the first whose identity is built without rpgp, or whose rpgp has the fixes.
 ignore = [
-  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 has the AVX-512 backend only on nightly; built with stable. What aktujo signs with is 5.1.0" },
-  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 computes no secret key of aktujo's: they are Curve25519 and ML-KEM" },
-  { id = "RUSTSEC-2025-0144", reason = "ml-dsa 0.0.4 signs nothing here" },
-  { id = "RUSTSEC-2023-0071", reason = "the rsa crate decrypts nothing here" },
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 has the AVX-512 backend only on nightly; aktujo is built with stable. What aktujo signs with is 5.1.0" },
+  { id = "RUSTSEC-2026-0387", reason = "timing with secret numbers; crypto-bigint 0.5 comes only through rpgp, which gets public keys only" },
+  { id = "RUSTSEC-2025-0144", reason = "timing when signing; ml-dsa 0.0.4 only checks signatures here. What aktujo signs with is 0.1.2" },
+  { id = "RUSTSEC-2023-0071", reason = "timing with a private key; the rsa crate gets public keys only" },
 ]
 
 [licenses]
