@@ -246,7 +246,7 @@ fn a_server_that_starts_does_not_wait_for_texts() {
     way.stopped(1);
     assert_eq!((found(""), found("lighthouse")), (1, 0), "there, but for its text");
     way.shut(false);
-    let _syncer = Syncer::start(workspace.clone(), Some(worker), Duration::from_secs(3600));
+    let syncer = Syncer::start(workspace.clone(), Some(worker), Duration::from_secs(3600));
     for _ in 0..200 {
         if found("lighthouse") == 1 {
             break;
@@ -254,5 +254,8 @@ fn a_server_that_starts_does_not_wait_for_texts() {
         thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(found("lighthouse"), 1, "once the text is there");
+    // Windows removes no database that is open.
+    drop(syncer);
+    drop(workspace);
     std::fs::remove_dir_all(&folder).unwrap();
 }
