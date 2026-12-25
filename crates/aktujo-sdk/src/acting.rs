@@ -16,7 +16,7 @@ use aktujo_core::{ADMIN, Audience, Owner, Right, SpaceEvent, To, day_of, server_
 use kernoid_crypt::stream::PersonId;
 use kernoid_spaces::now_ms;
 
-use crate::{AppError, GroupView, SERVER, SpaceId, StreamId, View, Workspace, permissions_of};
+use crate::{AppError, GroupView, SERVER, SpaceId, StreamId, View, Workspace, changes::Parts, permissions_of};
 
 /// The person someone is in each space they are in.
 pub type Persons = BTreeMap<SpaceId, PersonId>;
@@ -95,7 +95,7 @@ impl View {
     }
 
     /// The state of the space as a person sees it.
-    fn seen_by(&self, person: &PersonId, today: &str) -> View {
+    pub(crate) fn seen_by(&self, person: &PersonId, today: &str) -> View {
         let seen = self.streams_seen_by(person, today);
         let groups = self.groups.iter().filter_map(|(id, group)| {
             if group.persons.contains(person) || group.made_by.as_ref() == Some(person) {
@@ -135,6 +135,7 @@ impl View {
             refused: self.refused.iter().filter(|(hash, _)| told(hash)).cloned().collect(),
             refused_in: self.refused_in.clone(),
             groups,
+            parts: Parts::default(),
         }
     }
 }
@@ -259,6 +260,7 @@ impl Workspace {
         self.streams.forget(space)?;
         self.views.remove(space);
         self.synced.remove(space);
+        self.waiting.remove(space);
         self.seen.retain(|(of, _), _| of != space);
         Ok(())
     }

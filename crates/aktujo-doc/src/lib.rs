@@ -865,6 +865,20 @@ impl Documents {
         Ok(())
     }
 
+    /// Puts what `with` holds in the place of one document – nothing, if it holds none: of a document whose events
+    /// changed, folded alone.
+    pub fn replace(&mut self, id: &DocumentId, with: Documents) {
+        self.documents.remove(id);
+        self.documents.extend(with.documents);
+    }
+
+    /// One of the documents, alone.
+    pub fn one(&self, id: &DocumentId) -> Documents {
+        Documents {
+            documents: self.documents.get_key_value(id).map(|(id, d)| (id.clone(), d.clone())).into_iter().collect(),
+        }
+    }
+
     /// Those of the documents that `keep` says – what one person sees of a space, for example.
     pub fn only(&self, keep: impl Fn(&DocumentId) -> bool) -> Documents {
         let documents = self.documents.iter().filter(|(id, _)| keep(id));

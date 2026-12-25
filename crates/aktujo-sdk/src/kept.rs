@@ -6,7 +6,7 @@
 //! The workspace knows one type for both, so that every command, the API and the terminal interface stay the same.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     sync::{Mutex, MutexGuard},
 };
@@ -31,10 +31,22 @@ pub(crate) struct Kept {
     beside: Store,
     /// The spaces, if a server keeps them.
     server: Option<Server>,
+    /// What was written since the state of each space was folded.
+    changes: Mutex<BTreeMap<SpaceId, Changes>>,
 }
 
-/// The spaces in a server's store. What is read from it stays in memory: the state of a space is folded from all of
-/// it after every change, and each stream would be several queries. That holds since one process alone writes there.
+/// What was written to a space since its state was folded. Everything written goes through [`Kept`], whether a command
+/// wrote it or a synchronisation brought it.
+#[derive(Debug, Default)]
+pub(crate) struct Changes {
+    /// More than some streams: the roster, or a stream that went.
+    pub(crate) all: bool,
+    /// The streams with new events or another parent, and new streams.
+    pub(crate) streams: BTreeSet<StreamId>,
+}
+
+/// The spaces in a server's store. What is read from it stays in memory: the state of a space is folded from it,
+/// all of it at times, and each stream would be several queries. That holds since one process alone writes there.
 struct Server {
     store: Box<dyn StreamBackend>,
     events: Mutex<BTreeMap<(SpaceId, StreamId), Events>>,
@@ -103,7 +115,7 @@ impl fmt::Debug for Kept {
 
 impl From<Store> for Kept {
     fn from(store: Store) -> Self {
-        Kept { beside: store, server: None }
+        Kept { beside: store, server: None, changes: Mutex::default() }
     }
 }
 
@@ -111,7 +123,7 @@ impl Kept {
     /// The spaces in `store`, the rest in memory.
     pub(crate) fn on_server(store: Box<dyn StreamBackend>) -> Result<Self, StoreError> {
         let server = Server { store, events: Mutex::default(), held: Mutex::default() };
-        Ok(Kept { beside: Store::in_memory()?, server: Some(server) })
+        Ok(Kept { beside: Store::in_memory()?, server: Some(server), changes: Mutex::default() })
     }
 
     /// The database with the tables of aktujo's own.
@@ -127,6 +139,24 @@ impl Kept {
     /// Sets a setting of a space, or of the device.
     pub(crate) fn set_setting(&self, space: Option<&SpaceId>, key: &str, value: &str) -> Result<(), StoreError> {
         Backend::set_setting(&self.beside, space, key, value)
+    }
+
+    fn changes(&self) -> MutexGuard<'_, BTreeMap<SpaceId, Changes>> {
+        self.changes.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// What was written to a space since this was last asked.
+    pub(crate) fn take_changes(&self, space: &SpaceId) -> Changes {
+        self.changes().remove(space).unwrap_or_default()
+    }
+
+    /// Notes that all of a space is to be folded again.
+    pub(crate) fn note_all(&self, space: &SpaceId) {
+        self.changes().entry(space.clone()).or_default().all = true;
+    }
+
+    fn note(&self, space: &SpaceId, stream: &StreamId) {
+        self.changes().entry(space.clone()).or_default().streams.insert(stream.clone());
     }
 
     fn spaces(&self) -> &dyn StreamBackend {
@@ -177,6 +207,7 @@ impl StreamBackend for Kept {
     }
 
     fn add_roster_record(&mut self, domain: Domain, record: &RosterRecord) -> Result<(), StoreError> {
+        self.note_all(&record.space);
         let added = self.spaces_mut().add_roster_record(domain, record);
         if let Some(server) = &self.server {
             server.held(&record.space, |held| held.roster = None);
@@ -191,6 +222,7 @@ impl StreamBackend for Kept {
         records: &[RosterRecord],
         due: bool,
     ) -> Result<(), StoreError> {
+        self.note_all(space);
         let added = self.spaces_mut().add_roster_records(domain, space, records, due);
         if let Some(server) = &self.server {
             // With `due`, its streams changed as well.
@@ -204,6 +236,7 @@ impl StreamBackend for Kept {
     }
 
     fn add_stream(&self, space: &SpaceId, stream: &StreamId, inbox: bool) -> Result<bool, StoreError> {
+        self.note(space, stream);
         let added = self.spaces().add_stream(space, stream, inbox);
         if let Some(server) = &self.server {
             server.held(space, |held| held.streams = None);
@@ -234,12 +267,14 @@ impl StreamBackend for Kept {
     }
 
     fn set_purging(&self, space: &SpaceId, stream: &StreamId, purging: bool) -> Result<(), StoreError> {
+        self.note_all(space);
         let written = self.spaces().set_purging(space, stream, purging);
         let Some(server) = &self.server else { return written };
         server.changed(space, stream, written, |state| state.purging = purging)
     }
 
     fn remove_stream_space(&mut self, space: &SpaceId) -> Result<(), StoreError> {
+        self.note_all(space);
         if let Some(server) = &self.server {
             server.events().retain(|(of, _), _| of != space);
         }
@@ -251,6 +286,7 @@ impl StreamBackend for Kept {
     }
 
     fn remove_stream(&mut self, space: &SpaceId, stream: &StreamId) -> Result<(), StoreError> {
+        self.note_all(space);
         if let Some(server) = &self.server {
             server.events().remove(&(space.clone(), stream.clone()));
         }
@@ -279,6 +315,7 @@ impl StreamBackend for Kept {
     }
 
     fn add_parent(&self, space: &SpaceId, stream: &StreamId, parent: &Parent) -> Result<(), StoreError> {
+        self.note(space, stream);
         let written = self.spaces().add_parent(space, stream, parent);
         if let Some(server) = &self.server {
             server.held(space, |held| held.parents.remove(stream));
@@ -347,6 +384,7 @@ impl StreamBackend for Kept {
         hash: &str,
         canonical: &[u8],
     ) -> Result<bool, StoreError> {
+        self.note(space, stream);
         let Some(server) = &self.server else { return self.beside.add_stream_event(space, stream, hash, canonical) };
         let mut held = server.events();
         let new = server.store.add_stream_event(space, stream, hash, canonical)?;

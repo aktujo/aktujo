@@ -245,7 +245,12 @@ struct Now<'a> {
     workspace: &'a Workspace,
     index: &'a Index<'a>,
     space: &'a SpaceId,
-    entries: BTreeMap<String, Entry>,
+    /// Those to compare, by their identity in the index; without an entry, one that is gone.
+    entries: BTreeMap<String, Option<Entry>>,
+    /// Whether these are all documents of the space.
+    all: bool,
+    /// The documents whose text has not arrived.
+    waiting: RefCell<BTreeSet<DocumentId>>,
     /// Texts a server has to fetch first.
     wanted: RefCell<BTreeSet<Sha256Hash>>,
 }
@@ -268,13 +273,22 @@ impl Source for Now<'_> {
         // A text whose bytes have not arrived yet has a stamp of its own, so that it is indexed again once they have.
         let mut changes = Vec::new();
         for (id, entry) in &self.entries {
+            let Some(entry) = entry else {
+                changes.push(Change { id: id.clone(), stamp: None });
+                continue;
+            };
             let stamp = entry.stamp();
             let waits = match entry.text {
                 None => false,
+                // Indexed with its text, which need not be read again to say so.
+                Some(_)
+                    if self.index.stamp(id).map_err(|error| SourceError(error.to_string()))?.as_ref()
+                        == Some(&stamp) =>
+                {
+                    false
+                }
                 Some(hash) if self.workspace.courier.is_some() => {
-                    let indexed =
-                        self.index.stamp(id).map_err(|error| SourceError(error.to_string()))?.as_ref() == Some(&stamp);
-                    let waits = !indexed && self.workspace.text_at_hand(&hash).is_none();
+                    let waits = self.workspace.text_at_hand(&hash).is_none();
                     if waits {
                         self.wanted.borrow_mut().insert(hash);
                     }
@@ -282,16 +296,20 @@ impl Source for Now<'_> {
                 }
                 Some(hash) => matches!(self.workspace.stored_text(&hash), Ok(None)),
             };
+            if waits && let Some((_, document)) = parse_id(id) {
+                self.waiting.borrow_mut().insert(document);
+            }
             changes
                 .push(Change { id: id.clone(), stamp: Some(if waits { format!("{stamp} waiting") } else { stamp }) });
         }
-        Ok(Changes { changes, cursor: (), more: false, complete: vec![self.space.as_str().to_owned()] })
+        let complete = if self.all { vec![self.space.as_str().to_owned()] } else { Vec::new() };
+        Ok(Changes { changes, cursor: (), more: false, complete })
     }
 }
 
 impl Indexer for Now<'_> {
     fn document(&self, id: &str) -> Result<Option<Indexed>, IndexError> {
-        let Some(entry) = self.entries.get(id) else { return Ok(None) };
+        let Some(Some(entry)) = self.entries.get(id) else { return Ok(None) };
         let mut document = entry.document.clone();
         // A text that is not readable is left out. Each page is a field, so that long documents are indexed whole.
         if let Some(read) = entry.text.and_then(|hash| self.text(&hash)) {
@@ -305,17 +323,44 @@ impl Workspace {
     /// Brings the index of a space up to date with its state.
     pub(crate) fn index(&mut self, space: &SpaceId) -> Result<(), AppError> {
         let view = self.view(space)?;
+        let documents = view.documents.active().chain(view.documents.trashed()).map(|d| d.id.clone()).collect();
+        self.index_these(space, documents, true)
+    }
+
+    /// Brings the index up to date with some documents of a space, and with those whose text had not arrived.
+    pub(crate) fn index_only(&mut self, space: &SpaceId, mut documents: BTreeSet<DocumentId>) -> Result<(), AppError> {
+        documents.extend(self.waiting.get(space).into_iter().flatten().cloned());
+        if documents.is_empty() {
+            return Ok(());
+        }
+        self.index_these(space, documents, false)
+    }
+
+    fn index_these(&mut self, space: &SpaceId, documents: BTreeSet<DocumentId>, all: bool) -> Result<(), AppError> {
+        let view = self.view(space)?;
         let kinds = view.kinds.to_vec();
         let mut entries = BTreeMap::new();
-        for document in view.documents.active().chain(view.documents.trashed()) {
-            let folders = self.folders_of(space, &document.id)?.into_iter().map(|f| f.name.clone()).collect();
-            entries.insert(id_of(space, &document.id), Entry::of(space, document, folders, &kinds));
+        for id in &documents {
+            let entry = match view.documents.get(id) {
+                Some(document) => {
+                    let folders = self.folders_of(space, id)?.into_iter().map(|f| f.name.clone()).collect();
+                    Some(Entry::of(space, document, folders, &kinds))
+                }
+                None => None,
+            };
+            entries.insert(id_of(space, id), entry);
         }
         let index = index(self)?;
-        let now = Now { workspace: self, index: &index, space, entries, wanted: RefCell::default() };
+        let (wanted, waiting) = (RefCell::default(), RefCell::default());
+        let now = Now { workspace: self, index: &index, space, entries, all, waiting, wanted };
         while index.update(&now, &now, ROUND)?.more {}
-        let wanted = now.wanted.into_inner();
+        let (wanted, waiting) = (now.wanted.into_inner(), now.waiting.into_inner());
         drop(index);
+        if waiting.is_empty() {
+            self.waiting.remove(space);
+        } else {
+            self.waiting.insert(space.clone(), waiting);
+        }
         if wanted.is_empty() {
             self.wanted.remove(space);
         } else {

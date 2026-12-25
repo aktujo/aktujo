@@ -431,7 +431,7 @@ fn fetch_texts(workspace: &Mutex<Workspace>, missing: &mut BTreeSet<Sha256Hash>)
         }
         for space in spaces {
             // One that is gone meanwhile has no index.
-            let _ = lock().index(space);
+            let _ = lock().index_only(space, BTreeSet::new());
         }
     }
 }

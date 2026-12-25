@@ -218,8 +218,10 @@ What kernoid has is taken from it:
 - **The page to sign in** with accounts of the server's own shows kernoid's brand – a wish to kernoid.
 - **A space whose founding was cut off** by a crash may be left without the link to the account that asked for it.
 - **Importing an export** into an organisation, and **sources of templates** of an organisation's own.
-- **Load**: a node folds the state of a space in memory again after every change. Measured with 600 small files
-  ([a server for many people](../server.md#what-it-does-not-do-yet)); scans, OCR and thousands of documents are not.
+- **Load**: a node folds only what changed in a space; all of it when it starts, after a change of rights, kinds or
+  persons, and once a day. Measured with 2,000 tiny files in one space
+  ([a server for many people](../server.md#what-it-does-not-do-yet)); scans, OCR and tens of thousands of documents are
+  not.
 - **The network outside the lock**: files and texts are fetched and brought while nobody holds the workspace
   (`aktujo_sdk::fetching`, `add_document_with`): kernoid's engine signs the requests while it is held, and they are sent
   afterwards. Large snapshots – of locks and of links to a fixed state – are still brought with it held, and

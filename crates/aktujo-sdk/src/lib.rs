@@ -8,8 +8,8 @@
 //! folder beside it, the key in the key store of the operating system. A space lives on the device first; it can be
 //! brought to a relay later and shared with other people's devices, and what is written offline waits until then.
 //!
-//! The state of each space is folded from its streams when the workspace opens and again after every change; how far
-//! that carries is to be measured (OPEN); so is the full-text index ([`Workspace::search`]) kept beside the events,
+//! The state of each space is folded from its streams when the workspace opens; after a change, only what changed is
+//! folded again (`changes`). So is the full-text index ([`Workspace::search`]) kept beside the events,
 //! in the same database. Text is read in the background ([`Worker`]): with OCR and its models built
 //! in, with the feature `ocr`; without it, from text layers only (`aktujo-minimal`).
 
@@ -22,8 +22,8 @@ use std::{
 };
 
 use aktujo_core::{
-    AccessError, DomainError, GROUP_KINDS, LINK_KINDS, ORIGINAL_KINDS, OriginalEvent, PERSON_KINDS, PersonEvent,
-    SPACE_KINDS, SpaceEvent, device_name, space_name, title, title_of_file,
+    AccessError, DomainError, OriginalEvent, PERSON_KINDS, PersonEvent, SPACE_KINDS, SpaceEvent, device_name,
+    space_name, title, title_of_file,
 };
 use aktujo_doc::{
     DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Origin, Original, Skipped, ValueError,
@@ -41,6 +41,7 @@ use kernoid_spaces::{
 };
 use serde::{Deserialize, Serialize};
 
+use changes::{Parts, Sort};
 use courier::{Courier, Sealed};
 use kept::Kept;
 use reading::Texts;
@@ -48,6 +49,7 @@ use reading::Texts;
 mod access;
 mod acting;
 mod catalog;
+mod changes;
 mod courier;
 mod exporting;
 mod folders;
@@ -433,6 +435,8 @@ struct View {
     refused: Vec<(kernoid_base::log::EventHash, String)>,
     /// The stream of each event that did not apply, but for those of the space stream.
     refused_in: BTreeMap<kernoid_base::log::EventHash, StreamId>,
+    /// What it takes to fold only what changed; empty in what a person sees.
+    parts: Parts,
 }
 
 /// One workspace: the data and what can be done with it.
@@ -459,6 +463,8 @@ pub struct Workspace {
     texts: Mutex<Texts>,
     /// The texts the search index waits for, which are to be fetched first.
     wanted: BTreeMap<SpaceId, BTreeSet<Sha256Hash>>,
+    /// The documents indexed without their text, which had not arrived.
+    waiting: BTreeMap<SpaceId, BTreeSet<DocumentId>>,
 }
 
 impl std::fmt::Debug for Workspace {
@@ -583,6 +589,7 @@ impl Workspace {
             courier,
             texts: Mutex::default(),
             wanted: BTreeMap::new(),
+            waiting: BTreeMap::new(),
         };
         watching::prepare(&workspace)?;
         // Also those this device still waits to be let into.
@@ -597,20 +604,23 @@ impl Workspace {
         self.device.as_str()
     }
 
-    /// Folds the state of a space from its streams again, and brings its search index up to date: the name, the
-    /// kinds and the rights from the space stream, the documents, folders, groups and names from their own streams –
-    /// each kind of stream told by its first event –, every event checked against the rights its author had.
+    /// Folds what changed in a space since it was last folded, and brings its search index up to date.
     fn refresh(&mut self, space: &SpaceId) -> Result<(), AppError> {
         let acting = self.acting.take();
-        let folded = self.fold(space);
+        let folded = self.fold_changes(space);
         self.acting = acting;
+        if folded.is_err() {
+            // What was taken as changed is not folded: all of it the next time.
+            self.streams.store().note_all(space);
+        }
         folded?;
-        self.seen.retain(|(of, _), _| of != space);
         self.look_as_acting();
         Ok(())
     }
 
-    /// [`Workspace::refresh`], for the person of this device.
+    /// Folds all of a space again, for the person of this device: the name, the kinds and the rights from the space
+    /// stream, the documents, folders, groups and names from their own streams – each kind of stream told by its first
+    /// event –, every event checked against the rights its author had.
     fn fold(&mut self, space: &SpaceId) -> Result<(), AppError> {
         let mut events: BTreeMap<kernoid_base::log::EventHash, StreamId> = BTreeMap::new();
         let mut space_log = Log::new();
@@ -623,6 +633,7 @@ impl Workspace {
         let mut name_logs: Vec<Log> = Vec::new();
         let mut link_logs: Vec<(StreamId, Log)> = Vec::new();
         let mut access = access::Access::default();
+        let mut parts = Parts { day: aktujo_core::day_of(now_ms()), ..Parts::default() };
         // A space this device waits to be added to has no roster here yet.
         if let Ok(space_stream) = self.streams.space_stream(space) {
             let states = self.streams.streams(space)?;
@@ -641,64 +652,36 @@ impl Workspace {
                     continue;
                 }
                 let log = self.streams.log(space, &state.stream)?;
-                // Originals are kept in documents' streams, and snapshots of folders in theirs.
-                for (hash, event) in log.ordered() {
-                    events.insert(hash, state.stream.clone());
-                    if ORIGINAL_KINDS.contains(&event.kind.as_str())
-                        && let Ok(OriginalEvent::OriginalKept { hash, parts }) = event.payload::<OriginalEvent>()
-                    {
-                        originals.entry(hash).or_default().push((state.stream.clone(), parts));
+                events.extend(log.ordered().into_iter().map(|(hash, _)| (hash, state.stream.clone())));
+                parts.keep(&mut originals, &state.stream, &log);
+                let sort = Sort::of(&log);
+                parts.sorts.insert(state.stream.clone(), sort);
+                match sort {
+                    Sort::Folder => {
+                        folder_logs.insert(state.stream.clone(), log.clone());
+                        link_logs.push((state.stream, log));
                     }
-                }
-                let first = log.ordered().into_iter().map(|(_, e)| e.kind.clone()).find(|kind| {
-                    kind == "document_added"
-                        || kind == "folder_made"
-                        || kind == "person_named"
-                        || kind == kernoid_spaces::streams::AUDIENCE
-                        || GROUP_KINDS.contains(&kind.as_str())
-                });
-                match first.as_deref() {
-                    Some("folder_made") => {
-                        link_logs.push((state.stream.clone(), log.clone()));
-                        folder_logs.insert(state.stream.clone(), log);
-                        continue;
+                    Sort::Person => name_logs.push(log),
+                    Sort::Group => {
+                        group_logs.insert(state.stream, log);
                     }
-                    Some("person_named") => {
-                        name_logs.push(log);
-                        continue;
-                    }
-                    Some("document_added") => {}
-                    Some(_) => {
-                        group_logs.insert(state.stream.clone(), log);
-                        continue;
-                    }
-                    None => {}
-                }
-                let mut own: Option<DocumentId> = None;
-                for (hash, event) in log.ordered() {
-                    let kind = event.kind.as_str();
-                    if ORIGINAL_KINDS.contains(&kind) || LINK_KINDS.contains(&kind) {
-                        continue;
-                    }
-                    let Ok(payload) = event.payload::<DocumentEvent>() else { continue };
-                    let document = payload.document().clone();
-                    if own.is_none() && matches!(payload, DocumentEvent::DocumentAdded { .. }) {
-                        streams.insert(document.clone(), state.stream.clone());
-                        own = Some(document.clone());
-                    }
-                    if own.as_ref() == Some(&document) {
-                        if let Err(error) = documents_log.insert(event.clone()) {
-                            skipped.push(Skipped::Unreadable { event: hash, reason: error.to_string() });
+                    Sort::Document | Sort::None => {
+                        let (own, events) = changes::own_events(&log, &mut skipped);
+                        for (hash, event) in events {
+                            if let Err(error) = documents_log.insert(event) {
+                                skipped.push(Skipped::Unreadable { event: hash, reason: error.to_string() });
+                            }
                         }
-                    } else {
-                        skipped.push(Skipped::Unreadable {
-                            event: hash,
-                            reason: format!("an event about {document} in the stream of another document"),
-                        });
+                        if let Some(document) = own {
+                            parts.shared |= streams.insert(document, state.stream.clone()).is_some();
+                        }
+                        link_logs.push((state.stream, log));
                     }
                 }
-                link_logs.push((state.stream.clone(), log));
             }
+            link_logs.retain(|(_, log)| changes::has_links(log));
+            parts.linked = link_logs.iter().map(|(stream, _)| stream.clone()).collect();
+            parts.space_stream = Some(space_stream);
         }
         let owners = sharing::owner_history(&access, &documents_log);
         let (documents, more) = Documents::from_log_checked(&documents_log, |_, event, payload| {
@@ -716,8 +699,16 @@ impl Workspace {
             }
         }
         let by_stream: BTreeMap<StreamId, DocumentId> = streams.iter().map(|(d, s)| (s.clone(), d.clone())).collect();
-        let mut refused = access.refused.clone();
-        let folders = folders::fold(&access, &documents, &by_stream, &folder_logs, &mut refused);
+        let around = folders::Around {
+            access: &access,
+            documents: &documents,
+            by_stream: &by_stream,
+            today: &parts.day.clone(),
+        };
+        for (stream, log) in &folder_logs {
+            parts.fold_folder(&around, stream, log);
+        }
+        let folders = folders::untangle(parts.folders.clone());
         let groups = sharing::fold_groups(&access, &group_logs);
         let mut names = BTreeMap::new();
         for log in &name_logs {
@@ -730,7 +721,9 @@ impl Workspace {
                 }
             }
         }
-        let links = sharing::fold_links(&access, &documents, &by_stream, &folders, &link_logs, &mut refused);
+        let links =
+            sharing::fold_links(&access, &documents, &by_stream, &folders, &link_logs, &mut parts.links_refused);
+        let refused = parts.refused(&access);
         let not_applied: BTreeSet<_> =
             skipped.iter().map(|s| *s.event()).chain(refused.iter().map(|(hash, _)| *hash)).collect();
         events.retain(|hash, _| not_applied.contains(hash));
@@ -752,9 +745,10 @@ impl Workspace {
                 links,
                 refused,
                 refused_in: events,
+                parts,
             },
         );
-        self.reconcile(space)?;
+        self.reconcile(space, None)?;
         self.index(space)
     }
 
@@ -864,12 +858,15 @@ impl Workspace {
         Ok(())
     }
 
-    /// Takes away the links of every document and folder that the space no longer says – an audience made smaller
+    /// Takes away the links of every document and folder – or of `only` these – that the space no longer says – an audience made smaller
     /// on another device, a grant that ended, a document taken out of a folder. Only this device's notes change; new
     /// links are written by the commands that widen.
-    fn reconcile(&mut self, space: &SpaceId) -> Result<(), AppError> {
+    fn reconcile(&mut self, space: &SpaceId, only: Option<&BTreeSet<StreamId>>) -> Result<(), AppError> {
         let view = self.view(space)?;
-        let streams: Vec<StreamId> = view.by_stream.keys().chain(view.folders.keys()).cloned().collect();
+        let streams: Vec<StreamId> = match only {
+            Some(only) => only.iter().cloned().collect(),
+            None => view.by_stream.keys().chain(view.folders.keys()).cloned().collect(),
+        };
         if streams.is_empty() {
             return Ok(());
         }

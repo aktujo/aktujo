@@ -39,98 +39,107 @@ pub struct FolderView {
     pub folders: BTreeSet<StreamId>,
 }
 
-/// The folders of a space from their streams, every event checked: making one needs `write`; naming one of the space
-/// `write`, changing its settings, placing and removing it its owner, or `share` for one of the space; filing a
-/// document in it as well, unless that widens nobody's view – a document shown to the space into a folder shown to the
-/// space.
+/// What the events of a folder are checked against.
+pub(crate) struct Around<'a> {
+    pub(crate) access: &'a Access,
+    pub(crate) documents: &'a Documents,
+    pub(crate) by_stream: &'a BTreeMap<StreamId, DocumentId>,
+    pub(crate) today: &'a str,
+}
+
+/// A folder from its stream, every event checked: making one needs `write`; naming one of the space `write`, changing
+/// its settings, placing and removing it its owner, or `share` for one of the space; filing a document in it as well,
+/// unless that widens nobody's view – a document shown to the space into a folder shown to the space. `filed` takes
+/// every document its events name: whether they were allowed depends on whose those are and who sees them.
 pub(crate) fn fold(
-    access: &Access,
-    documents: &Documents,
-    by_stream: &BTreeMap<StreamId, DocumentId>,
-    logs: &BTreeMap<StreamId, Log>,
+    around: &Around<'_>,
+    stream: &StreamId,
+    log: &Log,
+    filed: &mut BTreeSet<StreamId>,
     refused: &mut Vec<(EventHash, String)>,
-) -> BTreeMap<StreamId, FolderView> {
-    let mut folders = BTreeMap::new();
-    let today = aktujo_core::day_of(now_ms());
-    for (stream, log) in logs {
-        let mut folder: Option<FolderView> = None;
-        let mut removed = false;
-        for (hash, event) in log.ordered() {
-            if !FOLDER_KINDS.contains(&event.kind.as_str()) {
-                continue;
-            }
-            let Ok(payload) = event.payload::<FolderEvent>() else { continue };
-            let author = access.author(event);
-            let check = |folder: &FolderView, right: Right| -> Result<(), String> {
-                match &folder.owner {
-                    Owner::Person(person) if author.is(person) => Ok(()),
-                    Owner::Person(_) => Err("a person's folder is changed by that person".into()),
-                    Owner::Space => access.may_at(&author, right),
-                }
-            };
-            let Some(f) = folder.as_mut() else {
-                let result = match payload {
-                    FolderEvent::FolderMade { owner } => access
-                        .may_at(&author, Right::Write)
-                        .and_then(|()| access.may_own(&author, &owner))
-                        .map(|()| owner),
-                    _ => Err("not the first event of a folder".into()),
-                };
-                match result {
-                    Ok(owner) => {
-                        folder = Some(FolderView {
-                            id: stream.clone(),
-                            owner,
-                            name: String::new(),
-                            settings: FolderSettings::default(),
-                            documents: BTreeSet::new(),
-                            folders: BTreeSet::new(),
-                        })
-                    }
-                    Err(reason) => refused.push((hash, reason)),
-                }
-                continue;
-            };
-            let result = match payload {
-                FolderEvent::FolderMade { .. } => Err("a folder is made once".into()),
-                FolderEvent::FolderNamed { name } => check(f, Right::Write).map(|()| f.name = name),
-                FolderEvent::FolderSettings { settings } => check(f, Right::Share).map(|()| f.settings = settings),
-                FolderEvent::FolderPlaced { folder } => check(f, Right::Share).map(|()| {
-                    f.folders.insert(folder);
-                }),
-                FolderEvent::FolderUnplaced { folder } => check(f, Right::Share).map(|()| {
-                    f.folders.remove(&folder);
-                }),
-                FolderEvent::FolderRemoved => check(f, Right::Share).map(|()| removed = true),
-                FolderEvent::DocumentFiled { document } if !widens(f, documents, by_stream, &document, &today) => {
-                    access.may_at(&author, Right::Write).map(|()| {
-                        f.documents.insert(document);
-                    })
-                }
-                FolderEvent::DocumentUnfiled { document } if !widens(f, documents, by_stream, &document, &today) => {
-                    access.may_at(&author, Right::Write).map(|()| {
-                        f.documents.remove(&document);
-                    })
-                }
-                FolderEvent::DocumentFiled { document } => check(f, Right::Share)
-                    .and_then(|()| may_widen(access, documents, by_stream, &document, &author))
-                    .map(|()| {
-                        f.documents.insert(document);
-                    }),
-                FolderEvent::DocumentUnfiled { document } => check(f, Right::Share)
-                    .or_else(|_| may_widen(access, documents, by_stream, &document, &author))
-                    .map(|()| {
-                        f.documents.remove(&document);
-                    }),
-            };
-            if let Err(reason) = result {
-                refused.push((hash, reason));
-            }
+) -> Option<FolderView> {
+    let Around { access, documents, by_stream, today } = *around;
+    let mut folder: Option<FolderView> = None;
+    let mut removed = false;
+    for (hash, event) in log.ordered() {
+        if !FOLDER_KINDS.contains(&event.kind.as_str()) {
+            continue;
         }
-        if let Some(folder) = folder.filter(|_| !removed) {
-            folders.insert(stream.clone(), folder);
+        let Ok(payload) = event.payload::<FolderEvent>() else { continue };
+        if let FolderEvent::DocumentFiled { document } | FolderEvent::DocumentUnfiled { document } = &payload {
+            filed.insert(document.clone());
+        }
+        let author = access.author(event);
+        let check = |folder: &FolderView, right: Right| -> Result<(), String> {
+            match &folder.owner {
+                Owner::Person(person) if author.is(person) => Ok(()),
+                Owner::Person(_) => Err("a person's folder is changed by that person".into()),
+                Owner::Space => access.may_at(&author, right),
+            }
+        };
+        let Some(f) = folder.as_mut() else {
+            let result = match payload {
+                FolderEvent::FolderMade { owner } => {
+                    access.may_at(&author, Right::Write).and_then(|()| access.may_own(&author, &owner)).map(|()| owner)
+                }
+                _ => Err("not the first event of a folder".into()),
+            };
+            match result {
+                Ok(owner) => {
+                    folder = Some(FolderView {
+                        id: stream.clone(),
+                        owner,
+                        name: String::new(),
+                        settings: FolderSettings::default(),
+                        documents: BTreeSet::new(),
+                        folders: BTreeSet::new(),
+                    })
+                }
+                Err(reason) => refused.push((hash, reason)),
+            }
+            continue;
+        };
+        let result = match payload {
+            FolderEvent::FolderMade { .. } => Err("a folder is made once".into()),
+            FolderEvent::FolderNamed { name } => check(f, Right::Write).map(|()| f.name = name),
+            FolderEvent::FolderSettings { settings } => check(f, Right::Share).map(|()| f.settings = settings),
+            FolderEvent::FolderPlaced { folder } => check(f, Right::Share).map(|()| {
+                f.folders.insert(folder);
+            }),
+            FolderEvent::FolderUnplaced { folder } => check(f, Right::Share).map(|()| {
+                f.folders.remove(&folder);
+            }),
+            FolderEvent::FolderRemoved => check(f, Right::Share).map(|()| removed = true),
+            FolderEvent::DocumentFiled { document } if !widens(f, documents, by_stream, &document, today) => {
+                access.may_at(&author, Right::Write).map(|()| {
+                    f.documents.insert(document);
+                })
+            }
+            FolderEvent::DocumentUnfiled { document } if !widens(f, documents, by_stream, &document, today) => {
+                access.may_at(&author, Right::Write).map(|()| {
+                    f.documents.remove(&document);
+                })
+            }
+            FolderEvent::DocumentFiled { document } => check(f, Right::Share)
+                .and_then(|()| may_widen(access, documents, by_stream, &document, &author))
+                .map(|()| {
+                    f.documents.insert(document);
+                }),
+            FolderEvent::DocumentUnfiled { document } => check(f, Right::Share)
+                .or_else(|_| may_widen(access, documents, by_stream, &document, &author))
+                .map(|()| {
+                    f.documents.remove(&document);
+                }),
+        };
+        if let Err(reason) = result {
+            refused.push((hash, reason));
         }
     }
+    folder.filter(|_| !removed)
+}
+
+/// The folders of a space from what the stream of each says: no circles, and none in another that is not here.
+pub(crate) fn untangle(mut folders: BTreeMap<StreamId, FolderView>) -> BTreeMap<StreamId, FolderView> {
     // A folder placed into one of its own below closes a circle: of the placings in it, the latest does not hold – here,
     // simply the placing found last in the order of identities, the same on every device. OPEN: by timestamp.
     let ids: Vec<StreamId> = folders.keys().cloned().collect();
