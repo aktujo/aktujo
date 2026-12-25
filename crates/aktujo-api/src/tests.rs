@@ -164,6 +164,55 @@ async fn the_archive_through_the_api() {
 }
 
 #[tokio::test]
+async fn many_changes_in_one_request() {
+    let router = server();
+    let (_, space) = call(&router, "POST", "/api/v1/spaces", Some(json!({"name": "Home"}))).await;
+    let space = format!("/api/v1/spaces/{}", space["id"].as_str().unwrap());
+    let mut ids = Vec::new();
+    for name in ["a", "b", "c"] {
+        let (status, added) = upload(&router, &format!("{space}/documents?name={name}.txt"), name.as_bytes()).await;
+        assert!(status.is_success(), "{added}");
+        ids.push(added["document"].as_str().unwrap_or_else(|| panic!("{added}")).to_owned());
+    }
+    let (_, folder) = call(&router, "POST", &format!("{space}/folders"), Some(json!({"name": "Band"}))).await;
+    let changes = format!("{space}/changes");
+    let make = |changes: Value| Some(json!({ "changes": changes }));
+    let (status, changed) = call(
+        &router,
+        "POST",
+        &changes,
+        make(json!([
+            {"documents": ids, "change": {"type": "owner", "value": "space"}},
+            {"documents": ids, "change": {"type": "audience", "value": {"grants": [{"to": "space"}]}}},
+            {"documents": ids[..2], "change": {"type": "file", "value": folder["id"]}},
+            {"documents": [ids[0]], "change": {"type": "title", "value": "Flute"}},
+            {"documents": [ids[0]], "change": {"type": "field", "value": {"key": "copies", "value": {"type": "number", "value": "3"}}}},
+            {"documents": [ids[2]], "change": {"type": "trash"}}
+        ])),
+    )
+    .await;
+    assert_eq!((status, changed["documents"].as_array().map(Vec::len)), (StatusCode::OK, Some(3)), "{changed}");
+    let (_, first) = call(&router, "GET", &format!("{space}/documents/{}", ids[0]), None).await;
+    assert_eq!((&first["title"], &first["owner"]), (&json!("Flute"), &json!("space")));
+    assert_eq!((&first["folders"][0]["name"], &first["fields"][0]["key"]), (&json!("Band"), &json!("copies")));
+    assert_eq!(first["audience"]["grants"].as_array().unwrap().len(), 1);
+    let again = make(json!([{"documents": ids, "change": {"type": "owner", "value": "space"}}]));
+    assert_eq!(call(&router, "POST", &changes, again).await.1, json!({"documents": []}));
+
+    // One is refused: none is made, and the answer names it.
+    let refused = make(json!([{"documents": ids[..2], "change": {"type": "title", "value": "Oboe"}},
+        {"documents": [ids[1]], "change": {"type": "kind", "value": "nothing"}}]));
+    let (status, problem) = call(&router, "POST", &changes, refused).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(problem["error"].as_str().unwrap().contains(&ids[1]), "{problem}");
+    let (_, first) = call(&router, "GET", &format!("{space}/documents/{}", ids[0]), None).await;
+    assert_eq!(first["title"], "Flute");
+    let many = vec![ids[0].clone(); CHANGES_MAX + 1];
+    let many = make(json!([{"documents": many, "change": {"type": "trash"}}]));
+    assert_eq!(call(&router, "POST", &changes, many).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
 async fn other_hosts_and_other_sites_are_refused() {
     let router = server();
     let rebound = Request::get("/api/v1/spaces").header(header::HOST, "evil.example:8071").body(Body::empty()).unwrap();
@@ -198,6 +247,7 @@ fn the_description_names_every_route() {
         "/api/v1/spaces/{space}/kinds/{kind}",
         "/api/v1/spaces/{space}/kind-import",
         "/api/v1/watches",
+        "/api/v1/spaces/{space}/changes",
         "/api/v1/spaces/{space}/documents/{document}/fields/{key}",
     ] {
         assert!(description.contains(path), "{path}");

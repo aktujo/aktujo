@@ -23,15 +23,13 @@ use std::{
 
 use aktujo_core::{
     AccessError, DomainError, OriginalEvent, PERSON_KINDS, PersonEvent, SPACE_KINDS, SpaceEvent, device_name,
-    space_name, title, title_of_file,
+    space_name, title_of_file,
 };
-use aktujo_doc::{
-    DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Origin, Original, Skipped, ValueError,
-};
+use aktujo_doc::{DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Original, Skipped, ValueError};
 use kernoid_base::log::{DeviceId, Hlc, Log};
 use kernoid_blob::{BlobError, Blobs, FolderBlobs, MemoryBlobs};
-use kernoid_crypt::RecoveryCode;
 pub use kernoid_crypt::stream::{PersonId, StreamId};
+use kernoid_crypt::{RecoveryCode, stream::Roster};
 use kernoid_spaces::{
     SyncError, now_ms,
     store::Store as EventStore,
@@ -50,6 +48,7 @@ mod access;
 mod acting;
 mod catalog;
 mod changes;
+mod changing;
 mod courier;
 mod exporting;
 mod folders;
@@ -82,6 +81,7 @@ pub use catalog::{
     Catalog, Choice, DEFAULT_SOURCE, Entry, ListedKind, OFFICIAL_AUTHOR, Origin as TemplateOrigin, Plan, Planned,
     Source, SourceInfo, Standing, Step, Template, fetch_catalog, fetch_template, source_url, template_of_file,
 };
+pub use changing::{Change, Refused};
 pub use courier::fetching;
 pub use exporting::{Exported, Folder, Sink, Zip, export, export_from, export_name, export_person};
 pub use folders::FolderView;
@@ -817,8 +817,37 @@ impl Workspace {
     /// with the stream's key; a parent taken away makes the stream due for a new generation, so that nothing written
     /// from then on reaches who no longer sees it (`docs/rfc/0009-streams.md`, section 4).
     pub(crate) fn relink(&mut self, space: &SpaceId, stream: &StreamId) -> Result<(), AppError> {
-        let Some(targets) = self.targets(space, stream)? else { return Ok(()) };
+        self.relink_all(space, [stream])
+    }
+
+    /// [`Workspace::relink`] for many streams: the roster is read once.
+    pub(crate) fn relink_all<'a>(
+        &mut self,
+        space: &SpaceId,
+        streams: impl IntoIterator<Item = &'a StreamId>,
+    ) -> Result<(), AppError> {
+        let mut streams = streams.into_iter().peekable();
+        if streams.peek().is_none() {
+            return Ok(());
+        }
+        let space_stream = self.streams.space_stream(space)?;
         let roster = self.streams.roster(space)?;
+        for stream in streams {
+            if let Some(targets) = self.targets_below(space, &space_stream, stream)? {
+                self.link(space, stream, &targets, &roster)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Links a stream below each of `targets` and nowhere else.
+    fn link(
+        &mut self,
+        space: &SpaceId,
+        stream: &StreamId,
+        targets: &BTreeSet<Parent>,
+        roster: &Roster,
+    ) -> Result<(), AppError> {
         let present: BTreeSet<Parent> = self.streams.store().parents(space, stream)?.into_iter().collect();
         for target in targets.difference(&present) {
             match target {
@@ -828,7 +857,7 @@ impl Workspace {
                 Parent::Person(person) => self.streams.share(space, stream, person)?,
             }
         }
-        self.narrow(space, stream, &targets)
+        self.narrow(space, stream, targets)
     }
 
     /// Takes away the parents of a stream that are not among `targets`, and makes it and what is below it due.
@@ -1358,74 +1387,32 @@ impl Workspace {
 
     /// Gives a document a new title.
     pub fn set_title(&mut self, space: &SpaceId, id: &DocumentId, text: &str) -> Result<(), AppError> {
-        let title = title(text)?;
-        if self.document(space, id)?.title == title {
-            return Ok(());
-        }
-        self.write_document(space, &DocumentEvent::DocumentTitle { document: id.clone(), title })
+        self.change_one(space, id, Change::Title(text.to_owned()))
     }
 
     /// Confirms the kind of a document – or that it has none.
     pub fn set_kind(&mut self, space: &SpaceId, id: &DocumentId, kind: Option<&str>) -> Result<(), AppError> {
-        self.document(space, id)?;
-        if let Some(kind) = kind {
-            self.kind(space, kind)?;
-        }
-        let event = DocumentEvent::DocumentKind {
-            document: id.clone(),
-            kind: kind.map(str::to_owned),
-            origin: Origin::Confirmed,
-        };
-        self.write_document(space, &event)
+        self.change_one(space, id, Change::Kind(kind.map(str::to_owned)))
     }
 
     /// Confirms the value of a field; it must fit the field of the document's kind, if it has one.
     pub fn set_field(&mut self, space: &SpaceId, id: &DocumentId, key: &str, value: Value) -> Result<(), AppError> {
-        let key = key.trim();
-        if key.is_empty() {
-            return Err(AppError::NotFound("a field needs a key".into()));
-        }
-        let document = self.document(space, id)?;
-        let kind = document.kind.as_ref().or(document.kind_suggestion.as_ref().map(|s| &s.kind));
-        match kind.and_then(|kind| self.view(space).ok()?.kinds.get(kind)) {
-            Some(kind) => kind.check_value(key, &value)?,
-            None => value.check()?,
-        }
-        let event = DocumentEvent::DocumentField {
-            document: id.clone(),
-            key: key.to_owned(),
-            value,
-            origin: Origin::Confirmed,
-        };
-        self.write_document(space, &event)
+        self.change_one(space, id, Change::Field { key: key.to_owned(), value })
     }
 
     /// Empties a field: its confirmed value and its suggestion.
     pub fn clear_field(&mut self, space: &SpaceId, id: &DocumentId, key: &str) -> Result<(), AppError> {
-        if !self.document(space, id)?.fields.contains_key(key) {
-            return Ok(());
-        }
-        self.write_document(space, &DocumentEvent::DocumentFieldCleared { document: id.clone(), key: key.to_owned() })
+        self.change_one(space, id, Change::ClearField(key.to_owned()))
     }
 
     /// Puts a document in the bin – nothing is deleted. Not while it is locked.
     pub fn trash(&mut self, space: &SpaceId, id: &DocumentId) -> Result<(), AppError> {
-        let document = self.document(space, id)?;
-        if document.trashed {
-            return Ok(());
-        }
-        if document.is_locked() {
-            return Err(AppError::NotAllowed("a locked document does not go into the bin".into()));
-        }
-        self.write_document(space, &DocumentEvent::DocumentTrashed { document: id.clone() })
+        self.change_one(space, id, Change::Trash)
     }
 
     /// Takes a document out of the bin.
     pub fn restore(&mut self, space: &SpaceId, id: &DocumentId) -> Result<(), AppError> {
-        if !self.document(space, id)?.trashed {
-            return Ok(());
-        }
-        self.write_document(space, &DocumentEvent::DocumentRestored { document: id.clone() })
+        self.change_one(space, id, Change::Restore)
     }
 
     // Sync and sharing

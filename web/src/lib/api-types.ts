@@ -208,6 +208,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Changes many documents at once – all of the changes or none: if one is refused, nothing is written, and the error
+         *     names its document.
+         */
+        post: operations["change_documents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/combine": {
         parameters: {
             query?: never;
@@ -1290,6 +1310,76 @@ export interface components {
             sources: components["schemas"]["ReadSource"][];
             /** @description Their templates. */
             templates: components["schemas"]["TemplateListing"][];
+        };
+        /** @description The same change of some documents. */
+        ChangeOf: {
+            /** @description What changes. */
+            change: components["schemas"]["ChangeView"];
+            /** @description The documents. */
+            documents: string[];
+        };
+        /** @description A change of a document. */
+        ChangeView: {
+            /** @enum {string} */
+            type: "title";
+            /** @description A new title. */
+            value: string;
+        } | {
+            /** @enum {string} */
+            type: "kind";
+            /** @description The identity of the kind a person confirms; none: the document has no kind. */
+            value: string | null;
+        } | {
+            /** @enum {string} */
+            type: "field";
+            /** @description The value of a field a person confirms. */
+            value: {
+                /** @description The key of the field. */
+                key: string;
+                /** @description The value; it must fit the field of the document's kind. */
+                value: components["schemas"]["ValueView"];
+            };
+        } | {
+            /** @enum {string} */
+            type: "clear_field";
+            /** @description The key of a field to empty. */
+            value: string;
+        } | {
+            /** @enum {string} */
+            type: "audience";
+            /** @description Whom it is shown to besides its owner; no grants – private. */
+            value: components["schemas"]["AudienceView"];
+        } | {
+            /** @enum {string} */
+            type: "owner";
+            /** @description The new owner: `space` or a person's identity. */
+            value: string;
+        } | {
+            /** @enum {string} */
+            type: "file";
+            /** @description The folder to file it into. */
+            value: string;
+        } | {
+            /** @enum {string} */
+            type: "unfile";
+            /** @description The folder to take it out of. */
+            value: string;
+        } | {
+            /** @enum {string} */
+            type: "trash";
+        } | {
+            /** @enum {string} */
+            type: "restore";
+        };
+        /** @description What was changed. */
+        Changed: {
+            /** @description The documents that are not as they were; one that was as it should be already is not named. */
+            documents: string[];
+        };
+        /** @description Changes to make at once. */
+        Changes: {
+            /** @description The changes, in their order; at most 200, each counted for each of its documents. */
+            changes: components["schemas"]["ChangeOf"][];
         };
         /**
          * @description What to do with a kind of a template.
@@ -2876,6 +2966,65 @@ export interface operations {
                 };
             };
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_documents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Changes"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Changed"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too many changes */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

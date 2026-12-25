@@ -38,6 +38,7 @@ post /api/v1/spaces
 post /api/v1/spaces/{space}/accounts
 post /api/v1/spaces/{space}/catalog/plan
 post /api/v1/spaces/{space}/catalog/take
+post /api/v1/spaces/{space}/changes
 post /api/v1/spaces/{space}/combine
 post /api/v1/spaces/{space}/documents
 post /api/v1/spaces/{space}/documents/{document}/folders

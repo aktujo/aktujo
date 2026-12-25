@@ -30,7 +30,8 @@ use serde::Deserialize;
 use utoipa::OpenApi;
 
 use aktujo_sdk::{
-    Acting, AppError, DocumentId, NewFile, Persons, ReadState, Reader, SpaceId, Syncer, Watcher, Worker, Workspace,
+    Acting, AppError, DocumentId, NewFile, Persons, ReadState, Reader, Refused, SpaceId, Syncer, Watcher, Worker,
+    Workspace,
 };
 
 mod access;
@@ -47,6 +48,10 @@ pub use views::*;
 
 /// The largest file taken in one request.
 pub const UPLOAD_MAX: usize = 256 * 1024 * 1024;
+
+/// The most changes made in one request: nobody else gets at the workspace meanwhile, and each is an event brought to
+/// the relay on its own.
+pub const CHANGES_MAX: usize = 200;
 
 /// The description of the API in OpenAPI.
 #[derive(Debug, OpenApi)]
@@ -163,6 +168,13 @@ impl From<AppError> for ApiError {
             | AppError::KeyMissing(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         ApiError(status, error.to_string())
+    }
+}
+
+impl From<Refused> for ApiError {
+    fn from(refused: Refused) -> Self {
+        let said = refused.to_string();
+        ApiError(ApiError::from(refused.error).0, said)
     }
 }
 

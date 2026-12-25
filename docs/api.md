@@ -54,6 +54,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | POST, DELETE | `D/folders`, `D/folders/{folder}` | files the document into a folder (`{"folder"}`), takes it out |
 | PUT | `D/owner` | gives it to the space or a person: `{"owner": "space" \| "<person>"}` |
 | PUT | `D/audience` | whom it is shown to besides its owner: `{"grants": [{"to": "space" \| "person" \| "group", "person", "group", "until"}]}`; no grants – private |
+| POST | `/spaces/{space}/changes` | changes many documents at once, all or none: `{"changes": [{"documents": […], "change": {"type", "value"}}]}`, in this order; `title`, `kind`, `clear_field`, `owner`, `file` and `unfile` (a folder) with a text, `field` with `{"key", "value"}`, `audience` as above, `trash` and `restore` without a value. At most 200 – each change counted for each of its documents –, else `413`. Answers with the documents that changed; an error names the document it is about, and nothing was written |
 | POST, DELETE | `D/locks`, `D/locks/{lock}` | locks the current revision (`{"reason", "new_revisions"}`), lifts a lock |
 | GET | `D/revisions/{revision}` | a revision as its snapshot holds it – the one a lock fixed |
 | POST | `D/purge` | deletes a document from the bin for good, on every device – not while it is locked |

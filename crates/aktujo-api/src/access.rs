@@ -13,11 +13,13 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use utoipa::{OpenApi, ToSchema};
 
 use aktujo_sdk::{
-    Audience, DocumentId, Due, FolderSettings, Leaving, LockRule, Owner, PersonId, Role, SpaceId, SpaceSettings,
-    StreamId, Target, Workspace,
+    Audience, Change, DocumentId, Due, FolderSettings, Leaving, LockRule, Owner, PersonId, Role, SpaceId,
+    SpaceSettings, StreamId, Target, Workspace,
 };
 
-use crate::{Answer, ApiError, DocumentView, Language, Problem, Shared, ValueView, change, ids, not_found, space};
+use crate::{
+    Answer, ApiError, CHANGES_MAX, DocumentView, Language, Problem, Shared, ValueView, change, ids, not_found, space,
+};
 
 /// The description of these routes in OpenAPI.
 #[derive(Debug, OpenApi)]
@@ -34,6 +36,7 @@ use crate::{Answer, ApiError, DocumentView, Language, Problem, Shared, ValueView
         unfile_document,
         set_owner,
         set_audience,
+        change_documents,
         lock,
         unlock,
         revision,
@@ -340,6 +343,79 @@ pub struct FolderChoice {
 pub struct OwnerChange {
     /// `space` or a person's identity.
     pub owner: String,
+}
+
+/// A change of a document.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum ChangeView {
+    /// A new title.
+    Title(String),
+    /// The identity of the kind a person confirms; none: the document has no kind.
+    Kind(Option<String>),
+    /// The value of a field a person confirms.
+    Field {
+        /// The key of the field.
+        key: String,
+        /// The value; it must fit the field of the document's kind.
+        value: ValueView,
+    },
+    /// The key of a field to empty.
+    ClearField(String),
+    /// Whom it is shown to besides its owner; no grants – private.
+    Audience(AudienceView),
+    /// The new owner: `space` or a person's identity.
+    Owner(String),
+    /// The folder to file it into.
+    File(String),
+    /// The folder to take it out of.
+    Unfile(String),
+    /// Into the bin.
+    Trash,
+    /// Out of the bin.
+    Restore,
+}
+
+impl TryFrom<ChangeView> for Change {
+    type Error = ApiError;
+
+    fn try_from(change: ChangeView) -> Result<Self, ApiError> {
+        Ok(match change {
+            ChangeView::Title(title) => Change::Title(title),
+            ChangeView::Kind(kind) => Change::Kind(kind),
+            ChangeView::Field { key, value } => Change::Field { key, value: value.into() },
+            ChangeView::ClearField(key) => Change::ClearField(key),
+            ChangeView::Audience(audience) => Change::Audience(mirror(&audience)?),
+            ChangeView::Owner(new) => Change::Owner(owner(&new)?),
+            ChangeView::File(folder) => Change::File(stream(&folder, "such folder")?),
+            ChangeView::Unfile(folder) => Change::Unfile(stream(&folder, "such folder")?),
+            ChangeView::Trash => Change::Trash,
+            ChangeView::Restore => Change::Restore,
+        })
+    }
+}
+
+/// The same change of some documents.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ChangeOf {
+    /// The documents.
+    pub documents: Vec<String>,
+    /// What changes.
+    pub change: ChangeView,
+}
+
+/// Changes to make at once.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct Changes {
+    /// The changes, in their order; at most 200, each counted for each of its documents.
+    pub changes: Vec<ChangeOf>,
+}
+
+/// What was changed.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct Changed {
+    /// The documents that are not as they were; one that was as it should be already is not named.
+    pub documents: Vec<String>,
 }
 
 /// A new lock.
@@ -716,6 +792,32 @@ async fn set_audience(
 ) -> Answer<DocumentView> {
     let audience: Audience = mirror(&new)?;
     change(&shared, &language, path, |w, s, d| w.set_audience(s, d, audience))
+}
+
+/// Changes many documents at once – all of the changes or none: if one is refused, nothing is written, and the error
+/// names its document.
+#[utoipa::path(post, path = "/api/v1/spaces/{space}/changes", request_body = Changes,
+    params(("space" = String, Path, description = "the space")),
+    responses((status = 200, body = Changed), (status = 403, body = Problem), (status = 404, body = Problem),
+        (status = 413, body = Problem, description = "too many changes"), (status = 422, body = Problem)))]
+async fn change_documents(shared: Shared, Path(s): Path<String>, Json(new): Json<Changes>) -> Answer<Changed> {
+    let space = space(&s)?;
+    if new.changes.iter().map(|change| change.documents.len()).sum::<usize>() > CHANGES_MAX {
+        return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, format!("more than {CHANGES_MAX} changes at once")));
+    }
+    let mut changes = Vec::new();
+    for ChangeOf { documents, change } in new.changes {
+        let change = Change::try_from(change)?;
+        for document in documents {
+            let document = document.trim().parse::<DocumentId>().map_err(|_| not_found("such document"))?;
+            changes.push((document, change.clone()));
+        }
+    }
+    let changed = shared.lock().change(&space, &changes)?;
+    if !changed.is_empty() {
+        shared.changed();
+    }
+    Ok(Json(Changed { documents: changed.iter().map(ToString::to_string).collect() }))
 }
 
 // Locks and purging
@@ -1133,6 +1235,7 @@ pub(crate) fn routes(api: Router) -> Router {
         .route(&format!("{document}/folders/{{folder}}"), delete(unfile_document))
         .route(&format!("{document}/owner"), put(set_owner))
         .route(&format!("{document}/audience"), put(set_audience))
+        .route("/spaces/{space}/changes", post(change_documents))
         .route(&format!("{document}/locks"), post(lock))
         .route(&format!("{document}/locks/{{lock}}"), delete(unlock))
         .route(&format!("{document}/revisions/{{revision}}"), get(revision))

@@ -656,6 +656,82 @@
         }
       }
     },
+    "/api/v1/spaces/{space}/changes": {
+      "post": {
+        "tags": [],
+        "summary": "Changes many documents at once – all of the changes or none: if one is refused, nothing is written, and the error\nnames its document.",
+        "operationId": "change_documents",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Changes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too many changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/spaces/{space}/combine": {
       "post": {
         "tags": [],
@@ -5114,6 +5190,271 @@
               "$ref": "#/components/schemas/TemplateListing"
             },
             "description": "Their templates."
+          }
+        }
+      },
+      "ChangeOf": {
+        "type": "object",
+        "description": "The same change of some documents.",
+        "required": [
+          "documents",
+          "change"
+        ],
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/ChangeView",
+            "description": "What changes."
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The documents."
+          }
+        }
+      },
+      "ChangeView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A new title.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "title"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "A new title."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The identity of the kind a person confirms; none: the document has no kind.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "kind"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The identity of the kind a person confirms; none: the document has no kind."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The value of a field a person confirms.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "field"
+                ]
+              },
+              "value": {
+                "type": "object",
+                "description": "The value of a field a person confirms.",
+                "required": [
+                  "key",
+                  "value"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key of the field."
+                  },
+                  "value": {
+                    "$ref": "#/components/schemas/ValueView",
+                    "description": "The value; it must fit the field of the document's kind."
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The key of a field to empty.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "clear_field"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "The key of a field to empty."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Whom it is shown to besides its owner; no grants – private.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "audience"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/AudienceView",
+                "description": "Whom it is shown to besides its owner; no grants – private."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The new owner: `space` or a person's identity.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "owner"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "The new owner: `space` or a person's identity."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The folder to file it into.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "file"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "The folder to file it into."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The folder to take it out of.",
+            "required": [
+              "value",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "unfile"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "The folder to take it out of."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Into the bin.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "trash"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Out of the bin.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "restore"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A change of a document."
+      },
+      "Changed": {
+        "type": "object",
+        "description": "What was changed.",
+        "required": [
+          "documents"
+        ],
+        "properties": {
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The documents that are not as they were; one that was as it should be already is not named."
+          }
+        }
+      },
+      "Changes": {
+        "type": "object",
+        "description": "Changes to make at once.",
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangeOf"
+            },
+            "description": "The changes, in their order; at most 200, each counted for each of its documents."
           }
         }
       },

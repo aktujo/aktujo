@@ -22,7 +22,7 @@ use kernoid_spaces::{
 };
 
 use crate::{
-    AppError, DocumentId, FolderView, Sha256Hash, SpaceId, StreamId, Workspace,
+    AppError, Change, DocumentId, FolderView, Sha256Hash, SpaceId, StreamId, Workspace,
     access::{Access, Author},
 };
 
@@ -58,7 +58,7 @@ fn owner_at(owners: &OwnerHistory, document: &DocumentId, at: &Hlc) -> Option<Ow
 }
 
 /// Whether a document may change from `current` to `new` by the author of an event.
-fn may_give(access: &Access, current: &Owner, new: &Owner, author: &Author) -> Result<(), String> {
+pub(crate) fn may_give(access: &Access, current: &Owner, new: &Owner, author: &Author) -> Result<(), String> {
     match (current, new) {
         (Owner::Person(person), Owner::Space) if author.is(person) => Ok(()),
         // A person who left: whoever removed them hands their documents on.
@@ -591,11 +591,10 @@ impl Workspace {
 
     // Owners and audiences
 
-    /// Whether this device may change the audience of a document.
-    pub(crate) fn may_change_audience(&self, space: &SpaceId, document: &DocumentId) -> Result<(), AppError> {
-        let owner = self.document(space, document)?.owner.clone();
+    /// Whether this device may change the audience of a document of `owner`.
+    pub(crate) fn may_show(&self, space: &SpaceId, owner: &Owner) -> Result<(), AppError> {
         match owner {
-            Owner::Person(person) if person == self.me(space)? => Ok(()),
+            Owner::Person(person) if *person == self.me(space)? => Ok(()),
             Owner::Person(_) => Err(AppError::NotAllowed("only its owner shows a person's document to others".into())),
             Owner::Space => self.may(space, Right::Share),
         }
@@ -604,34 +603,13 @@ impl Workspace {
     /// Gives a document a new owner: a person gives its own to the space; a member with `members` gives one of the
     /// space to a person – unless the space owns everything. Not part of a revision; allowed on locked documents.
     pub fn set_owner(&mut self, space: &SpaceId, document: &DocumentId, owner: Owner) -> Result<(), AppError> {
-        let current = self.document(space, document)?.owner.clone();
-        if current == owner {
-            return Ok(());
-        }
-        let view = self.view(space)?;
-        may_give(&view.access, &current, &owner, &self.author(space)?).map_err(AppError::NotAllowed)?;
-        let audience = self.document(space, document)?.audience.clone();
-        check_audience(&view.access.settings(), &owner, &audience)?;
-        self.write_document(space, &DocumentEvent::DocumentOwner { document: document.clone(), owner })?;
-        let stream = self.stream_of(space, document)?;
-        self.relink(space, &stream)
+        self.change_one(space, document, Change::Owner(owner))
     }
 
     /// Shows a document to whom `audience` says, besides its owner – making it smaller says what cannot be taken back:
     /// what someone read, they may have kept. Its owner, or `share` for a document of the space.
     pub fn set_audience(&mut self, space: &SpaceId, document: &DocumentId, audience: Audience) -> Result<(), AppError> {
-        audience.check()?;
-        let doc = self.document(space, document)?;
-        if doc.audience == audience {
-            return Ok(());
-        }
-        let owner = doc.owner.clone();
-        self.may_write(space)?;
-        self.may_change_audience(space, document)?;
-        check_audience(&self.settings(space)?, &owner, &audience)?;
-        self.write_document(space, &DocumentEvent::DocumentAudience { document: document.clone(), audience })?;
-        let stream = self.stream_of(space, document)?;
-        self.relink(space, &stream)
+        self.change_one(space, document, Change::Audience(audience))
     }
 
     // Guest links

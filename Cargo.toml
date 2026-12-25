@@ -104,3 +104,25 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.tract-onnx]
 opt-level = 3
+
+# Post-quantum signatures and keys: unoptimised, founding a space takes seconds – in every test.
+[profile.dev.package.cmov]
+opt-level = 3
+[profile.dev.package.ctutils]
+opt-level = 3
+[profile.dev.package.hybrid-array]
+opt-level = 3
+[profile.dev.package.keccak]
+opt-level = 3
+[profile.dev.package.ml-dsa]
+opt-level = 3
+[profile.dev.package.ml-kem]
+opt-level = 3
+[profile.dev.package.module-lattice]
+opt-level = 3
+[profile.dev.package.sha3]
+opt-level = 3
+[profile.dev.package.shake]
+opt-level = 3
+[profile.dev.package.zeroize]
+opt-level = 3

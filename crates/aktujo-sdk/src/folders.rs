@@ -11,13 +11,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use aktujo_core::{FOLDER_KINDS, FolderEvent, FolderSettings, Owner, Right, To, access::name};
-use aktujo_doc::{DocumentEvent, Documents, Origin, Source};
+use aktujo_core::{Audience, FOLDER_KINDS, FolderEvent, FolderSettings, Owner, Right, To, access::name};
+use aktujo_doc::Documents;
 use kernoid_base::log::{EventHash, Log};
-use kernoid_spaces::{now_ms, store::streams::Parent};
+use kernoid_spaces::store::streams::Parent;
 
 use crate::{
-    AppError, DocumentId, SpaceId, StreamId, Workspace,
+    AppError, Change, DocumentId, SpaceId, StreamId, Workspace,
     access::{Access, Author},
     sharing,
 };
@@ -59,6 +59,10 @@ pub(crate) fn fold(
     refused: &mut Vec<(EventHash, String)>,
 ) -> Option<FolderView> {
     let Around { access, documents, by_stream, today } = *around;
+    let widens = |folder: &FolderView, stream: &StreamId| {
+        let document = by_stream.get(stream).and_then(|id| documents.get(id));
+        widens(folder, document.map(|document| &document.audience), today)
+    };
     let mut folder: Option<FolderView> = None;
     let mut removed = false;
     for (hash, event) in log.ordered() {
@@ -110,12 +114,12 @@ pub(crate) fn fold(
                 f.folders.remove(&folder);
             }),
             FolderEvent::FolderRemoved => check(f, Right::Share).map(|()| removed = true),
-            FolderEvent::DocumentFiled { document } if !widens(f, documents, by_stream, &document, today) => {
+            FolderEvent::DocumentFiled { document } if !widens(f, &document) => {
                 access.may_at(&author, Right::Write).map(|()| {
                     f.documents.insert(document);
                 })
             }
-            FolderEvent::DocumentUnfiled { document } if !widens(f, documents, by_stream, &document, today) => {
+            FolderEvent::DocumentUnfiled { document } if !widens(f, &document) => {
                 access.may_at(&author, Right::Write).map(|()| {
                     f.documents.remove(&document);
                 })
@@ -158,15 +162,10 @@ pub(crate) fn untangle(mut folders: BTreeMap<StreamId, FolderView>) -> BTreeMap<
     folders
 }
 
-/// Whether filing a document into a folder shows it to anyone new: unless both are shown to the space.
-fn widens(
-    folder: &FolderView,
-    documents: &Documents,
-    by_stream: &BTreeMap<StreamId, DocumentId>,
-    document: &StreamId,
-    today: &str,
-) -> bool {
-    let shown = by_stream.get(document).and_then(|id| documents.get(id)).is_some_and(|d| d.audience.shows_space(today));
+/// Whether filing a document of `audience` – none: one this device cannot open – into a folder shows it to anyone new:
+/// unless both are shown to the space.
+pub(crate) fn widens(folder: &FolderView, audience: Option<&Audience>, today: &str) -> bool {
+    let shown = audience.is_some_and(|audience| audience.shows_space(today));
     let only_space = folder.settings.audience.holding(today).all(|to| *to == To::Space)
         && folder.settings.audience.shows_space(today);
     !(shown && only_space && folder.owner == Owner::Space)
@@ -285,7 +284,7 @@ impl Workspace {
     }
 
     /// Whether this device may change a folder: its owner, or `share` for one of the space.
-    fn may_change_folder(&self, space: &SpaceId, folder: &StreamId) -> Result<(), AppError> {
+    pub(crate) fn may_change_folder(&self, space: &SpaceId, folder: &StreamId) -> Result<(), AppError> {
         let owner = self.folder(space, folder)?.owner.clone();
         match owner {
             Owner::Person(person) if person == self.me(space)? => self.may_write(space),
@@ -351,64 +350,19 @@ impl Workspace {
             }
         }
         self.refresh(space)?;
-        for stream in held {
-            self.relink(space, &stream)?;
-        }
-        Ok(())
+        self.relink_all(space, &held)
     }
 
     /// Files a document into a folder: whoever sees the folder sees the document from now on. Unless both are shown to
     /// the space, it needs the right to widen the document's audience and to change the folder. A kind the folder
     /// suggests is suggested for the document, if it has none.
     pub fn file(&mut self, space: &SpaceId, document: &DocumentId, folder: &StreamId) -> Result<(), AppError> {
-        let stream = self.stream_of(space, document)?;
-        let target = self.folder(space, folder)?.clone();
-        if target.documents.contains(&stream) {
-            return Ok(());
-        }
-        self.may_write(space)?;
-        let today = aktujo_core::day_of(now_ms());
-        let view = self.view(space)?;
-        if widens(&target, &view.documents, &view.by_stream, &stream, &today) {
-            self.may_change_folder(space, folder)?;
-            self.may_change_audience(space, document)?;
-        }
-        self.put(space, folder, &FolderEvent::DocumentFiled { document: stream.clone() })?;
-        self.refresh(space)?;
-        self.relink(space, &stream)?;
-        let doc = self.document(space, document)?;
-        if let Some(kind) = target.settings.default_kind
-            && doc.kind.is_none()
-            && doc.kind_suggestion.is_none()
-            && self.kind(space, &kind).is_ok()
-        {
-            let event = DocumentEvent::DocumentKind {
-                document: document.clone(),
-                kind: Some(kind),
-                origin: Origin::Suggested { source: Source::Rule { name: format!("folder {}", target.name) } },
-            };
-            self.write_document(space, &event)?;
-        }
-        Ok(())
+        self.change_one(space, document, Change::File(folder.clone()))
     }
 
     /// Takes a document out of a folder: who saw it only through the folder gets nothing new of it from now on.
     pub fn unfile(&mut self, space: &SpaceId, document: &DocumentId, folder: &StreamId) -> Result<(), AppError> {
-        let stream = self.stream_of(space, document)?;
-        let target = self.folder(space, folder)?.clone();
-        if !target.documents.contains(&stream) {
-            return Ok(());
-        }
-        self.may_write(space)?;
-        let view = self.view(space)?;
-        if widens(&target, &view.documents, &view.by_stream, &stream, &aktujo_core::day_of(now_ms()))
-            && self.may_change_folder(space, folder).is_err()
-        {
-            self.may_change_audience(space, document)?;
-        }
-        self.put(space, folder, &FolderEvent::DocumentUnfiled { document: stream.clone() })?;
-        self.refresh(space)?;
-        self.relink(space, &stream)
+        self.change_one(space, document, Change::Unfile(folder.clone()))
     }
 
     /// Places a folder into another: whoever sees the one above sees it, and all it holds. A placing that would close

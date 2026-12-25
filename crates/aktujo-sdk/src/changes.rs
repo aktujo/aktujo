@@ -426,7 +426,7 @@ impl Workspace {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use kernoid_spaces::store::streams::Parent;
 
     use aktujo_core::{Audience, FolderSettings, Grant, Owner, To};
@@ -481,10 +481,10 @@ mod tests {
     }
 
     /// Numbers that look random and are the same every time.
-    struct Dice(u64);
+    pub(crate) struct Dice(pub(crate) u64);
 
     impl Dice {
-        fn below(&mut self, n: usize) -> usize {
+        pub(crate) fn below(&mut self, n: usize) -> usize {
             self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             usize::try_from((self.0 >> 33) % n as u64).unwrap()
         }
@@ -557,7 +557,7 @@ mod tests {
     }
 
     /// A server with a space of an admin, Ada, and a user, Bob.
-    fn server() -> (Workspace, SpaceId, PersonId, PersonId) {
+    pub(crate) fn server() -> (Workspace, SpaceId, PersonId, PersonId) {
         let relay = aktujo_test_relay::start();
         let store = Box::new(Store::in_memory().unwrap());
         let mut server = Workspace::on_server(store, default_transport(), "server").unwrap();
@@ -567,7 +567,7 @@ mod tests {
         (server, space, ada, bob)
     }
 
-    fn acting<'a>(w: &'a mut Workspace, space: &SpaceId, person: &PersonId) -> Acting<&'a mut Workspace> {
+    pub(crate) fn acting<'a>(w: &'a mut Workspace, space: &SpaceId, person: &PersonId) -> Acting<&'a mut Workspace> {
         Acting::new(w, Some(Persons::from([(space.clone(), person.clone())])))
     }
 

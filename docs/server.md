@@ -139,6 +139,11 @@ everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cann
   settings, kinds or persons goes through all of the space again: 110 ms with 2,000 documents. Over HTTP with PostgreSQL
   that is not measured again yet; before, with 600 small files in a space, one person waited up to a quarter of a second
   for an upload. Scans, OCR and tens of thousands of documents are not measured (OPEN).
+- **Many changes at once** (`POST …/changes`) are checked together and the space is folded once, but every one is still
+  an event signed and brought to the relay on its own, while nobody else gets at the organisation: 60 documents took
+  0.3 to 0.7 s in most rounds, against 0.35 to 1 s one by one (1,000 documents in the space, everything in memory, a
+  relay over HTTP on the same busy Mac; single rounds took up to 1.4 s). Hence at most 200 in a request. Bringing many
+  events in one request is a wish to kernoid.
 - **Object storage that hangs or is away** holds up only who needs a file from it; everything else goes on, and what was
   read from a document is found again once it is back. Two things still wait for it with everyone else (OPEN): locking a
   document with some hundred versions, and a link to exactly the present state of a folder with some hundred documents –
