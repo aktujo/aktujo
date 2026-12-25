@@ -71,7 +71,7 @@ jobs:
           timeout 60 sh -c 'until docker exec postgres pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
           echo "AKTUJO_TEST_POSTGRES=postgres://postgres@127.0.0.1:5433/postgres" >> "$GITHUB_ENV"
       # The tests of syncing start kernoid's relay themselves, in memory (crates/aktujo-test-relay).
-      - run: cargo test --locked --all-features
+      - run: cargo test --locked --all-features --no-fail-fast
       - name: aktujo-minimal – without scanning and OCR
         run: |
           cargo test --locked -p aktujo-sdk
