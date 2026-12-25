@@ -17,6 +17,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     ops::DerefMut,
+    ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -25,7 +26,7 @@ use aktujo_core::{
     AccessError, DomainError, OriginalEvent, PERSON_KINDS, PersonEvent, SPACE_KINDS, SpaceEvent, device_name,
     space_name, title_of_file,
 };
-use aktujo_doc::{DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Original, Skipped, ValueError};
+use aktujo_doc::{DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Skipped, ValueError};
 use kernoid_base::log::{DeviceId, Hlc, Log};
 use kernoid_blob::{BlobError, Blobs, FolderBlobs, MemoryBlobs};
 pub use kernoid_crypt::stream::{PersonId, StreamId};
@@ -34,7 +35,7 @@ use kernoid_spaces::{
     SyncError, now_ms,
     store::Store as EventStore,
     store::streams::{Parent, StreamBackend},
-    streams::Streams,
+    streams::{PART, Streams},
     transport::Transport,
 };
 use serde::{Deserialize, Serialize};
@@ -73,8 +74,8 @@ pub use aktujo_core::{
     Role, SERVER, Scope, Shows, Since, SpaceSettings, To, USER, kind_id,
 };
 pub use aktujo_doc::{
-    Conflict, Document, DocumentId, FieldDef, FieldType, Find, Held, Kind, Lock, Reading, Revision, TemplateRef, Value,
-    Version, Weighted,
+    Conflict, Document, DocumentId, FieldDef, FieldType, Find, Held, Kind, Lock, Original, Reading, Revision,
+    TemplateRef, Value, Version, Weighted,
 };
 pub use aktujo_extract::{Extraction, Line, Method, Page};
 pub use catalog::{
@@ -1081,16 +1082,14 @@ impl Workspace {
         if !self.courier.as_ref().is_some_and(|courier| courier.is_fetching()) {
             return Ok(Some(self.streams.original(space, stream, parts)?));
         }
-        // Each part by itself, so that all that are missing are asked for at once.
-        let mut whole = Ok(Vec::new());
-        for part in parts {
-            match (&mut whole, self.streams.original(space, stream, std::slice::from_ref(part))) {
-                (Ok(whole), Ok(bytes)) => whole.extend(bytes),
-                (Ok(_), Err(error)) => whole = Err(error),
-                (Err(_), _) => {}
-            }
-        }
-        Ok(Some(whole?))
+        Ok(Some(self.each_part(space, stream, parts)?.concat()))
+    }
+
+    /// Parts of an original, each by itself, so that all that are missing are asked for at once.
+    fn each_part(&self, space: &SpaceId, stream: &StreamId, parts: &[Sha256Hash]) -> Result<Vec<Vec<u8>>, SyncError> {
+        let read: Vec<_> =
+            parts.iter().map(|part| self.streams.original(space, stream, std::slice::from_ref(part))).collect();
+        read.into_iter().collect()
     }
 
     /// Where an original is, if a space whoever asks sees names it.
@@ -1254,6 +1253,35 @@ impl Workspace {
     /// The bytes of an original – from this device, or fetched from the relay.
     pub fn original(&self, hash: &Sha256Hash) -> Result<Vec<u8>, AppError> {
         self.original_bytes(hash)?.ok_or_else(|| AppError::NotFound(format!("no original {hash}")))
+    }
+
+    /// Some of the bytes of an original, cut where it ends: only the parts they are in are read, or fetched from the
+    /// relay – an original is sealed in parts of [`PART`] bytes, each of which opens only as a whole.
+    pub fn original_range(&self, original: &Original, range: Range<u64>) -> Result<Vec<u8>, AppError> {
+        let cut = |bytes: Vec<u8>, range: Range<u64>| {
+            let at = |n: u64| usize::try_from(n).map_or(bytes.len(), |n| n.min(bytes.len()));
+            let (start, end) = (at(range.start), at(range.end));
+            bytes[start.min(end)..end].to_vec()
+        };
+        let part = PART as u64;
+        let (start, end) = (range.start, range.end.min(original.size));
+        if let Some((space, stream, parts)) = self.place_of(&original.hash)
+            && start < end
+            && parts.len() as u64 == original.size.div_ceil(part)
+        {
+            // Both below the number of parts, which is in memory.
+            let (first, last) = ((start / part) as usize, ((end - 1) / part) as usize);
+            let read = self.each_part(space, stream, &parts[first..=last])?;
+            // Whether it is in parts as this program makes them, only the event of whoever brought it says.
+            let as_made = |(n, bytes): (usize, &Vec<u8>)| {
+                bytes.len() as u64 == part.min(original.size - (first + n) as u64 * part)
+            };
+            if read.iter().enumerate().all(as_made) {
+                let before = first as u64 * part;
+                return Ok(cut(read.concat(), start - before..end - before));
+            }
+        }
+        Ok(cut(self.original(&original.hash)?, range))
     }
 
     /// Adds a file as a new document, titled after its name, as the space and its settings say. The same bytes twice

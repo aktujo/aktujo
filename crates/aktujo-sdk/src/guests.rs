@@ -179,13 +179,25 @@ impl Workspace {
         document: usize,
         version: usize,
     ) -> Result<(GuestFile, Vec<u8>, bool), GuestError> {
+        let (original, download) = self.guest_original(id, secret, pass, document, version)?;
+        let bytes = self.original(&original.hash)?;
+        Ok((GuestFile { name: original.name, media_type: original.media_type, size: original.size }, bytes, download))
+    }
+
+    /// As [`Workspace::guest_file`], without the bytes: they are read with [`Workspace::original`] or
+    /// [`Workspace::original_range`]. And whether the guest may download it.
+    pub fn guest_original(
+        &self,
+        id: &str,
+        secret: &str,
+        pass: Pass<'_>,
+        document: usize,
+        version: usize,
+    ) -> Result<(Original, bool), GuestError> {
         let (space, link) = self.guest_link(id, secret, pass)?;
         let (_, revisions) = shown(self, &space, &link).map_err(|_| GuestError::Gone)?;
         let original = revisions.get(document).and_then(|r| r.versions.get(version)).ok_or(GuestError::Gone)?;
-        let bytes = self.original(&original.hash)?;
-        let file =
-            GuestFile { name: original.name.clone(), media_type: original.media_type.clone(), size: original.size };
-        Ok((file, bytes, link.link.download))
+        Ok((original.clone(), link.link.download))
     }
 }
 

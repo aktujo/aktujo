@@ -126,3 +126,9 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.zeroize]
 opt-level = 3
+
+# Sealing files – generic, so compiled in kernoid-crypt – and their hashes: unoptimised, some MiB take seconds.
+[profile.dev.package.kernoid-crypt]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3

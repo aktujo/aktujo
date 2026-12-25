@@ -2375,7 +2375,7 @@
     "/api/v1/spaces/{space}/documents/{document}/versions/{number}/file": {
       "get": {
         "tags": [],
-        "summary": "The file of a version, with its media type.",
+        "summary": "The file of a version, with its media type – all of it, or the bytes a header `Range` asks for (one range).",
         "operationId": "original",
         "parameters": [
           {
@@ -2431,6 +2431,21 @@
               }
             }
           },
+          "206": {
+            "description": "the bytes asked for",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2439,6 +2454,9 @@
                 }
               }
             }
+          },
+          "416": {
+            "description": "the file ends before the bytes asked for"
           }
         }
       }

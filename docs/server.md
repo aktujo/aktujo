@@ -149,5 +149,8 @@ everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cann
   document with some hundred versions, and a link to exactly the present state of a folder with some hundred documents –
   their snapshots are larger than the 64 KiB that stay in the database. Each request that waits keeps a thread of the
   server.
+- **Jumping in a large file** (`Range`) reads only the parts the bytes are in, but a part opens only as a whole and is 16 MiB:
+  a jump in a file of 100 MiB took some 50 ms, all of it 300 ms (in memory, a relay over HTTP on the same Mac). What is
+  asked for is read before the answer begins, also when a player asks for everything up to the end.
 - **After a crash** the server waits up to a minute before it starts: the lease of the one before has to run out.
 - A space founded right before a crash may be left without anyone in it (OPEN).

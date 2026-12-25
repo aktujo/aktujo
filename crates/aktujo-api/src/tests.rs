@@ -164,6 +164,40 @@ async fn the_archive_through_the_api() {
 }
 
 #[tokio::test]
+async fn some_bytes_of_a_file() {
+    let router = server();
+    let (_, space) = call(&router, "POST", "/api/v1/spaces", Some(json!({"name": "Home"}))).await;
+    let documents = format!("/api/v1/spaces/{}/documents", space["id"].as_str().unwrap());
+    let (_, added) = upload(&router, &format!("{documents}?name=lease.pdf"), b"0123456789").await;
+    let file = format!("{documents}/{}/versions/1/file", added["document"].as_str().unwrap());
+    let ask = async |given: &[(header::HeaderName, &str)]| {
+        let request = given.iter().fold(request("GET", &file), |request, (name, value)| request.header(name, *value));
+        send(&router, request.body(Body::empty()).unwrap()).await
+    };
+    let (status, headers, bytes) = ask(&[]).await;
+    assert_eq!((status, bytes.as_slice()), (StatusCode::OK, &b"0123456789"[..]));
+    assert_eq!(headers[header::ACCEPT_RANGES], "bytes");
+    assert!(!headers.contains_key(header::CONTENT_RANGE));
+    let tag = headers[header::ETAG].to_str().unwrap().to_owned();
+
+    let (status, headers, bytes) = ask(&[(header::RANGE, "bytes=2-4")]).await;
+    assert_eq!((status, bytes.as_slice()), (StatusCode::PARTIAL_CONTENT, &b"234"[..]));
+    assert_eq!(headers[header::CONTENT_RANGE], "bytes 2-4/10");
+    assert_eq!(headers[header::ETAG], tag.as_str());
+    assert_eq!(headers[header::CONTENT_TYPE], "application/pdf");
+    assert_eq!(ask(&[(header::RANGE, "bytes=-3")]).await.2, b"789");
+    let (status, headers, bytes) = ask(&[(header::RANGE, "bytes=10-")]).await;
+    assert_eq!((status, bytes.len()), (StatusCode::RANGE_NOT_SATISFIABLE, 0));
+    assert_eq!(headers[header::CONTENT_RANGE], "bytes */10");
+
+    // Of the file as it was known; of another one, all of it. And several ranges are not taken.
+    let of = async |known: &str| ask(&[(header::RANGE, "bytes=2-4"), (header::IF_RANGE, known)]).await.0;
+    assert_eq!((of(&tag).await, of("\"other\"").await), (StatusCode::PARTIAL_CONTENT, StatusCode::OK));
+    assert_eq!(ask(&[(header::RANGE, "bytes=0-1,4-5")]).await.0, StatusCode::OK);
+    assert_eq!(ask(&[(header::RANGE, "bytes=0-1"), (header::RANGE, "bytes=4-5")]).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn many_changes_in_one_request() {
     let router = server();
     let (_, space) = call(&router, "POST", "/api/v1/spaces", Some(json!({"name": "Home"}))).await;

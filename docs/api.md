@@ -47,7 +47,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | GET | `D` | a document with its fields, versions and suggestions |
 | GET | `D/text` | the text read, page by page |
 | POST | `D/versions?name=…` | adds a file as the newest version |
-| GET | `D/versions/{number}/file` | a version's file; `?download=true` to download it |
+| GET | `D/versions/{number}/file` | a version's file; `?download=true` to download it. With `Range: bytes=…` only those bytes (`206`, one range; `416` beyond the end; `If-Range` with the `ETag`), to jump in a recording or a large PDF; guest links as well |
 | PUT | `D/title` | `{"title": "…"}` |
 | PUT | `D/kind` | confirms the kind: `{"kind": "letter"}`, or `null` for none; the space must have it |
 | PUT, DELETE | `D/fields/{key}` | confirms a value – `{"value": {"type": "money", "value": {"amount": "12.50", "currency": "EUR"}}}` – or empties the field |

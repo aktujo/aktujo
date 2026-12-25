@@ -14,7 +14,7 @@ use std::{
 use axum::{
     Extension, Form, Router,
     extract::{FromRequestParts, Path, Query},
-    http::{HeaderValue, StatusCode, header, request::Parts},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     middleware,
     response::{Html, IntoResponse, Response},
     routing::get,
@@ -33,6 +33,8 @@ use kernoid_markup::xml::escape;
 use serde::Deserialize;
 
 use aktujo_sdk::{GuestError, GuestView, Pass, Workspace};
+
+use crate::ranges::Wanted;
 
 /// What every guest page may load: nothing but itself, its own style and its own files.
 const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src 'self'; \
@@ -313,18 +315,23 @@ async fn file(
     guests: Guests,
     Path(LinkFile { id, secret, document, version }): Path<LinkFile>,
     Query(given): Query<Given>,
+    asked: HeaderMap,
 ) -> Response {
+    let wanted = Wanted::of(&asked);
     let answer = looked(guests, move |_, workspace| {
-        workspace.guest_file(&id, &secret, proof(&given), document, version).map_err(Refused::Link)
+        let (file, download) =
+            workspace.guest_original(&id, &secret, proof(&given), document, version).map_err(Refused::Link)?;
+        let found = wanted.find(workspace, &file).map_err(|error| Refused::Link(error.into()))?;
+        Ok((file, found, download))
     });
-    let (file, bytes, download) = match answer.await {
+    let (file, found, download) = match answer.await {
         Ok(found) => found,
         Err(error) => return error.page(false),
     };
     let name: String =
         file.name.chars().map(|c| if c.is_ascii_graphic() && c != '"' || c == ' ' { c } else { '_' }).collect();
     let disposition = if download { "attachment" } else { "inline" };
-    let mut response = bytes.into_response();
+    let mut response = found.answer(&file);
     let headers = response.headers_mut();
     let media_type =
         HeaderValue::from_str(&file.media_type).unwrap_or(HeaderValue::from_static("application/octet-stream"));
@@ -448,6 +455,16 @@ mod tests {
         assert!(html.contains("&lt;Cert&gt;.pdf") && !html.contains("<Cert>"), "{html}");
         let (status, bytes) = get_page(&router, &format!("{}/0/0", open.path())).await;
         assert_eq!((status, bytes.as_str()), (StatusCode::OK, "%PDF cert"));
+
+        let some = |path: String| {
+            axum::http::Request::get(path).header(header::RANGE, "bytes=5-").body(Body::empty()).unwrap()
+        };
+        let response = router.clone().oneshot(some(format!("{}/0/0", open.path()))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes 5-8/9");
+        assert_eq!(&axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap()[..], b"cert");
+        let response = router.clone().oneshot(some(format!("{}/0/0", closed.path()))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
         assert_eq!(get_page(&router, &closed.path()).await.0, StatusCode::UNAUTHORIZED);
         assert_eq!(get_page(&router, &format!("{}/0/0", closed.path())).await.0, StatusCode::UNAUTHORIZED);

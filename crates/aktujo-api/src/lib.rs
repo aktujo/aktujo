@@ -38,6 +38,7 @@ mod access;
 mod guests;
 #[cfg(feature = "scan")]
 mod improving;
+mod ranges;
 mod views;
 
 pub use access::*;
@@ -45,6 +46,8 @@ pub use guests::{
     Guests, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords, guest_pages, guest_routes, serve_guests,
 };
 pub use views::*;
+
+use ranges::Wanted;
 
 /// The largest file taken in one request.
 pub const UPLOAD_MAX: usize = 256 * 1024 * 1024;
@@ -909,23 +912,26 @@ fn now_ms() -> u64 {
 /// Media types shown in the browser; every other file is downloaded.
 const SHOWN: [&str; 5] = ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"];
 
-/// The file of a version, with its media type.
+/// The file of a version, with its media type – all of it, or the bytes a header `Range` asks for (one range).
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/documents/{document}/versions/{number}/file",
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document"),
         ("number" = usize, Path, description = "the version, the first 1"), Download),
-    responses((status = 200, content_type = "application/octet-stream", body = Vec<u8>), (status = 404, body = Problem)))]
+    responses((status = 200, content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 206, content_type = "application/octet-stream", body = Vec<u8>, description = "the bytes asked for"),
+        (status = 404, body = Problem), (status = 416, description = "the file ends before the bytes asked for")))]
 async fn original(
     shared: Shared,
     Path((s, d, number)): Path<(String, String, usize)>,
     Query(download): Query<Download>,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let (space, id) = ids(&s, &d)?;
-    let (original, bytes) = shared.fetching(|workspace| {
+    let wanted = Wanted::of(&headers);
+    let (original, found) = shared.fetching(|workspace| {
         let document = workspace.document(&space, &id)?;
         let version =
             number.checked_sub(1).and_then(|i| document.versions.get(i)).ok_or_else(|| not_found("such version"))?;
-        let bytes = workspace.original(&version.original.hash)?;
-        Ok::<_, ApiError>((version.original.clone(), bytes))
+        Ok::<_, ApiError>((version.original.clone(), wanted.find(workspace, &version.original)?))
     })?;
     let shown = !download.download && SHOWN.contains(&original.media_type.as_str());
     let media_type = if SHOWN.contains(&original.media_type.as_str()) || original.media_type.starts_with("text/plain") {
@@ -946,7 +952,7 @@ async fn original(
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
             (header::CACHE_CONTROL, "private, no-cache".to_owned()),
         ],
-        bytes,
+        found.answer(&original),
     )
         .into_response())
 }

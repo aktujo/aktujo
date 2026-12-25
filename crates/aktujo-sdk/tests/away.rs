@@ -2,13 +2,14 @@
 //! A server whose relay keeps the originals where nobody answers for a while: only who needs one waits.
 
 use std::{
+    ops::Range,
     sync::{Arc, Condvar, Mutex, MutexGuard},
     thread,
     time::Duration,
 };
 
 use aktujo_sdk::{
-    Adding, DocumentId, NewFile, Pass, ReadState, Reader, Search, SpaceId, Syncer, Target, Worker, Workspace,
+    Adding, DocumentId, NewFile, Original, Pass, ReadState, Reader, Search, SpaceId, Syncer, Target, Worker, Workspace,
     add_document_with, add_version_with, fetching, read_all,
 };
 use kernoid_spaces::{
@@ -28,6 +29,7 @@ struct State {
     shut: bool,
     refused: bool,
     waiting: usize,
+    fetched: usize,
 }
 
 impl Way {
@@ -42,6 +44,11 @@ impl Way {
 
     fn refuse(&self, refused: bool) {
         self.state.lock().unwrap().refused = refused;
+    }
+
+    /// How many originals, or parts of them, were asked for since the last time.
+    fn fetched(&self) -> usize {
+        std::mem::take(&mut self.state.lock().unwrap().fetched)
     }
 
     /// Waits until `count` requests stand at the shut way.
@@ -66,6 +73,7 @@ impl Transport for Way {
             if state.refused {
                 return Ok((503, br#"{"error":"away"}"#.to_vec()));
             }
+            state.fetched += usize::from(method == "GET");
             state.waiting += 1;
             self.changed.notify_all();
             let mut state = self.changed.wait_while(state, |state| state.shut).unwrap();
@@ -172,6 +180,44 @@ fn nobody_waits_for_a_file_of_somebody_else() {
     assert_eq!(workspace.search(&Search::default()).unwrap().len(), 2);
     let document = workspace.document(space, &first).unwrap();
     assert_eq!((document.title.as_str(), document.versions.len()), ("The first", 2));
+}
+
+#[test]
+fn only_the_parts_asked_for_are_fetched() {
+    let server = server();
+    const PART: u64 = 16 * 1024 * 1024;
+    // Every part differs from the others.
+    let size = 2 * PART + 5;
+    let recording: Vec<u8> = (0..size).map(|n| (n % 251) as u8).collect();
+    let document = server.add("recording.pdf", &recording);
+    let original = server.lock().document(&server.space, &document).unwrap().current().original.clone();
+    let read = |original: &Original, range: Range<u64>| {
+        server.way.fetched();
+        let bytes = fetching(|| server.lock(), |w| w.original_range(original, range.clone())).unwrap();
+        (bytes, server.way.fetched())
+    };
+    let bytes = |range: Range<u64>| &recording[range.start as usize..range.end as usize];
+    for (range, parts) in [
+        (0..1, 1),
+        (PART - 1..PART, 1),
+        (PART..PART + 1, 1),
+        (PART - 2..PART + 2, 2),
+        (2 * PART - 1..size, 2),
+        (2 * PART..size, 1),
+        (7..size, 3),
+    ] {
+        let (found, fetched) = read(&original, range.clone());
+        assert!(found == bytes(range.clone()), "{range:?}");
+        assert_eq!(fetched, parts, "{range:?}");
+    }
+    // Cut where it ends.
+    assert!(read(&original, size - 2..size + 9).0 == bytes(size - 2..size));
+    assert!(read(&original, size..size + 9).0.is_empty() && read(&original, 5..5).0.is_empty());
+    // Whoever added it may have said another size: what is there counts.
+    for said in [size - 1, size + 1, 3, 9 * PART] {
+        let wrong = Original { size: said, ..original.clone() };
+        assert!(read(&wrong, size - 2..size + 9).0 == bytes(size - 2..size), "{said}");
+    }
 }
 
 #[test]

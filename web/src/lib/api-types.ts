@@ -617,7 +617,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The file of a version, with its media type. */
+        /** The file of a version, with its media type – all of it, or the bytes a header `Range` asks for (one range). */
         get: operations["original"];
         put?: never;
         post?: never;
@@ -4126,6 +4126,15 @@ export interface operations {
                     "application/octet-stream": number[];
                 };
             };
+            /** @description the bytes asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4133,6 +4142,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Problem"];
                 };
+            };
+            /** @description the file ends before the bytes asked for */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
