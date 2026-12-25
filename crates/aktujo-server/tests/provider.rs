@@ -215,6 +215,18 @@ impl Browser<'_> {
     }
 }
 
+/// Removes a server's folder. Windows removes no file that is still open, and the pool of the database closes its
+/// connections in the background: given a few seconds, no more.
+async fn remove(folder: &Path) {
+    for _ in 0..100 {
+        if std::fs::remove_dir_all(folder).is_ok() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 fn folder() -> PathBuf {
     let folder = std::env::temp_dir().join(format!("aktujo-provider-{}", Uuid::new_v4().simple()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -312,7 +324,8 @@ async fn two_accounts_of_a_provider_share_a_space() {
     assert_eq!(running.ask(request.unwrap()).await.0, StatusCode::OK);
     assert_eq!(as_ben.send("GET", SPACES, Value::Null).await.0, StatusCode::UNAUTHORIZED);
     running.server.stop().await.unwrap();
-    std::fs::remove_dir_all(&folder).unwrap();
+    drop(running);
+    remove(&folder).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -331,5 +344,6 @@ async fn organisations_of_a_provider_do_not_see_each_other() {
     let (code, _) = as_ada.send("POST", &documents.replace("/documents", "/accounts"), add).await;
     assert_eq!(code, StatusCode::NOT_FOUND, "Ben is not of Ada's organisation");
     running.server.stop().await.unwrap();
-    std::fs::remove_dir_all(&folder).unwrap();
+    drop(running);
+    remove(&folder).await;
 }
