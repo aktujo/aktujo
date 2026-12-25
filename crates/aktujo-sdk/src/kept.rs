@@ -13,7 +13,7 @@ use std::{
 
 use kernoid_crypt::{
     Domain,
-    stream::{RosterRecord, StreamId, StreamKey},
+    stream::{Roster, RosterRecord, StreamId, StreamKey},
 };
 use kernoid_spaces::store::{
     Backend, Store, StoreError,
@@ -33,16 +33,65 @@ pub(crate) struct Kept {
     server: Option<Server>,
 }
 
-/// The spaces in a server's store. The events read from it stay in memory: the state of a space is folded from all of
-/// them after every change, and each stream would be a query. That holds since one process alone writes there.
+/// The spaces in a server's store. What is read from it stays in memory: the state of a space is folded from all of
+/// it after every change, and each stream would be several queries. That holds since one process alone writes there.
 struct Server {
     store: Box<dyn StreamBackend>,
     events: Mutex<BTreeMap<(SpaceId, StreamId), Events>>,
+    held: Mutex<BTreeMap<SpaceId, Held>>,
+}
+
+/// What was read of a space beside its events. A write takes out what it changes, whether it succeeds or not.
+#[derive(Default)]
+struct Held {
+    /// The roster, every record checked once.
+    roster: Option<(Domain, Roster)>,
+    streams: Option<BTreeMap<StreamId, StreamState>>,
+    parents: BTreeMap<StreamId, Vec<Parent>>,
 }
 
 impl Server {
     fn events(&self) -> MutexGuard<'_, BTreeMap<(SpaceId, StreamId), Events>> {
         self.events.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn held<T>(&self, space: &SpaceId, with: impl FnOnce(&mut Held) -> T) -> T {
+        let mut held = self.held.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        with(held.entry(space.clone()).or_default())
+    }
+
+    /// The streams of a space, read if they are not held.
+    fn streams<T>(
+        &self,
+        space: &SpaceId,
+        with: impl FnOnce(&BTreeMap<StreamId, StreamState>) -> T,
+    ) -> Result<T, StoreError> {
+        self.held(space, |held| {
+            if held.streams.is_none() {
+                let read = self.store.streams(space)?;
+                held.streams = Some(read.into_iter().map(|state| (state.stream.clone(), state)).collect());
+            }
+            Ok(with(held.streams.as_ref().expect("read just now")))
+        })
+    }
+
+    /// After a write to one stream: the same change to what is held – or, if the write failed, nothing is held.
+    fn changed(
+        &self,
+        space: &SpaceId,
+        stream: &StreamId,
+        written: Result<(), StoreError>,
+        change: impl FnOnce(&mut StreamState),
+    ) -> Result<(), StoreError> {
+        self.held(space, |held| match (&written, &mut held.streams) {
+            (Ok(()), Some(streams)) => {
+                if let Some(state) = streams.get_mut(stream) {
+                    change(state);
+                }
+            }
+            _ => held.streams = None,
+        });
+        written
     }
 }
 
@@ -61,7 +110,7 @@ impl From<Store> for Kept {
 impl Kept {
     /// The spaces in `store`, the rest in memory.
     pub(crate) fn on_server(store: Box<dyn StreamBackend>) -> Result<Self, StoreError> {
-        let server = Server { store, events: Mutex::default() };
+        let server = Server { store, events: Mutex::default(), held: Mutex::default() };
         Ok(Kept { beside: Store::in_memory()?, server: Some(server) })
     }
 
@@ -113,8 +162,26 @@ impl StreamBackend for Kept {
         self.spaces().roster_records(space)
     }
 
+    fn roster(&self, domain: Domain, space: &SpaceId) -> Result<Roster, StoreError> {
+        let Some(server) = &self.server else { return self.beside.roster(domain, space) };
+        server.held(space, |held| {
+            if let Some((of, roster)) = &held.roster
+                && *of == domain
+            {
+                return Ok(roster.clone());
+            }
+            let roster = server.store.roster(domain, space)?;
+            held.roster = Some((domain, roster.clone()));
+            Ok(roster)
+        })
+    }
+
     fn add_roster_record(&mut self, domain: Domain, record: &RosterRecord) -> Result<(), StoreError> {
-        self.spaces_mut().add_roster_record(domain, record)
+        let added = self.spaces_mut().add_roster_record(domain, record);
+        if let Some(server) = &self.server {
+            server.held(&record.space, |held| held.roster = None);
+        }
+        added
     }
 
     fn add_roster_records(
@@ -124,7 +191,12 @@ impl StreamBackend for Kept {
         records: &[RosterRecord],
         due: bool,
     ) -> Result<(), StoreError> {
-        self.spaces_mut().add_roster_records(domain, space, records, due)
+        let added = self.spaces_mut().add_roster_records(domain, space, records, due);
+        if let Some(server) = &self.server {
+            // With `due`, its streams changed as well.
+            server.held(space, |held| (held.roster, held.streams) = (None, None));
+        }
+        added
     }
 
     fn stream_spaces(&self) -> Result<Vec<SpaceId>, StoreError> {
@@ -132,41 +204,64 @@ impl StreamBackend for Kept {
     }
 
     fn add_stream(&self, space: &SpaceId, stream: &StreamId, inbox: bool) -> Result<bool, StoreError> {
-        self.spaces().add_stream(space, stream, inbox)
+        let added = self.spaces().add_stream(space, stream, inbox);
+        if let Some(server) = &self.server {
+            server.held(space, |held| held.streams = None);
+        }
+        added
     }
 
     fn streams(&self, space: &SpaceId) -> Result<Vec<StreamState>, StoreError> {
-        self.spaces().streams(space)
+        let Some(server) = &self.server else { return self.beside.streams(space) };
+        server.streams(space, |streams| streams.values().cloned().collect())
     }
 
     fn stream(&self, space: &SpaceId, stream: &StreamId) -> Result<Option<StreamState>, StoreError> {
-        self.spaces().stream(space, stream)
+        let Some(server) = &self.server else { return self.beside.stream(space, stream) };
+        server.streams(space, |streams| streams.get(stream).cloned())
     }
 
     fn set_position(&self, space: &SpaceId, stream: &StreamId, position: i64) -> Result<(), StoreError> {
-        self.spaces().set_position(space, stream, position)
+        let written = self.spaces().set_position(space, stream, position);
+        let Some(server) = &self.server else { return written };
+        server.changed(space, stream, written, |state| state.position = state.position.max(position))
     }
 
     fn set_due(&self, space: &SpaceId, stream: &StreamId, due: bool) -> Result<(), StoreError> {
-        self.spaces().set_due(space, stream, due)
+        let written = self.spaces().set_due(space, stream, due);
+        let Some(server) = &self.server else { return written };
+        server.changed(space, stream, written, |state| state.due = due)
     }
 
     fn set_purging(&self, space: &SpaceId, stream: &StreamId, purging: bool) -> Result<(), StoreError> {
-        self.spaces().set_purging(space, stream, purging)
+        let written = self.spaces().set_purging(space, stream, purging);
+        let Some(server) = &self.server else { return written };
+        server.changed(space, stream, written, |state| state.purging = purging)
     }
 
     fn remove_stream_space(&mut self, space: &SpaceId) -> Result<(), StoreError> {
         if let Some(server) = &self.server {
             server.events().retain(|(of, _), _| of != space);
         }
-        self.spaces_mut().remove_stream_space(space)
+        let removed = self.spaces_mut().remove_stream_space(space);
+        if let Some(server) = &self.server {
+            server.held(space, |held| *held = Held::default());
+        }
+        removed
     }
 
     fn remove_stream(&mut self, space: &SpaceId, stream: &StreamId) -> Result<(), StoreError> {
         if let Some(server) = &self.server {
             server.events().remove(&(space.clone(), stream.clone()));
         }
-        self.spaces_mut().remove_stream(space, stream)
+        let removed = self.spaces_mut().remove_stream(space, stream);
+        if let Some(server) = &self.server {
+            server.held(space, |held| {
+                held.streams = None;
+                held.parents.remove(stream);
+            });
+        }
+        removed
     }
 
     fn put_stream_key(
@@ -184,15 +279,31 @@ impl StreamBackend for Kept {
     }
 
     fn add_parent(&self, space: &SpaceId, stream: &StreamId, parent: &Parent) -> Result<(), StoreError> {
-        self.spaces().add_parent(space, stream, parent)
+        let written = self.spaces().add_parent(space, stream, parent);
+        if let Some(server) = &self.server {
+            server.held(space, |held| held.parents.remove(stream));
+        }
+        written
     }
 
     fn remove_parent(&self, space: &SpaceId, stream: &StreamId, parent: &Parent) -> Result<(), StoreError> {
-        self.spaces().remove_parent(space, stream, parent)
+        let written = self.spaces().remove_parent(space, stream, parent);
+        if let Some(server) = &self.server {
+            server.held(space, |held| held.parents.remove(stream));
+        }
+        written
     }
 
     fn parents(&self, space: &SpaceId, stream: &StreamId) -> Result<Vec<Parent>, StoreError> {
-        self.spaces().parents(space, stream)
+        let Some(server) = &self.server else { return self.beside.parents(space, stream) };
+        server.held(space, |held| {
+            if let Some(parents) = held.parents.get(stream) {
+                return Ok(parents.clone());
+            }
+            let parents = server.store.parents(space, stream)?;
+            held.parents.insert(stream.clone(), parents.clone());
+            Ok(parents)
+        })
     }
 
     fn children(&self, space: &SpaceId, parent: &Parent) -> Result<Vec<StreamId>, StoreError> {
@@ -246,7 +357,8 @@ impl StreamBackend for Kept {
     }
 
     fn has_stream(&self, space: &SpaceId, stream: &StreamId) -> Result<bool, StoreError> {
-        self.spaces().has_stream(space, stream)
+        let Some(server) = &self.server else { return self.beside.has_stream(space, stream) };
+        server.streams(space, |streams| streams.contains_key(stream))
     }
 
     fn enqueue(&self, space: &SpaceId, stream: &StreamId, kind: &str, payload: &[u8]) -> Result<i64, StoreError> {
@@ -267,5 +379,55 @@ impl StreamBackend for Kept {
 
     fn persist(&mut self) -> Result<(), StoreError> {
         self.spaces_mut().persist()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is held in memory says the same as the store after every write.
+    #[test]
+    fn a_server_holds_what_its_store_says() {
+        let space = SpaceId::generate(1);
+        let [one, two, unknown] = [(); 3].map(|()| StreamId::generate());
+        let mut kept = Kept::on_server(Box::new(Store::in_memory().unwrap())).unwrap();
+        let same = |kept: &Kept| {
+            let store = &kept.server.as_ref().unwrap().store;
+            let mut said = store.streams(&space).unwrap();
+            said.sort_by(|a, b| a.stream.cmp(&b.stream));
+            assert_eq!(kept.streams(&space).unwrap(), said);
+            for stream in [&one, &two, &unknown] {
+                assert_eq!(kept.stream(&space, stream).unwrap(), store.stream(&space, stream).unwrap());
+                assert_eq!(kept.has_stream(&space, stream).unwrap(), store.has_stream(&space, stream).unwrap());
+                assert_eq!(kept.parents(&space, stream).unwrap(), store.parents(&space, stream).unwrap());
+            }
+        };
+        same(&kept);
+        assert!(kept.add_stream(&space, &one, false).unwrap());
+        same(&kept);
+        assert!(!kept.add_stream(&space, &one, false).unwrap());
+        assert!(kept.add_stream(&space, &two, true).unwrap());
+        same(&kept);
+        kept.set_position(&space, &one, 7).unwrap();
+        same(&kept);
+        kept.set_position(&space, &one, 3).unwrap();
+        assert_eq!(kept.stream(&space, &one).unwrap().unwrap().position, 7);
+        kept.set_due(&space, &one, true).unwrap();
+        kept.set_purging(&space, &two, true).unwrap();
+        kept.set_due(&space, &unknown, true).unwrap();
+        same(&kept);
+        let parent = Parent::Stream(two.clone());
+        kept.add_parent(&space, &one, &parent).unwrap();
+        same(&kept);
+        assert_eq!(kept.parents(&space, &one).unwrap(), std::slice::from_ref(&parent));
+        kept.remove_parent(&space, &one, &parent).unwrap();
+        same(&kept);
+        kept.add_parent(&space, &one, &parent).unwrap();
+        kept.remove_stream(&space, &one).unwrap();
+        same(&kept);
+        kept.remove_stream_space(&space).unwrap();
+        same(&kept);
+        assert!(kept.streams(&space).unwrap().is_empty());
     }
 }

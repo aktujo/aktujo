@@ -671,6 +671,16 @@ impl Workspace {
     /// Where a stream is to be linked as the space says now: below the space stream if it is shown to the space, to
     /// each person and below each group it is shown to, to its owner's person, below each folder it is in.
     fn targets(&self, space: &SpaceId, stream: &StreamId) -> Result<Option<BTreeSet<Parent>>, AppError> {
+        self.targets_below(space, &self.streams.space_stream(space)?, stream)
+    }
+
+    /// [`Workspace::targets`] with the space stream known: finding it reads and checks the whole roster.
+    fn targets_below(
+        &self,
+        space: &SpaceId,
+        space_stream: &StreamId,
+        stream: &StreamId,
+    ) -> Result<Option<BTreeSet<Parent>>, AppError> {
         let view = self.whole(space)?;
         let today = aktujo_core::day_of(now_ms());
         let (owner, audience, folders) = if let Some(document) = view.by_stream.get(stream) {
@@ -689,7 +699,7 @@ impl Workspace {
         for to in audience.holding(&today) {
             match to {
                 To::Space => {
-                    targets.insert(Parent::Stream(self.streams.space_stream(space)?));
+                    targets.insert(Parent::Stream(space_stream.clone()));
                 }
                 To::Person { person } => {
                     targets.insert(Parent::Person(person.clone()));
@@ -757,8 +767,12 @@ impl Workspace {
     fn reconcile(&mut self, space: &SpaceId) -> Result<(), AppError> {
         let view = self.view(space)?;
         let streams: Vec<StreamId> = view.by_stream.keys().chain(view.folders.keys()).cloned().collect();
+        if streams.is_empty() {
+            return Ok(());
+        }
+        let space_stream = self.streams.space_stream(space)?;
         for stream in streams {
-            if let Some(targets) = self.targets(space, &stream)? {
+            if let Some(targets) = self.targets_below(space, &space_stream, &stream)? {
                 self.narrow(space, &stream, &targets)?;
             }
         }

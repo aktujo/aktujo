@@ -96,9 +96,13 @@ a space.
 
 - **`role` or `everyone`** has to be said. With `everyone = true` at a provider that is open to the world, the world may
   use your server.
-- `roles_claim` names the claim with the roles at a provider that is no kernoid; `scopes` what is asked for;
+- `roles_claim` names the claim with the roles at a provider that is no kernoid – one at the top of the token, not
+  inside another. Keycloak puts its realm roles into `realm_access`: give its client a mapper "User Realm Role" with the
+  claim name `roles`, added to the ID token, and set `roles_claim = "roles"`. `scopes` names what is asked for;
   `allow_private = true` allows a provider at a private address or without TLS.
 - A tenant of a kernoid is an organisation here. A provider without tenants has one organisation, with everyone in it.
+- A role that is given or taken away counts from the next login on; a session lasts eight hours at most. To take effect at
+  once, end the person's session at the provider.
 - An address counts only if the provider says that it has checked it (`email_verified`). Without one, a person is added by
   the identity the provider gives them.
 
@@ -129,5 +133,11 @@ everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cann
 - **One server process** for a database: a second one refuses to start.
 - **Watched folders, invitations, joining a space, other sources of templates** belong to a device and are not there.
 - **Apps** reach a server's spaces later; until then they are used in the browser.
-- **Load** is not measured yet (OPEN): the state of every space is in memory, and folded anew after changes.
+- **Many who write at once** wait for each other: an organisation does one thing at a time, and the state of a space is
+  folded anew after every change. On a Mac with ten cores, with 600 small files in a space, one person waits some 10 ms for a
+  list and up to a quarter of a second for an upload; eight programs uploading without a pause get three to nine files a
+  second in. Scans, OCR and thousands of documents are not measured yet (OPEN).
+- **Object storage that hangs** – one that does not answer at all, unlike one that refuses – holds up the whole
+  organisation until it does (OPEN): a file is fetched while the others wait.
+- **After a crash** the server waits up to a minute before it starts: the lease of the one before has to run out.
 - A space founded right before a crash may be left without anyone in it (OPEN).
