@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The program for each platform: `aktujo` (everything) and `aktujo-minimal` (without scanning, OCR and object stores –
+# decision 6 of RFC 0004), each with the licence and README – the platforms of falkOSS (starterpack, docs/practices.md):
+# Linux on x86-64 and ARM64, macOS on Apple silicon (Intel is never built), Windows on x64 (ARM64 once the community
+# asks; then aktujo-minimal only for now: tract's assembly does not link with MSVC there). `editions` lets a target build
+# one of the two. Called by release.yml, or started by hand to try the builds without a release: it publishes nothing, the
+# packages are artifacts of the run. OPEN: signing and notarising for macOS and Windows. Actions are pinned by commit, with
+# the version as a comment.
+name: Binaries
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  binaries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, name: linux-x86_64, editions: full minimal }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, name: linux-arm64, editions: full minimal }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64, editions: full minimal }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x86_64, editions: full minimal }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Web app
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      # OpenSSL (vendored, for SQLCipher) is configured with Perl: on Windows the native Strawberry Perl, not Git's.
+      - if: runner.os == 'Windows'
+        run: |
+          [ -x C:/Strawberry/perl/bin/perl.exe ] || choco install strawberryperl --no-progress -y
+          echo "OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe" >> "$GITHUB_ENV"
+      - name: Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup target add ${{ matrix.target }}
+      - name: Build aktujo and aktujo-minimal
+        run: |
+          exe=""; [ "${{ runner.os }}" = Windows ] && exe=.exe
+          for edition in ${{ matrix.editions }}; do
+            mkdir -p "out/$edition"
+            if [ "$edition" = full ]; then
+              cargo build --locked --release -p aktujo --target ${{ matrix.target }}
+              cp "target/${{ matrix.target }}/release/aktujo$exe" "out/full/aktujo$exe"
+            else
+              cargo build --locked --release -p aktujo --no-default-features --target ${{ matrix.target }}
+              cp "target/${{ matrix.target }}/release/aktujo$exe" "out/minimal/aktujo-minimal$exe"
+            fi
+          done
+      - name: Pack, with the licence and README
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = tag ] || version="$(git rev-parse --short HEAD)"
+          for edition in ${{ matrix.editions }}; do
+            program=aktujo; [ "$edition" = minimal ] && program=aktujo-minimal
+            folder="$program-$version-${{ matrix.name }}"
+            mkdir -p "pack/$folder"
+            cp out/$edition/* LICENSE README.md "pack/$folder/"
+            if [ "${{ runner.os }}" = Windows ]; then
+              (cd pack && 7z a -tzip "$folder.zip" "$folder" >/dev/null)
+            else
+              tar -C pack -czf "pack/$folder.tar.gz" "$folder"
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binaries-${{ matrix.name }}
+          path: |
+            pack/*.tar.gz
+            pack/*.zip

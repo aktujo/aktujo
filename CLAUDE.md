@@ -15,7 +15,7 @@ any storage, an event log with sync, end-to-end encryption, relay). It runs from
   (`aktujo-doc`, `-extract`, `-rules`, `-scan`) MIT, and so are the domain (`aktujo-core`) and the workspace
   (`aktujo-sdk`), which the apps in `aktujo/apps` build on (`docs/rfc/0006-apps-and-sdk.md`); the program (API, TUI,
   command line, web) AGPL-3.0-or-later, the texts (`aktujo-locales`) MIT. **Every crate is on crates.io**, the program
-  too (job `crates`) – but `aktujo-test-relay`, which only the tests use; the OCR models are
+  too (job `crates` of release.yml) – but `aktujo-test-relay`, which only the tests use; the OCR models are
   crates of `aktujo/models` (Apache-2.0).
 - **Pure:** aktujo refers to no other program or protocol and has nothing built in for one trade – no kinds of
   document, no rules, no fields of their own. Kinds and rules are data of a space (`docs/rfc/0005-pure-core.md`);

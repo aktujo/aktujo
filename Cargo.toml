@@ -10,7 +10,7 @@ rust-version = "1.99"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/aktujo/aktujo"
 homepage = "https://aktujo.dev"
-# Every crate is published on crates.io, the program too (job `crates` in .github/workflows/ci.yml).
+# Every crate is published on crates.io, the program too (job `crates` in .github/workflows/release.yml).
 
 # The lowest version each crate needs; Cargo.lock holds the exact ones, each the newest that is at least 14 days old
 # (scripts/check-age.py; aktujo's own crates from aktujo/models excepted). Ranges, not exact versions, so that programs building the core in can resolve them with
