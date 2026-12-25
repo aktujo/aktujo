@@ -6,7 +6,7 @@ nav_order: 4
 # Build aktujo into your program
 
 The libraries of aktujo are MIT and on crates.io. Take what you need – each crate stands on its own above the ones it
-depends on. They are built on the foundation of [kernoid](https://kernoid.dev) (`kernoid-base`, `-blob`, `-log`,
+depends on. They are built on the foundation of [kernoid](https://kernoid.dev) (`kernoid-base`, `-blob`,
 `-crypt`, MIT, on crates.io – [RFC 0012](rfc/0012-on-kernoid.md)):
 
 | Crate | For |
@@ -25,7 +25,8 @@ The OCR models are crates of [aktujo/models](https://github.com/aktujo/models) (
 [`aktujo-extract-latin`](https://docs.rs/aktujo-extract-latin) reads Latin script.
 
 The program aktujo – [`aktujo`](https://docs.rs/aktujo), [`aktujo-api`](https://docs.rs/aktujo-api),
-[`aktujo-web`](https://docs.rs/aktujo-web), [`aktujo-tui`](https://docs.rs/aktujo-tui) (AGPL) and the texts of its
+[`aktujo-web`](https://docs.rs/aktujo-web), [`aktujo-tui`](https://docs.rs/aktujo-tui),
+[`aktujo-server`](https://docs.rs/aktujo-server) (AGPL) and the texts of its
 interfaces, [`aktujo-locales`](https://docs.rs/aktujo-locales) (MIT) – is built on the same crates; nothing of it is
 needed to use them.
 

@@ -14,7 +14,7 @@ person, on their own computer, without accounts.
 see, and writes what they do in their name. Whoever runs the server can read its spaces. Use it where that is right – an
 office, a school, a club with a machine of its own – and the apps with a [relay](install.md#a-relay) where it is not.
 
-It is in `aktujo`, not in `aktujo-minimal`.
+It is in `aktujo` since version 0.7, not in `aktujo-minimal`.
 
 ## Where the accounts are
 
@@ -54,8 +54,8 @@ path = "/var/lib/aktujo/originals"
 main_key = "…"                                           # 32 bytes in hex: openssl rand -hex 32
 ```
 
-What is below `[kernoid]` is kernoid's own [configuration](https://kernoid.dev/configuration/): certificates by ACME,
-S3, sending mail for invitations and new passwords. Each value can come from the environment instead –
+What is below `[kernoid]` is kernoid's own [configuration](https://kernoid.dev/configuration/): certificates by ACME
+(not tried with aktujo yet, OPEN), S3 (tried with Garage), sending mail for invitations and new passwords. Each value can come from the environment instead –
 `KERNOID__DATABASE__URL`, `KERNOID__ENCRYPTION__MAIN_KEY` –, which keeps secrets out of the file. Mailboxes, calendars
 and the file store of kernoid are off. Tested with PostgreSQL 18. The server opens two pools of `max_connections` each.
 

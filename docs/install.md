@@ -104,9 +104,9 @@ An export is **not encrypted**: keep it as safe as the papers in it.
 
 ## Updating
 
-Before 1.0 the data folder may change without a way over. This version does not open the folders of aktujo 0.5 and
-before, and they do not open its own; a folder of another version is refused and left as it is. Start with a new folder
-(`--data <folder>`), and keep the old program for the old one.
+Before 1.0 the data folder may change without a way over. This version opens the folders of aktujo 0.6, and 0.6
+opens its own. It does not open those of 0.5 and before: they are refused and left as they are. For them, start with a
+new folder (`--data <folder>`), and keep the old program for the old one.
 
 ## From the source
 

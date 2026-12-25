@@ -231,7 +231,7 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
 7. **The apps:** the bridge spike, then `aktujo_documents` on kernoid's shell (needs the start without an account).
 8. **The server mode** ([0011](0011-servers-and-accounts.md)), with kernoid's identity built in and, since the
    maintainer decided so on 2026-12-24, with `kernoid-auth` beside it. Built on kernoid 0.10.0: `aktujo-server`, how to
-   run it is in [A server for many people](../server.md). Not released yet.
+   run it is in [A server for many people](../server.md). In **version 0.7.0** of aktujo's crates and the program.
 9. **kernoid 0.10.0** (section 9) – on its release of 2026-12-24, as **version 0.6.0** of aktujo's crates and the
    program. The apps (step 7) and the server mode (step 8) follow.
 

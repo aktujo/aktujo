@@ -2,9 +2,9 @@
 
 **Your documents, kept safe – end to end.** A [falkOSS](https://falkoss.org) project.
 
-**aktujo** takes care of a document's whole life: scan or upload it, read and label it, keep every version, find and share it – every step in an audit log. Routing it through approvals and signatures is planned. Documents are end-to-end encrypted and stay where you want them – on your own devices, synced and shared through a relay that cannot read them. aktujo runs on your own computer and can be built into other apps; a server for organisations, with PostgreSQL and S3, is planned. Free software – everything included, no telemetry.
+**aktujo** takes care of a document's whole life: scan or upload it, read and label it, keep every version, find and share it – every step in an audit log. Routing it through approvals and signatures is planned. Documents are end-to-end encrypted and stay where you want them – on your own devices, synced and shared through a relay that cannot read them. aktujo runs on your own computer, as a server for organisations, and can be built into other apps. Free software – everything included, no telemetry.
 
-aktujo is at its beginning – version 0.6 runs on Linux, macOS and Windows.
+aktujo is at its beginning – version 0.7 runs on Linux, macOS and Windows.
 The idea and the plan are in the [whitepaper](https://github.com/aktujo/whitepaper).
 The website is [aktujo.org](https://aktujo.org), the documentation is at [aktujo.dev](https://aktujo.dev).
 
