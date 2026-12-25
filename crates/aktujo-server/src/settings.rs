@@ -296,6 +296,11 @@ mod tests {
         main_key = "0000000000000000000000000000000000000000000000000000000000000000"
     "#;
 
+    /// [`FILE`], with a path that is absolute on Windows too.
+    fn file() -> String {
+        if cfg!(windows) { FILE.replace("/var/lib", "C:/var/lib") } else { FILE.to_owned() }
+    }
+
     fn env(name: &str, value: &str) -> Vec<(String, String)> {
         vec![(name.into(), value.into())]
     }
@@ -309,20 +314,20 @@ mod tests {
 
     #[test]
     fn read_with_defaults_and_the_environment() {
-        let settings = Settings::read(FILE, vec![]).unwrap();
+        let settings = Settings::read(&file(), vec![]).unwrap();
         assert_eq!(settings.public_url, "https://docs.example.org");
         assert_eq!(kernoid(&settings).database.schema.as_deref(), Some("aktujo"));
         assert!(!kernoid(&settings).services.mail && !kernoid(&settings).services.files);
-        let over = Settings::read(FILE, env("KERNOID__DATABASE__SCHEMA", "other")).unwrap();
+        let over = Settings::read(&file(), env("KERNOID__DATABASE__SCHEMA", "other")).unwrap();
         assert_eq!(kernoid(&over).database.schema.as_deref(), Some("other"));
-        let over = Settings::read(FILE, env("AKTUJO__KEY_FILE", "/k")).unwrap();
+        let over = Settings::read(&file(), env("AKTUJO__KEY_FILE", "/k")).unwrap();
         assert_eq!(over.key_file, PathBuf::from("/k"));
-        assert!(Settings::read(&format!("unknown = 1\n{FILE}"), vec![]).is_err());
+        assert!(Settings::read(&format!("unknown = 1\n{}", file()), vec![]).is_err());
     }
 
     #[test]
     fn it_takes_tls_a_trusted_proxy_or_stays_on_this_machine() {
-        let open = FILE.replace("trusted_proxies = [\"10.0.0.0/8\"]", "listen = \"0.0.0.0:8080\"");
+        let open = file().replace("trusted_proxies = [\"10.0.0.0/8\"]", "listen = \"0.0.0.0:8080\"");
         assert!(matches!(Settings::read(&open, vec![]), Err(SettingsError::Refused(_))));
         let here = open.replace("0.0.0.0", "127.0.0.1");
         assert!(Settings::read(&here, vec![]).is_ok());
@@ -341,7 +346,7 @@ mod tests {
             "http://docs.example.org",
             "https://192.0.2.1",
         ] {
-            assert!(Settings::read(&FILE.replace("https://docs.example.org/", bad), vec![]).is_err(), "{bad}");
+            assert!(Settings::read(&file().replace("https://docs.example.org/", bad), vec![]).is_err(), "{bad}");
         }
     }
 
