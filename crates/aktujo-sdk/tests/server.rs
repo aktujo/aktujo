@@ -38,5 +38,7 @@ fn spaces_in_a_servers_store_are_there_after_a_restart() {
     assert!(again.document(&space, &old).is_err(), "purged");
     let found = again.search(&Search { words: "waltz".into(), ..Search::default() }).unwrap();
     assert_eq!(found.len(), 1, "the index is made anew");
+    // Windows removes no file that is still open.
+    drop(again);
     std::fs::remove_dir_all(&folder).unwrap();
 }
