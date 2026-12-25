@@ -3,9 +3,9 @@
 //! databases may be made; without it these tests do nothing.
 #![allow(dead_code, reason = "each test program uses its part")]
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
-use aktujo_server::{First, Server, Settings};
+use aktujo_server::{First, Program, Server, Settings};
 use axum::{
     Router,
     body::Body,
@@ -82,10 +82,15 @@ impl Place {
 
     /// The server with its first organisation, whose administrator is `ada@one.example`.
     pub async fn server(&self) -> Running {
+        self.server_with(Program::new()).await
+    }
+
+    /// The same, with a program built on it.
+    pub async fn server_with(&self, program: Program) -> Running {
         let first =
             First { organisation: "One".into(), administrator: "ada@one.example".into(), name: Some("Ada".into()) };
         let made = aktujo_server::set_up(&self.settings(), first).await.unwrap();
-        let running = self.start().await;
+        let running = self.start_with(program).await;
         if made.created {
             let identity = &running.server.kernoid().unwrap().state().identity;
             let ada = identity.account_by_address(&Address::parse("ada@one.example").unwrap()).await.unwrap().unwrap();
@@ -95,7 +100,11 @@ impl Place {
     }
 
     pub async fn start(&self) -> Running {
-        let server = Server::start(self.settings(), CancellationToken::new()).await.unwrap();
+        self.start_with(Program::new()).await
+    }
+
+    pub async fn start_with(&self, program: Program) -> Running {
+        let server = Server::start_with(self.settings(), program, CancellationToken::new()).await.unwrap();
         Running { app: server.router(), server }
     }
 
@@ -175,4 +184,22 @@ impl Running {
 /// Runs what waits for a node where it may.
 pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(work).await.unwrap()
+}
+
+/// Deletes an account as an administrator does.
+pub async fn delete(running: &Running, token: &str, account: &str) {
+    let path = format!("/v1/accounts/{account}");
+    let (status, answer) = running.send("PATCH", &path, token, json!({"active": false})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(running.send("DELETE", &path, token, Value::Null).await.0, StatusCode::NO_CONTENT);
+}
+
+pub async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    for _ in 0..300 {
+        if done().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{what} did not happen in time");
 }

@@ -27,7 +27,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     Result, ServerError,
-    api::PATH,
     settings::{Http, Provided},
     signing_in::{AtProvider, Known},
     tables,
@@ -90,7 +89,7 @@ impl Front {
     }
 
     /// Everything, in the bounds that kernoid's server has around a program.
-    pub(crate) fn router(&self, quick: Router, transfers: Router) -> Router {
+    pub(crate) fn router(&self, home: &str, quick: Router, transfers: Router) -> Router {
         let gate = Gate::new(REQUESTS.0, REQUESTS.1, QUICK);
         let listener = forwarded::Listener {
             trusted_proxies: self.http.trusted_proxies.clone(),
@@ -102,9 +101,10 @@ impl Front {
             Ok(_) => (StatusCode::OK, "ok"),
             Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "the database does not answer"),
         };
+        let home = home.to_owned();
         quick
             .merge(Auth::routes().with_state(self.auth.clone()))
-            .route("/", get(async || Redirect::temporary(&format!("{PATH}/"))))
+            .route("/", get(async move || Redirect::temporary(&home)))
             .layer(middleware::from_fn_with_state(Arc::new(gate), gate::layer))
             .merge(transfers)
             .route("/healthz", get(async || "ok"))

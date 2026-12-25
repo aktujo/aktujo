@@ -140,6 +140,12 @@ impl Reader {
         Reader::new(Box::new(Pure::new()), Box::new(Rules::default()))
     }
 
+    /// The same, recognising documents with `recogniser` – a program's own code, after the rules of the kinds with
+    /// `aktujo_rules::Chain`.
+    pub fn with_recogniser(self, recogniser: Box<dyn Recogniser>) -> Self {
+        Reader { recogniser, ..self }
+    }
+
     /// Whether this reader can use OCR.
     pub fn ocr(&self) -> bool {
         self.extractor.abilities().ocr

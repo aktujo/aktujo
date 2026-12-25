@@ -44,6 +44,8 @@ utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+aktujo-extract.workspace = true
+aktujo-rules.workspace = true
 kernoid-codec = { workspace = true, features = ["percent"] }
 kernoid-crypt = { workspace = true, features = ["jose", "pkce"] }
 kernoid-db = { workspace = true, features = ["memory"] }

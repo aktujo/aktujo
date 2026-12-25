@@ -6,13 +6,17 @@
 //! provider ([`Provider`]); then the server keeps everything in one folder. aktujo has for each
 //! organisation one node ([`Organisation`]) that holds every key of its spaces, answers for whoever asks, and writes
 //! what they do in their name. A server is one process on one database ([`Server::start`]).
+//!
+//! Another program can be built on it, with routes, tables, jobs and a web app of its own: [`Program`].
 
 mod api;
+mod caller;
 mod guests;
 mod holder;
 mod lease;
 mod organisations;
 mod persons;
+mod program;
 mod provider;
 mod settings;
 mod setup;
@@ -21,19 +25,22 @@ mod tables;
 
 use std::{path::Path, sync::Arc};
 
-use axum::Router;
+use axum::{Extension, Router, response::Redirect, routing::get};
 use kernoid_config::Config;
+use kernoid_db::Part;
 use kernoid_relay::Founder;
-use kernoid_server::embedded::{Embedded, Program};
+use kernoid_server::embedded::{self, Embedded};
 use kernoid_server::stores::Stores;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{organisations::Ground, signing_in::SigningIn};
+use crate::{caller::Asking, organisations::Ground, signing_in::SigningIn};
 
 pub use api::{AddedPerson, NewAccount, PATH, description, openapi};
+pub use caller::Caller;
 pub use organisations::{Organisation, Organisations};
 pub use persons::{Account, Left};
+pub use program::Program;
 pub use settings::{Accounts, Http, Log, Provided, Provider, Settings, SettingsError};
 pub use setup::{First, Made, set_up};
 
@@ -78,6 +85,8 @@ pub enum ServerError {
     Listen(String),
     #[error("the accounts are at the provider of [provider]: there is nothing to set up here")]
     Elsewhere,
+    #[error("the program built on aktujo: {0}")]
+    Program(String),
     #[error("the log: {0}")]
     Log(#[from] kernoid_config::log::InitError),
     #[error("serving: {0}")]
@@ -85,6 +94,9 @@ pub enum ServerError {
     #[error("a task of the server stopped: {0}")]
     Task(#[from] tokio::task::JoinError),
 }
+
+/// Where aktujo's own web app is.
+const HOME: &str = "/aktujo/";
 
 pub type Result<T> = std::result::Result<T, ServerError>;
 
@@ -100,6 +112,8 @@ enum Front {
 pub struct Server {
     front: Front,
     organisations: Arc<Organisations>,
+    /// Where the web app of the program built on this server is; none: aktujo's is served.
+    home: Option<Arc<str>>,
     lease: Arc<lease::Lease>,
     shutdown: CancellationToken,
 }
@@ -109,22 +123,40 @@ impl Server {
     /// in the background – until `shutdown`, which the server also calls itself when it loses the database to another
     /// process.
     pub async fn start(settings: Settings, shutdown: CancellationToken) -> Result<Self> {
+        Self::start_with(settings, Program::new(), shutdown).await
+    }
+
+    /// As [`start`](Self::start), with what the `program` built on this server gives.
+    pub async fn start_with(settings: Settings, program: Program, shutdown: CancellationToken) -> Result<Self> {
+        program.check(&settings)?;
+        let Program { tables, jobs, holders, reader, home } = program;
         let ground = match &settings.accounts {
-            Accounts::Kernoid(config) => Ground::kernoid(prepare(config).await?),
+            Accounts::Kernoid(config) => Ground::kernoid(prepare(config, &tables).await?),
             Accounts::Provider(provided) => {
                 let (db, objects) = provider::open(&provided.data).await?;
+                for part in tables {
+                    db.migrate(part).await?;
+                }
                 Ground::Folder(db, objects)
             }
         };
         let lease = Arc::new(lease::Lease::take(ground.db(), shutdown.clone()).await?);
         let started = async {
-            let organisations = Arc::new(Organisations::new(&settings, ground.clone()).await?);
+            let organisations = Arc::new(Organisations::new(&settings, ground.clone(), reader).await?);
             let front = match (&settings.accounts, &ground) {
                 (Accounts::Kernoid(config), Ground::Kernoid(_, identity)) => {
                     // Whoever was erased since the backup that was restored is erased again in there: the
                     // organisations are there before.
                     let holder = holder::Accounts { organisations: organisations.clone(), identity: identity.clone() };
-                    let program = Program::new().holder(Arc::new(holder));
+                    let mut program = embedded::Program::new();
+                    for make in jobs {
+                        program = program.jobs(make(&organisations));
+                    }
+                    // Before aktujo's, which forgets who the account is in the spaces.
+                    for make in holders {
+                        program = program.holder(make(&organisations));
+                    }
+                    let program = program.holder(Arc::new(holder));
                     let kernoid = Embedded::start_with((**config).clone(), program, shutdown.clone()).await?;
                     Front::Kernoid(Box::new(kernoid))
                 }
@@ -141,7 +173,9 @@ impl Server {
             Ok((front, organisations))
         };
         match started.await {
-            Ok((front, organisations)) => Ok(Self { front, organisations, lease, shutdown }),
+            Ok((front, organisations)) => {
+                Ok(Self { front, organisations, home: home.map(Into::into), lease, shutdown })
+            }
             Err(error) => {
                 shutdown.cancel();
                 lease.give_back().await?;
@@ -164,25 +198,49 @@ impl Server {
 
     /// Everything the server answers.
     pub fn router(&self) -> Router {
+        self.router_with(Router::new(), Router::new())
+    }
+
+    /// As [`router`](Self::router), with the routes of the program built on this server. A handler that takes a
+    /// [`Caller`] answers whoever is signed in, and nobody else; one without is open to all. `quick` are those answered
+    /// soon, within the bounds of kernoid's own: 2 MiB, 30 seconds. `transfers` have neither bound: they set their own,
+    /// and take the [`Caller`] before the body. Everything below [`PATH`] is aktujo's, and kernoid's paths are its own;
+    /// a route that is there already panics.
+    pub fn router_with(&self, quick: Router, transfers: Router) -> Router {
         let signing_in = match &self.front {
             Front::Kernoid(kernoid) => SigningIn::Kernoid(Box::new(kernoid.state().clone())),
             Front::Provider(front) => SigningIn::Provider(Box::new(front.signing_in())),
         };
-        let (quick, transfers) = api::routes(signing_in, self.organisations.clone());
+        let asking = Asking { signing_in, organisations: self.organisations.clone() };
+        let home = self.home.as_deref();
+        let (api_quick, api_transfers) = api::routes(&asking, home);
+        let quick = quick.layer(Extension(asking.clone())).merge(api_quick);
         let quick = quick.merge(guests::routes(self.organisations.clone()));
-        match &self.front {
-            Front::Kernoid(kernoid) => kernoid.router_with(quick, transfers),
-            Front::Provider(front) => front.router(quick, transfers),
+        let transfers = transfers.layer(Extension(asking)).merge(api_transfers);
+        match (&self.front, home) {
+            (Front::Kernoid(kernoid), None) => kernoid.router_with(quick, transfers),
+            (Front::Kernoid(kernoid), Some(home)) => {
+                // kernoid sends `/` to its own web app, and lets nobody else have it.
+                let home = Redirect::temporary(home);
+                Router::new()
+                    .route("/", get(async move || home))
+                    .fallback_service(kernoid.router_with(quick, transfers))
+            }
+            (Front::Provider(front), home) => front.router(home.unwrap_or(HOME), quick, transfers),
         }
     }
 
     /// Serves until the server is shut down, then ends the work in the background and gives the database free.
     pub async fn serve(self) -> Result<()> {
+        let app = self.router();
+        self.serve_app(app).await
+    }
+
+    /// As [`serve`](Self::serve), with what [`router_with`](Self::router_with) returned.
+    pub async fn serve_app(self, app: Router) -> Result<()> {
         let served = match &self.front {
-            Front::Kernoid(kernoid) => {
-                kernoid.serve(self.router(), self.shutdown.clone()).await.map_err(ServerError::from)
-            }
-            Front::Provider(front) => front.serve(self.router(), self.shutdown.clone()).await,
+            Front::Kernoid(kernoid) => kernoid.serve(app, self.shutdown.clone()).await.map_err(ServerError::from),
+            Front::Provider(front) => front.serve(app, self.shutdown.clone()).await,
         };
         self.stop().await?;
         served
@@ -198,6 +256,15 @@ impl Server {
 
 /// Runs the server of a file of settings until the process is told to stop.
 pub async fn run(settings: &Path) -> Result<()> {
+    run_with(settings, Program::new(), |_| (Router::new(), Router::new())).await
+}
+
+/// As [`run`], for a `program` built on the server, with its `routes` as [`Server::router_with`] takes them.
+pub async fn run_with(
+    settings: &Path,
+    program: Program,
+    routes: impl FnOnce(&Server) -> (Router, Router),
+) -> Result<()> {
     let settings = Settings::load(settings)?;
     let (filter, format) = match &settings.accounts {
         Accounts::Kernoid(config) => (&config.log.filter, config.log.format),
@@ -211,14 +278,16 @@ pub async fn run(settings: &Path) -> Result<()> {
         kernoid_config::serve::shutdown_signal().await;
         told.cancel();
     });
-    let url = format!("{}{PATH}/", settings.public_url);
-    let server = Server::start(settings, shutdown).await?;
+    let url = format!("{}{}", settings.public_url, program.home.as_deref().unwrap_or(HOME));
+    let server = Server::start_with(settings, program, shutdown).await?;
+    let (quick, transfers) = routes(&server);
+    let app = server.router_with(quick, transfers);
     tracing::info!(url, "aktujo is ready");
-    server.serve().await
+    server.serve_app(app).await
 }
 
-/// The stores with every table made: kernoid's and aktujo's, in one schema.
-async fn prepare(config: &Config) -> Result<Stores> {
+/// The stores with every table made: kernoid's, aktujo's and those of the `program` built on it, in one schema.
+async fn prepare(config: &Config, program: &[&Part]) -> Result<Stores> {
     let database = &config.database;
     let owner = kernoid_store::connect_owner(database).await?;
     if let Some(schema) = &database.schema {
@@ -232,10 +301,12 @@ async fn prepare(config: &Config) -> Result<Stores> {
     }
     let separated = kernoid_store::migrate(database).await?;
     let own = kernoid_db::postgres::PostgresDb::new(owner.clone());
-    kernoid_db::Db::from(owner.clone()).migrate(tables::part()).await?;
-    if separated {
-        let role = kernoid_store::runtime_role(database)?;
-        own.grant(tables::part(), &role).await?;
+    let role = if separated { Some(kernoid_store::runtime_role(database)?) } else { None };
+    for part in [tables::part()].into_iter().chain(program.iter().copied()) {
+        kernoid_db::Db::from(owner.clone()).migrate(part).await?;
+        if let Some(role) = &role {
+            own.grant(part, role).await?;
+        }
     }
     owner.close().await;
     Ok(Stores::open(Arc::new(config.clone())).await?)

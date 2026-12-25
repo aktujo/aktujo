@@ -197,6 +197,53 @@ The client is synchronous: from an async handler, call it in `tokio::task::spawn
 live in PostgreSQL – kernoid's node (`kernoid-relay`, feature `node`) – is how [aktujo's own server](server.md)
 does it; `crates/aktujo-server` shows how the SDK stands on it, and acts for the people who are signed in.
 
+## On aktujo's server
+
+A program for many people that wants more than the libraries – accounts, organisations, spaces with rights, reading,
+search, guest links, aktujo's API – can be built on [aktujo's server](server.md) and add its own to it. `aktujo-server`
+is AGPL-3.0-or-later, and so is what is built on it.
+
+```rust
+use aktujo_server::{Caller, Program, run_with};
+use axum::{Router, routing::{get, post}};
+
+let reader = Reader::builtin()?.with_recogniser(Box::new(recogniser));   // the chain above
+let program = Program::new()
+    .tables(&TABLES)                                                     // a kernoid_db::Part
+    .jobs(|organisations| handlers(organisations.clone()))               // kernoid_platform::jobs::worker::Handlers
+    .holder(|organisations| Arc::new(Players(organisations.clone())))    // a Holder of kernoid_privacy
+    .reader(reader)
+    .web_app("/music/");
+run_with(Path::new("server.toml"), program, |server| {
+    let quick = Router::new().route("/music/", get(app)).route("/music/api/works", get(works));
+    let transfers = Router::new().route("/music/api/scans", post(scan)).layer(DefaultBodyLimit::max(64 << 20));
+    (quick, transfers)
+})
+.await?;
+```
+
+- **Routes.** A handler that takes a `Caller` answers whoever is signed in, over both ways of signing in; anyone else
+  gets `401`. `caller.act(|workspace| …)` works in the workspace as that account sees it, and writes in its name;
+  afterwards wake `caller.organisation.syncer()`, and `worker()` for a new file. A handler without a `Caller` is open to all.
+  `quick` has kernoid's bounds, 2 MiB and 30 seconds; `transfers` set their own. `/aktujo` is aktujo's, and kernoid has
+  paths of its own (`/v1`, `/app`, `/login`, `/oauth` …): keep yours below one name. A path that is taken stops the
+  program at its start.
+- **Tables** are made at the start and granted to the role the server works as. Read and write them through
+  `organisations.db()`. aktujo's own tables are no interface.
+- **Jobs** run in kernoid's worker, and are added through `server.kernoid()`'s queue. An `Organisation` is worked on from
+  a thread that may block (`tokio::task::spawn_blocking`). A job that takes long stops when it is `cancelled`: the server is
+  ending then, and gives its database to the next.
+- **Holders** say what your tables hold about people, so that exports and erasures reach it. Without one they miss it:
+  aktujo cannot know. Yours are asked before aktujo's; while they erase, `Organisation::persons` still says who the
+  account is in the spaces. They may be asked again for what they have erased already.
+- **A web app of your own** takes the place of aktujo's: `/` and signing in lead to it. The API below `/aktujo/api/v1`
+  and the pages of guest links stay; without `web_app`, aktujo's web app stays beside your routes.
+- With `[provider]` there are neither jobs nor holders – no worker runs, and a provider does not say when an account
+  goes –, and the server refuses to start with them.
+
+To start the server inside a program of your own shape – in tests, say – use `Server::start_with`, `router_with` and
+`serve_app`, which `run_with` puts together. `crates/aktujo-server/tests/program.rs` is a small program with all of it.
+
 ## Versions
 
 The crates follow semantic versioning; before 1.0 a new minor version (0.2 → 0.3) may change their API. Each release

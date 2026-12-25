@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use aktujo_server::{First, Server, ServerError, Settings};
+use aktujo_server::{Caller, First, Program, Server, ServerError, Settings};
 use axum::{
     Form, Json, Router,
     body::Body,
@@ -131,6 +131,8 @@ struct Running {
     server: Server,
     app: Router,
     provider: Provider,
+    /// Where someone is who has signed in.
+    home: &'static str,
 }
 
 /// A browser, once signed in.
@@ -142,7 +144,7 @@ struct Browser<'a> {
 impl Running {
     async fn start(settings: Settings, provider: &Provider) -> Running {
         let server = Server::start(settings, CancellationToken::new()).await.unwrap();
-        Running { app: server.router(), server, provider: provider.clone() }
+        Running { app: server.router(), server, provider: provider.clone(), home: "/aktujo/" }
     }
 
     async fn ask(&self, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
@@ -170,7 +172,7 @@ impl Running {
         let back = format!("/auth/callback?code={code}&state={}", asked["state"]);
         let (status, headers, body) = self.get(&back, &cookies(&headers)).await;
         assert_eq!(status, StatusCode::SEE_OTHER, "{}", String::from_utf8_lossy(&body));
-        assert_eq!(headers[header::LOCATION], "/aktujo/");
+        assert_eq!(headers[header::LOCATION], self.home);
         Browser { at: self, cookie: cookies(&headers) }
     }
 }
@@ -344,6 +346,51 @@ async fn organisations_of_a_provider_do_not_see_each_other() {
     let (code, _) = as_ada.send("POST", &documents.replace("/documents", "/accounts"), add).await;
     assert_eq!(code, StatusCode::NOT_FOUND, "Ben is not of Ada's organisation");
     running.server.stop().await.unwrap();
+    drop(running);
+    remove(&folder).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_built_on_it() {
+    let (folder, provider) = (folder(), Provider::start().await);
+    let settings = || settings(&folder, &provider, r#"role = "archivist""#);
+
+    // Nobody would run its jobs, or ask what it keeps of someone.
+    let jobs = Program::new().jobs(|_| Default::default());
+    let refused = Server::start_with(settings(), jobs, CancellationToken::new()).await;
+    assert!(matches!(refused, Err(ServerError::Program(_))));
+    for home in ["/", "//evil.example/"] {
+        let refused = Server::start_with(settings(), Program::new().web_app(home), CancellationToken::new()).await;
+        assert!(matches!(refused, Err(ServerError::Program(_))), "{home}");
+    }
+
+    let notes =
+        kernoid_db::Collection::new("music_notes").field(kernoid_db::Field::text("note").max(100)).key(&["note"]);
+    let tables = kernoid_db::Part::declare("music", vec![vec![kernoid_db::Step::Create(notes)]]).unwrap();
+    let tables: &'static kernoid_db::Part = Box::leak(Box::new(tables));
+    let program = Program::new().tables(tables).web_app("/music/");
+    let server = Server::start_with(settings(), program, CancellationToken::new()).await.unwrap();
+    let db = server.organisations().db();
+    db.insert(tables.of("music_notes"), kernoid_db::Object::new().set("note", "g")).await.unwrap();
+    let quick = Router::new().route("/music/", get(async || "the program's")).route(
+        "/music/me",
+        get(async |caller: Caller| format!("{}@{}", caller.account.name, caller.organisation.name())),
+    );
+    let app = server.router_with(quick, Router::new());
+    let running = Running { app, server, provider: provider.clone(), home: "/music/" };
+
+    let (status, headers, _) = running.get("/", "").await;
+    assert_eq!((status, &headers[header::LOCATION]), (StatusCode::TEMPORARY_REDIRECT, &"/music/".parse().unwrap()));
+    assert_eq!(running.get("/aktujo/", "").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(running.get("/music/me", "").await.0, StatusCode::UNAUTHORIZED);
+    let ada = running.sign_in(&someone("a", "Ada")).await;
+    let (status, _, me) = running.get("/music/me", &ada.cookie).await;
+    assert_eq!((status, me.as_slice()), (StatusCode::OK, b"Ada@all".as_slice()));
+    let stranger = running.sign_in(&Someone { roles: json!({}), ..someone("s", "Sam") }).await;
+    assert_eq!(running.get("/music/me", &stranger.cookie).await.0, StatusCode::FORBIDDEN, "without the role");
+    assert_eq!(ada.send("GET", SPACES, Value::Null).await.0, StatusCode::OK, "aktujo's API stays");
+    running.server.stop().await.unwrap();
+    drop((ada, stranger));
     drop(running);
     remove(&folder).await;
 }

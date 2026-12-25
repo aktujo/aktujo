@@ -182,6 +182,9 @@ leave the server – take its streams to devices and a relay – but what the se
 
 - **`aktujo-server`** is a crate of its own (AGPL-3.0-or-later): settings, accounts and persons, nodes, background work,
   kernoid's holder for erasure and export. The program has it, `aktujo-minimal` does not.
+- **Programs of others** can be built on `aktujo-server` (`Program`, `Server::start_with`): they add routes that know who
+  asks, tables, jobs, holders of personal data and a recogniser, and may put a web app of their own in place of
+  aktujo's ([Build it in](../embedding.md#on-aktujos-server)). Jobs and holders need accounts of the server's own.
 - `aktujo-api` stays one API: each request is answered for the person who asks – in personal mode that of the device –,
   and the server mode serves it below `/aktujo/api/v1`, since `/v1` and `/app` are kernoid's.
 - **Not in server mode**, since they are about a device or reach beyond the organisation: watched folders, changing the

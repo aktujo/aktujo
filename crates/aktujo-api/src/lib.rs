@@ -194,7 +194,7 @@ pub struct Background {
 pub struct Shared {
     workspace: Arc<Mutex<Workspace>>,
     background: Background,
-    /// For titles offered from what was read: the rules only, no models.
+    /// For titles offered from what was read: only its recogniser is asked.
     titles: Arc<Reader>,
     /// Who asks a server, and which person that is in each space; none: the person of this device.
     asker: Option<(AccountView, Persons)>,
@@ -222,6 +222,11 @@ impl Shared {
     /// A workspace, answering for the person of its device.
     pub fn new(workspace: Arc<Mutex<Workspace>>, background: Background) -> Self {
         Shared { workspace, background, titles: Arc::new(Reader::text_layer()), asker: None, links: "".into() }
+    }
+
+    /// The same, offering titles by what `reader` recognises.
+    pub fn with_titles(self, reader: Arc<Reader>) -> Self {
+        Shared { titles: reader, ..self }
     }
 
     /// The same, with the pages of guest links ([`guest_pages`]) below `path`.

@@ -3,12 +3,10 @@
 
 mod common;
 
-use std::time::Duration;
-
 use aktujo_sdk::{ADMIN, Adding, AppError, Audience, Leaving, NewFile, Owner, USER};
 use aktujo_server::{Account, Organisation, ServerError};
 use axum::http::StatusCode;
-use common::{Place, Running, blocking};
+use common::{Place, blocking, delete, until};
 use serde_json::{Value, json};
 
 fn account(id: impl ToString, name: &str) -> Account {
@@ -22,24 +20,6 @@ fn file(bytes: &'static [u8]) -> NewFile<'static> {
 fn names(organisation: &Organisation, asker: &Account, space: &aktujo_sdk::SpaceId) -> Vec<String> {
     let members = organisation.act_as(asker).unwrap().members(space).unwrap();
     members.into_iter().filter_map(|member| member.name).collect()
-}
-
-/// Deletes an account as an administrator does.
-async fn delete(running: &Running, token: &str, account: &str) {
-    let path = format!("/v1/accounts/{account}");
-    let (status, answer) = running.send("PATCH", &path, token, json!({"active": false})).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(running.send("DELETE", &path, token, Value::Null).await.0, StatusCode::NO_CONTENT);
-}
-
-async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
-    for _ in 0..300 {
-        if done().await {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("{what} did not happen in time");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -242,6 +242,8 @@ name = "aktujo-server"
 version = "0.7.0"
 dependencies = [
  "aktujo-api",
+ "aktujo-extract",
+ "aktujo-rules",
  "aktujo-sdk",
  "aktujo-web",
  "axum",

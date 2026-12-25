@@ -20,7 +20,10 @@ use kernoid_config::serve::gate::{self, Bodies, Gate};
 use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
 
-use crate::{Account, Organisation, Organisations, ServerError, signing_in::SigningIn};
+use crate::{
+    ServerError,
+    caller::{Asking, Caller},
+};
 
 /// Where everything of aktujo is on a server; every other path is kernoid's.
 pub const PATH: &str = "/aktujo";
@@ -47,23 +50,9 @@ pub fn openapi() -> String {
     description().to_pretty_json().expect("the description in JSON")
 }
 
-#[derive(Clone)]
-struct Api {
-    signing_in: SigningIn,
-    organisations: Arc<Organisations>,
-}
-
-/// Who asks, and where – beside the [`Shared`] of the API.
-#[derive(Clone)]
-struct Caller {
-    organisation: Arc<Organisation>,
-    account: Account,
-    signing_in: SigningIn,
-}
-
-/// aktujo's API for `kernoid.router_with`: what is answered soon, and what transfers files.
-pub(crate) fn routes(signing_in: SigningIn, organisations: Arc<Organisations>) -> (Router, Router) {
-    let api = Api { signing_in, organisations };
+/// aktujo's API for `kernoid.router_with`: what is answered soon, and what transfers files. And its web app, unless a
+/// program has one of its own at `home`.
+pub(crate) fn routes(asking: &Asking, home: Option<&str>) -> (Router, Router) {
     let shared = aktujo_api::server_routes();
     let quick = shared
         .quick
@@ -72,14 +61,17 @@ pub(crate) fn routes(signing_in: SigningIn, organisations: Arc<Organisations>) -
         .route("/spaces/{space}/accounts", post(add_account))
         .route("/spaces/{space}/members/{person}", delete(remove_person))
         .fallback(aktujo_api::no_route);
-    let sign_in = api.signing_in.page(&format!("{PATH}/"));
-    let app = Router::new()
-        .route(&format!("{PATH}/sign-in"), get(async move || Redirect::temporary(&sign_in)))
-        .route(PATH, get(async || Redirect::permanent(&format!("{PATH}/"))))
-        .route(&format!("{PATH}/"), get(async || aktujo_web::answer(&format!("{PATH}/"), "")))
-        .route(&format!("{PATH}/{{*file}}"), get(web_app));
+    let own = format!("{PATH}/");
+    let sign_in = asking.signing_in.page(home.unwrap_or(&own));
+    let mut app = Router::new().route(&format!("{PATH}/sign-in"), get(async move || Redirect::temporary(&sign_in)));
+    if home.is_none() {
+        app = app
+            .route(PATH, get(async || Redirect::permanent(&format!("{PATH}/"))))
+            .route(&own, get(async || aktujo_web::answer(&format!("{PATH}/"), "")))
+            .route(&format!("{PATH}/{{*file}}"), get(web_app));
+    }
     let below = format!("{PATH}/api/v1");
-    let asked = |routes: Router| routes.layer(middleware::from_fn_with_state(api.clone(), ask));
+    let asked = |routes: Router| routes.layer(middleware::from_fn_with_state(asking.clone(), ask));
     let quick = app.nest(&below, asked(quick));
     let transfers = Router::new().nest(&below, asked(shared.transfers));
     (quick, transfers.layer(middleware::from_fn_with_state(Arc::new(Gate::new(0, 1, TRANSFERS)), gate::layer)))
@@ -95,23 +87,18 @@ async fn web_app(Path(file): Path<String>) -> Response {
 }
 
 /// Finds out who asks, takes the body, and answers on a thread that may wait for the workspace.
-async fn ask(State(api): State<Api>, request: Request, next: Next) -> Response {
+async fn ask(State(asking): State<Asking>, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    let who = match api.signing_in.who(&mut parts).await {
-        Ok(who) => who,
+    let caller = match asking.caller(&mut parts).await {
+        Ok(caller) => caller,
         Err(answer) => return answer,
     };
-    let organisation = match api.organisations.get(&who.organisation).await {
-        Ok(organisation) => organisation,
-        Err(error) => return refusal(error).into_response(),
-    };
-    let caller = Caller { organisation, account: who.account, signing_in: api.signing_in };
     // Here, while the thread that answers is not taken yet. How much it may be is said around this.
     let Ok(body) = axum::body::to_bytes(body, UPLOAD_MAX).await else {
         return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "the request is too large").into_response();
     };
     let answer = tokio::task::spawn_blocking(move || {
-        let shared = match caller.shared() {
+        let shared = match shared(&caller) {
             Ok(shared) => shared,
             Err(error) => return refusal(error).into_response(),
         };
@@ -122,17 +109,15 @@ async fn ask(State(api): State<Api>, request: Request, next: Next) -> Response {
     answer.await.unwrap_or_else(|error| refusal(error.into()).into_response())
 }
 
-impl Caller {
-    /// The workspace of the organisation, answering for the account.
-    fn shared(&self) -> crate::Result<Shared> {
-        let persons = self.organisation.seen_by(&self.account)?;
-        let view = AccountView {
-            name: self.account.name.clone(),
-            address: self.account.address.clone(),
-            managed_at: self.signing_in.managed_at(),
-        };
-        Ok(self.organisation.api().of(view, persons))
-    }
+/// The workspace of the organisation, answering for the account.
+fn shared(caller: &Caller) -> crate::Result<Shared> {
+    let persons = caller.organisation.seen_by(&caller.account)?;
+    let view = AccountView {
+        name: caller.account.name.clone(),
+        address: caller.account.address.clone(),
+        managed_at: caller.signing_in.managed_at(),
+    };
+    Ok(caller.organisation.api().of(view, persons))
 }
 
 /// What is said of an error: what whoever asked can do something about; the rest is for who runs the server.

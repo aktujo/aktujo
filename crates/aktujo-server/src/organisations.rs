@@ -133,20 +133,29 @@ pub struct Organisations {
 }
 
 impl Organisations {
-    pub(crate) async fn new(settings: &Settings, ground: Ground) -> Result<Self> {
+    pub(crate) async fn new(settings: &Settings, ground: Ground, reader: Option<Arc<Reader>>) -> Result<Self> {
         let db = ground.db();
         let known = db.count(tables::organisations().all(), 1).await? > 0;
         let key = key(settings, known)?;
-        let reader = tokio::task::spawn_blocking(Reader::builtin).await??;
+        let reader = match reader {
+            Some(reader) => reader,
+            None => Arc::new(tokio::task::spawn_blocking(Reader::builtin).await??),
+        };
         Ok(Self {
             db,
             ground,
             origin: settings.public_url.clone(),
             key,
-            reader: Arc::new(reader),
+            reader,
             runtime: Handle::current(),
             open: tokio::sync::Mutex::new(Some(BTreeMap::new())),
         })
+    }
+
+    /// The database of the server: kernoid's tables, aktujo's and those of the program built on it
+    /// ([`Program::tables`](crate::Program::tables)).
+    pub fn db(&self) -> &Db {
+        &self.db
     }
 
     /// Opens every organisation that has been here, so that its work goes on without anyone asking.
@@ -251,12 +260,13 @@ impl Organisations {
         let opened = tokio::task::spawn_blocking(move || {
             let workspace = Arc::new(Mutex::new(Workspace::on_server(Box::new(node), transport, DEVICE)?));
             let ocr = reader.ocr();
-            let worker = Arc::new(Worker::start(workspace.clone(), reader));
+            let worker = Arc::new(Worker::start(workspace.clone(), reader.clone()));
             let syncer = Arc::new(Syncer::start(workspace.clone(), Some(worker.clone()), SYNC_EVERY));
             let background =
                 Background { worker: Some(worker.clone()), syncer: Some(syncer.clone()), watcher: None, ocr };
-            let api =
-                Shared::new(workspace.clone(), background).with_links_below(&guests::path(&founder.tenant.to_string()));
+            let api = Shared::new(workspace.clone(), background)
+                .with_titles(reader)
+                .with_links_below(&guests::path(&founder.tenant.to_string()));
             let organisation =
                 Organisation { name, db, runtime, relay, founder, relay_url, workspace, worker, syncer, api };
             Ok::<_, AppError>(organisation)

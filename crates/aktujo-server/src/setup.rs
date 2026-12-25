@@ -47,7 +47,7 @@ pub async fn set_up(settings: &Settings, first: First) -> Result<Made> {
         link: None,
         service: None,
     };
-    let stores = prepare(config).await?;
+    let stores = prepare(config, &[]).await?;
     let done = stores.identity().bootstrap(wanted, OPERATOR).await?;
     let link = done.link.map(|link| link.url(&format!("{}/login", settings.public_url)));
     stores.db.close().await;
