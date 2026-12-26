@@ -16,7 +16,7 @@ use std::{
     sync::Mutex,
 };
 
-use aktujo_doc::{DocumentId, Kind, TemplateRef, Value};
+use aktujo_core::doc::{DocumentId, Kind, TemplateRef, Value};
 use kernoid_codec::{deflate, zip::crc32::crc32};
 use serde::Deserialize;
 
@@ -371,7 +371,7 @@ mod tests {
         let mut w = Workspace::in_memory("laptop").unwrap();
         let space = w.found_space("Home").unwrap();
         let mut kind = Kind::new("letter", "Letter", vec![]);
-        kind.fields.push(aktujo_doc::FieldDef::new("sender", "Sender", aktujo_doc::FieldType::Text));
+        kind.fields.push(aktujo_core::doc::FieldDef::new("sender", "Sender", aktujo_core::doc::FieldType::Text));
         w.define_kind(&space, kind).unwrap();
         let add = |w: &mut Workspace, name: &str, bytes: &[u8]| {
             w.add_document(&space, NewFile { name, media_type: "application/pdf", bytes }).unwrap().document

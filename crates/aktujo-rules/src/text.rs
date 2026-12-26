@@ -5,7 +5,7 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use aktujo_doc::Value;
+use aktujo_core::doc::Value;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 

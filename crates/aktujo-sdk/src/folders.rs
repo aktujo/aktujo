@@ -11,8 +11,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use aktujo_core::doc::Documents;
 use aktujo_core::{Audience, FOLDER_KINDS, FolderEvent, FolderSettings, Owner, Right, To, access::name};
-use aktujo_doc::Documents;
 use kernoid_base::log::{EventHash, Log};
 use kernoid_spaces::store::streams::Parent;
 
@@ -227,7 +227,7 @@ impl Workspace {
         space: &SpaceId,
         folder: &StreamId,
         below_too: bool,
-    ) -> Result<Vec<&aktujo_doc::Document>, AppError> {
+    ) -> Result<Vec<&aktujo_core::doc::Document>, AppError> {
         let view = self.view(space)?;
         let mut folders = BTreeSet::from([folder.clone()]);
         if below_too {
@@ -235,7 +235,7 @@ impl Workspace {
         }
         let streams: BTreeSet<&StreamId> =
             folders.iter().filter_map(|f| view.folders.get(f)).flat_map(|f| &f.documents).collect();
-        let mut documents: Vec<&aktujo_doc::Document> = streams
+        let mut documents: Vec<&aktujo_core::doc::Document> = streams
             .into_iter()
             .filter_map(|s| view.by_stream.get(s))
             .filter_map(|id| view.documents.get(id))

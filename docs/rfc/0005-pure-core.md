@@ -27,7 +27,7 @@ belongs to one trade, and nothing in it exists for another program or protocol:
 
 ## A kind is data of its space
 
-A kind (`aktujo_doc::Kind`) has
+A kind (`aktujo_core::doc::Kind`) has
 
 - an **identity** – `a-z`, `0-9`, `.`, `-`, `_`, at most 64 characters; made from the name when a person adds a kind
   (`Research paper` → `research-paper`), given by a template otherwise;
@@ -40,7 +40,7 @@ A kind (`aktujo_doc::Kind`) has
 - a **title**: the fields a suggested title is made of after the kind's name, in groups – the first with a value of
   each group.
 
-Two events of `aktujo-doc` hold the kinds of a space:
+Two events of `aktujo_core::doc` hold the kinds of a space:
 
 | Event | Payload | Meaning |
 |---|---|---|
@@ -133,7 +133,7 @@ Built so (2026-11-06):
 
 | Where | What |
 |---|---|
-| `aktujo-doc` | `TemplateRef` in `kind_defined` (`template`: `source`, `id`, `sha256`, `base`), kept by `Kinds::template`; `merge(base, mine, theirs)` with `Conflict`s |
+| `aktujo_core::doc` | `TemplateRef` in `kind_defined` (`template`: `source`, `id`, `sha256`, `base`), kept by `Kinds::template`; `merge(base, mine, theirs)` with `Conflict`s |
 | `aktujo-sdk` | `sources()`, `add_source`, `set_source`, `remove_source` (not the official catalog; setting `catalog.sources`); `fetch_catalog`, `fetch_template` (without the workspace; a repository on GitHub read from `raw.githubusercontent.com`, HTTP only on this device); `standing` (new, taken, update); `plan` (new, same, replace, merge, gone) and `apply` with a `Choice` per kind (take, theirs, keep, remove); `import_file` for a file as it is |
 | API | `GET/POST/PUT/DELETE /api/v1/sources`; `GET /api/v1/spaces/{space}/catalog` (every source that is on, read now, with each template's standing); `POST /api/v1/spaces/{space}/catalog/plan` and `…/catalog/take` (`{"source", "template", "choices"}`; the template is read and planned anew when taken); `POST /api/v1/spaces/{space}/kind-import` takes the file's bytes as they are |
 | Web app | *Settings → Sources of templates* (a switch each, the official catalog too); *Kinds → From a catalog …*: templates of all sources that are on, by tag, updates first, with the preview – a choice per kind, conflicts with both versions – then *Take over* |

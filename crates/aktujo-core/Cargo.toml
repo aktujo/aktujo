@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "aktujo-core"
-description = "The domain of aktujo: names, titles and labels of spaces and documents, without I/O"
+description = "The domain of aktujo, without I/O: documents, kinds as data, folders, groups, rights – types, rules and events"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,18 +9,16 @@ license = "MIT"
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
-keywords = ["document","archive","aktujo"]
+keywords = ["document", "archive", "event-sourcing", "local-first", "aktujo"]
 categories = ["data-structures"]
 
 [dependencies]
-kernoid-base.workspace = true
+kernoid-base = { workspace = true, features = ["log"] }
 kernoid-crypt.workspace = true
 jiff.workspace = true
 serde.workspace = true
-thiserror.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

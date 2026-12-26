@@ -8,7 +8,7 @@
 
 use std::{collections::BTreeMap, time::Duration};
 
-use aktujo_doc::{Conflict, Kind, TemplateRef, merge};
+use aktujo_core::doc::{Conflict, Kind, TemplateRef, merge};
 use kernoid_base::Sha256Hash;
 use serde::{Deserialize, Serialize};
 
@@ -503,7 +503,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use aktujo_doc::{FieldDef, FieldType};
+    use aktujo_core::doc::{FieldDef, FieldType};
 
     use super::*;
 

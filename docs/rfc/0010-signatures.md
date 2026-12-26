@@ -210,7 +210,7 @@ and their chains; time stamp requests and answers; the EU's trusted lists; the m
 OpenID4VP. It has no I/O of its own – fetching trusted lists, revocation data and time stamps, and talking to a
 provider or a wallet, go through traits the program fills (like `Blobs`); the messages are built and read here.
 
-Everything else stays free of them: `aktujo-doc` knows a signature record as aktujo's own (`revision_signed` with the
+Everything else stays free of them: `aktujo_core::doc` knows a signature record as aktujo's own (`revision_signed` with the
 signature as bytes, its level, who, when) and a kind's `signature` level as a word; the SDK calls `aktujo-sign` and
 fills its traits; the core never sees a signature format. One exception outside the crate: the organisation's
 certificate authority signs people in with OpenID Connect – that is a login of the server (the program), not part of

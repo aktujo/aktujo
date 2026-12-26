@@ -10,7 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let usage = "usage: recognise <kinds.json> <file> [<models>]";
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(args.next().ok_or(usage)?)?)?;
-    let kinds: Vec<aktujo_doc::Kind> = serde_json::from_value(json.get("kinds").cloned().unwrap_or(json))?;
+    let kinds: Vec<aktujo_core::doc::Kind> = serde_json::from_value(json.get("kinds").cloned().unwrap_or(json))?;
     let file = args.next().ok_or(usage)?;
     let pure = match args.next() {
         Some(dir) => {

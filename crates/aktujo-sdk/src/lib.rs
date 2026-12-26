@@ -22,11 +22,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use aktujo_core::doc::{DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Skipped, ValueError};
 use aktujo_core::{
     AccessError, DomainError, OriginalEvent, PERSON_KINDS, PersonEvent, SPACE_KINDS, SpaceEvent, device_name,
     space_name, title_of_file,
 };
-use aktujo_doc::{DocumentEvent, Documents, KindError, KindEvent, KindSkipped, Kinds, Skipped, ValueError};
 use kernoid_base::log::{DeviceId, Hlc, Log};
 use kernoid_blob::{BlobError, Blobs, FolderBlobs, MemoryBlobs};
 pub use kernoid_crypt::stream::{PersonId, StreamId};
@@ -69,13 +69,13 @@ mod syncing;
 mod watching;
 
 pub use acting::{Acting, Persons};
+pub use aktujo_core::doc::{
+    Conflict, Document, DocumentId, FieldDef, FieldType, Find, Held, Kind, Lock, Original, Reading, Revision,
+    TemplateRef, Value, Version, Weighted,
+};
 pub use aktujo_core::{
     ADMIN, Audience, CRYPT_DOMAIN, FolderSettings, GUEST, Grant, LockRule, Offer, Owner, Owners, RetentionRule, Right,
     Role, SERVER, Scope, Shows, Since, SpaceSettings, To, USER, kind_id,
-};
-pub use aktujo_doc::{
-    Conflict, Document, DocumentId, FieldDef, FieldType, Find, Held, Kind, Lock, Original, Reading, Revision,
-    TemplateRef, Value, Version, Weighted,
 };
 pub use aktujo_extract::{Extraction, Line, Method, Page};
 pub use catalog::{

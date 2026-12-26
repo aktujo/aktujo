@@ -15,8 +15,7 @@ depends on. They are built on the foundation of [kernoid](https://kernoid.dev) (
 | [`aktujo-extract`](https://docs.rs/aktujo-extract) | text with its position from PDFs and images: the text layer, OCR in Rust (`pure`) or by poppler and Tesseract (`external`) |
 | [`aktujo-scan`](https://docs.rs/aktujo-scan) | pages of a PDF or an image as pictures: the sheet in a photo found and its perspective corrected, turned, cropped, straightened, grey or black and white, written as an image or a PDF |
 | [`aktujo-rules`](https://docs.rs/aktujo-rules) | the kind and the fields of a document from its text, as suggestions – from kinds as data, plus your own code |
-| [`aktujo-doc`](https://docs.rs/aktujo-doc) | documents as events: versions, kinds as data, fields suggested and confirmed, owners, audiences and locks |
-| [`aktujo-core`](https://docs.rs/aktujo-core) | the domain of the archive: its types and rules, no I/O |
+| [`aktujo-core`](https://docs.rs/aktujo-core) | the domain of the archive, no I/O: documents as events (`doc`) – versions, kinds as data, fields suggested and confirmed, owners, audiences and locks –, folders, groups, roles and rights |
 | [`aktujo-sdk`](https://docs.rs/aktujo-sdk) | a whole archive on a device – what the program and the apps use: an encrypted data folder, spaces, documents, reading, search, sync, export ([RFC 0006](rfc/0006-apps-and-sdk.md)) |
 | [`kernoid-base`](https://docs.rs/kernoid-base), [`-blob`](https://docs.rs/kernoid-blob), [`-crypt`](https://docs.rs/kernoid-crypt), [`-spaces`](https://docs.rs/kernoid-spaces), [`-search`](https://docs.rs/kernoid-search) (kernoid's, [RFC 0012](rfc/0012-on-kernoid.md)) | the foundation: originals by hash, an event log with hybrid logical clocks (`kernoid-base`, feature `log`), persons, devices and keys, end-to-end encryption, spaces of streams in SQLite, offline first, sync through a kernoid relay, full-text search |
 
@@ -134,13 +133,13 @@ for index in 0..document.len() {
 ## Kinds, fields and your own rules
 
 A kind is data: its fields, the words that speak for it and the ways to find each field. Write your kinds as JSON
-(the format of `aktujo_doc::Kind`, the templates of [aktujo/catalog](https://github.com/aktujo/catalog) are
+(the format of `aktujo_core::doc::Kind`, the templates of [aktujo/catalog](https://github.com/aktujo/catalog) are
 examples) and let `Rules` read them:
 
 ```rust
 use aktujo_rules::{Chain, Recogniser, Rules};
 
-let kinds: Vec<aktujo_doc::Kind> = serde_json::from_str(KINDS_JSON)?;
+let kinds: Vec<aktujo_core::doc::Kind> = serde_json::from_str(KINDS_JSON)?;
 let recognition = Rules::default().recognise(&kinds, &extraction, None);
 ```
 
@@ -158,7 +157,7 @@ check digits – your program writes as code behind `Recogniser` and puts after 
 struct Parts { /* your instruments */ }
 
 impl Recogniser for Parts {
-    fn recognise(&self, kinds: &[aktujo_doc::Kind], extraction: &aktujo_extract::Extraction, kind: Option<&str>)
+    fn recognise(&self, kinds: &[aktujo_core::doc::Kind], extraction: &aktujo_extract::Extraction, kind: Option<&str>)
         -> aktujo_rules::Recognition
     {
         // read `extraction.pages[..].lines`, return the kind and fields you found
@@ -170,7 +169,7 @@ let recogniser = Chain(vec![Box::new(Rules::default()), Box::new(Parts { /* … 
 ```
 
 Everything recognised is a **suggestion** with a confidence, the rule that found it and the line it came from; a
-person confirms it. Your program keeps the result in its own tables – or as `aktujo-doc` events
+person confirms it. Your program keeps the result in its own tables – or as events of `aktujo_core::doc`
 (`Recognition::events`), if it keeps its documents in an aktujo log.
 
 ## Your own tables

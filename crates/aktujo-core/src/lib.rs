@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The domain of aktujo: its types and rules, without I/O – what a title and the name of a space may be, who may do
-//! what ([`access`]), and the events of the program that are not about documents (`aktujo-doc` holds those): of the
+//! what ([`access`]), documents and their kinds as events ([`doc`]), and the events that are not about documents: of the
 //! space stream, of folders, groups, persons' names and guest links.
 
 use kernoid_base::Sha256Hash;
@@ -11,6 +11,7 @@ use kernoid_crypt::{
 use serde::{Deserialize, Serialize};
 
 pub mod access;
+pub mod doc;
 
 pub use access::{
     ADMIN, AccessError, Audience, FolderSettings, GUEST, Grant, LockRule, Offer, Owner, Owners, RetentionRule, Right,

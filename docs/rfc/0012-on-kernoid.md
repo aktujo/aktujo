@@ -77,7 +77,7 @@ checked 2026-11-25).
 - **Labels.** aktujo passes its own `Domain` – `{ label: "aktujo/crypt", scheme: "aktujo" }`, as today
   (`aktujo-crypt`'s `Domain::AKTUJO`) – so that its keys open nothing of kernoid's or another program's. It lives in
   `aktujo-core`, the only place aktujo names it.
-- **Dependencies.** `aktujo-doc`, `-rules`, `-core` and `-sdk` depend on `kernoid-base`, `-blob`, `-log`, `-crypt` and
+- **Dependencies.** `aktujo-core`, `-rules` and `-sdk` depend on `kernoid-base`, `-blob`, `-log`, `-crypt` and
   `-spaces` from crates.io, as ranges (`0.6` since step 2, `0.7` since 2026-11-26, `0.8` since 2026-12-16). The SDK stays MIT: none of these is copyleft, and CI's check that nothing
   under the SDK is copyleft stays. kernoid's crates join `aktujo/models` as an exception to the rule that a dependency
   is at least 14 days old (`CONTRIBUTING.md`): they are releases of the same maintainer.
@@ -95,8 +95,8 @@ checked 2026-11-25).
 
 ## 2. Documents onto streams
 
-What aktujo keeps – `aktujo-doc`, `-extract`, `-rules`, `-scan`, `-core`, `-sdk`, `-api`, `-web`, `-tui`,
-`-locales`, `aktujo`, the catalog, the models – stays aktujo's. The events of `aktujo-doc` (versions, fields, kinds,
+What aktujo keeps – `aktujo-core`, `-extract`, `-rules`, `-scan`, `-sdk`, `-api`, `-web`, `-tui`,
+`-locales`, `aktujo`, the catalog, the models – stays aktujo's. The events of `aktujo_core::doc` (versions, fields, kinds,
 `document_read` …) are no longer written into one log per space (`aktujo-sync`'s `Replica`) but into **streams**
 (`kernoid_spaces::streams::Streams`, sealed by `kernoid_crypt::stream`), as [0009](0009-streams.md) lays them out:
 
@@ -183,7 +183,7 @@ aktujo keeps go on as 0.5.0.
 Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of its own; pushing as the maintainer says.
 
 1. **This document** – accepted by the maintainer.
-2. **The core swapped, behaviour unchanged where possible:** `aktujo-doc`, `-rules`, `-core`, `-sdk` on `kernoid-base`,
+2. **The core swapped, behaviour unchanged where possible:** `aktujo-core`, `-rules`, `-sdk` on `kernoid-base`,
    `-blob`, `-log`, `-crypt`; `aktujo-base`, `-blob`, `-log`, `-crypt` moved to `_to_delete/` (outside the
    repository, as the rules say for anything removed). Done 2026-11-25 on kernoid 0.6.0: `aktujo-store`, `-relay` and
    `-sync`, which go in steps 3 and 4, are on kernoid's crates until then; aktujo's labels are

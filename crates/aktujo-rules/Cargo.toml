@@ -13,7 +13,7 @@ keywords = ["document", "recognition", "classification", "extraction", "aktujo"]
 categories = ["text-processing"]
 
 [dependencies]
-aktujo-doc.workspace = true
+aktujo-core.workspace = true
 aktujo-extract.workspace = true
 regex.workspace = true
 serde.workspace = true

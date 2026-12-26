@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The kind and the fields of a document, read from its text – as **suggestions** for a person to confirm
 //! (`docs/rfc/0003-recognition.md`). Input are the positioned lines of `aktujo-extract` and the kinds of a space;
-//! output are a suggested kind and values for its fields as `aktujo-doc` writes them, each with a confidence, the
+//! output are a suggested kind and values for its fields as `aktujo_core::doc` writes them, each with a confidence, the
 //! rule's name and the line it came from. No I/O.
 //!
 //! The crate knows no kinds of documents, words or labels: it is the mechanism only. What speaks for a kind and where
@@ -9,7 +9,7 @@
 //! and programs that use it. A program that needs more brings its own code behind the trait [`Recogniser`];
 //! [`Chain`] combines them, and [`text`] has the readers of dates, amounts and labels to build on.
 
-use aktujo_doc::{Document, DocumentEvent, DocumentId, FieldType, Find, Kind, Origin, Source, Value};
+use aktujo_core::doc::{Document, DocumentEvent, DocumentId, FieldType, Find, Kind, Origin, Source, Value};
 use aktujo_extract::{Extraction, Line, Method};
 use serde::{Deserialize, Serialize};
 
@@ -49,7 +49,7 @@ impl Recogniser for Chain {
 }
 
 /// Recognition by the rules the kinds carry: the words that speak for a kind ([`Kind::words`]) and the ways to find
-/// each field ([`aktujo_doc::FieldDef::find`]).
+/// each field ([`aktujo_core::doc::FieldDef::find`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rules {
     /// How dates with slashes are read; without an order only those that cannot mean two days.
@@ -74,7 +74,7 @@ pub struct Guess {
 pub struct Found {
     /// The field.
     pub key: String,
-    /// The value, as `aktujo-doc` writes it.
+    /// The value, as `aktujo_core::doc` writes it.
     pub value: Value,
     /// How sure it is, 0–1.
     pub confidence: f32,
@@ -454,7 +454,7 @@ impl Reader<'_> {
 }
 
 /// Whether the centre of a line lies within an area of its page.
-fn centred_in(area: &aktujo_doc::Area, line: &Line) -> bool {
+fn centred_in(area: &aktujo_core::doc::Area, line: &Line) -> bool {
     area.holds((line.x0 + line.x1) / 2.0, (line.y0 + line.y1) / 2.0)
 }
 

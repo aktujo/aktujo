@@ -139,17 +139,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aktujo-doc"
-version = "0.7.0"
-dependencies = [
- "aktujo-core",
- "kernoid-base",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "aktujo-extract"
 version = "0.7.0"
 dependencies = [
@@ -188,7 +177,7 @@ dependencies = [
 name = "aktujo-rules"
 version = "0.7.0"
 dependencies = [
- "aktujo-doc",
+ "aktujo-core",
  "aktujo-extract",
  "kernoid-base",
  "regex",
@@ -213,7 +202,6 @@ name = "aktujo-sdk"
 version = "0.7.0"
 dependencies = [
  "aktujo-core",
- "aktujo-doc",
  "aktujo-extract",
  "aktujo-extract-det",
  "aktujo-extract-latin",

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Documents on the aktujo core: a document is not a file. It has an identity, a title, a kind, fields, an owner, an
+//! Documents: a document is not a file. It has an identity, a title, a kind, fields, an owner, an
 //! audience, locks and versions – each version an original stored by its hash. Everything that happens to a document is an event in the
 //! log of its space; the state of all documents follows from the events in the agreed order (`docs/rfc/0002-
 //! documents.md`). No I/O.
@@ -12,10 +12,11 @@
 
 use std::{collections::BTreeMap, fmt, str::FromStr};
 
-pub use aktujo_core::{Audience, Owner};
 use kernoid_base::log::{DeviceId, EventHash, Hlc, Log};
 use kernoid_base::{ParseError, Sha256Hash, as_text};
 use serde::{Deserialize, Serialize};
+
+use crate::{Audience, Owner};
 
 mod kinds;
 mod merge;

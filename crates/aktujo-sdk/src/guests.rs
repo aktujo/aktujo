@@ -5,7 +5,7 @@
 //! the link, for a relay that serves guests without reading, is OPEN (kernoid's relay serves no guests).
 
 use aktujo_core::Shows;
-use aktujo_doc::{Original, Revision};
+use aktujo_core::doc::{Original, Revision};
 use kernoid_crypt::secret;
 use kernoid_spaces::now_ms;
 
@@ -74,7 +74,7 @@ pub struct GuestView {
 
 /// What a link shows, as revisions.
 fn shown(workspace: &Workspace, space: &SpaceId, link: &LinkView) -> Result<(String, Vec<Revision>), AppError> {
-    let revision_of = |document: &aktujo_doc::Document| Revision {
+    let revision_of = |document: &aktujo_core::doc::Document| Revision {
         document: document.id.clone(),
         versions: document.versions.iter().map(|v| v.original.clone()).collect(),
         title: document.title.clone(),

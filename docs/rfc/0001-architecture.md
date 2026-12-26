@@ -40,10 +40,10 @@ Programs that build the core in move onto it only once it covers everything they
 | `aktujo-store` | MIT | the core's own small schema in SQLite: events, member records, settings, what was sent | SQLite |
 | `aktujo-relay` | MIT | the relay as a library and a service: member lists and envelopes per space over HTTP | network |
 | `aktujo-sync` | MIT | a device's replica of its spaces: writing events and originals, synchronising through a relay, invitations, removing members, recovery | network |
-| `aktujo-doc`, `aktujo-extract` | MIT | documents and reading their text, on the core – [0002](0002-documents.md) | none / hayro, tract |
+| `aktujo-extract` | MIT | reading the text of documents – [0002](0002-documents.md) | hayro, tract |
 | `aktujo-rules` | MIT | the kind and the fields of a document from its text, as suggestions; rules as data – [0003](0003-recognition.md) | none |
 | `aktujo-scan` | MIT | improving scans and photos, pages into a PDF | none |
-| `aktujo-core` | MIT ([0006](0006-apps-and-sdk.md)) | the domain of the archive | none |
+| `aktujo-core` | MIT ([0006](0006-apps-and-sdk.md)) | the domain of the archive; documents (module `doc`), on the core – [0002](0002-documents.md) | none |
 | `aktujo-sdk` | MIT ([0006](0006-apps-and-sdk.md); was `aktujo-app`, AGPL) | the workspace: every command and query, the one layer the interfaces and the apps use | through the core |
 | `aktujo-api` | AGPL | HTTP and JSON, described in OpenAPI; serves the web app | network |
 | `aktujo-tui` | AGPL | the terminal interface | terminal |

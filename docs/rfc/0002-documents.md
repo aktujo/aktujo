@@ -10,7 +10,7 @@ State: draft.
 
 ## Summary
 
-Two libraries sit between the core and the program: `aktujo-doc` (what a document is) and `aktujo-extract`
+Two libraries sit between the core and the program: `aktujo-core` (its module `doc`: what a document is) and `aktujo-extract`
 (reading text with its position from PDFs and images). Both are **MIT** like the core, because other programs build
 them in. They are not part of
 the core: the core knows no documents. They depend on the core, never on the program.

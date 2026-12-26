@@ -15,7 +15,7 @@ use std::{
     thread,
 };
 
-use aktujo_doc::{Document, DocumentEvent, Original};
+use aktujo_core::doc::{Document, DocumentEvent, Original};
 use aktujo_extract::{Extraction, Extractor, Method, Options, Page, Pure};
 use aktujo_rules::{Recogniser, Rules};
 use serde::{Deserialize, Serialize};

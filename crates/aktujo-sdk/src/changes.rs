@@ -11,8 +11,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use aktujo_core::doc::{DocumentEvent, Documents, Skipped};
 use aktujo_core::{GROUP_KINDS, LINK_KINDS, ORIGINAL_KINDS, OriginalEvent, Right, day_of};
-use aktujo_doc::{DocumentEvent, Documents, Skipped};
 use kernoid_base::log::{Event, EventHash, Log};
 use kernoid_crypt::stream::PersonId;
 use kernoid_spaces::{now_ms, store::streams::StreamBackend as _, streams::AUDIENCE};

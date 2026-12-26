@@ -6,11 +6,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use aktujo_core::doc::{DocumentEvent, Documents};
 use aktujo_core::{
     Audience, GROUP_KINDS, GroupEvent, LINK_KINDS, Link, LinkEvent, Owner, Owners, PersonEvent, Right, Role, Shows,
     SpaceEvent, SpaceSettings, role_id,
 };
-use aktujo_doc::{DocumentEvent, Documents};
 use kernoid_base::log::{Event, EventHash, Hlc, Log};
 use kernoid_crypt::{
     password,

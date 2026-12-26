@@ -13,7 +13,7 @@ State: draft. Scope decided by the maintainer on 2026-11-05.
 Version 0.1 of the program aktujo is the archive of **one person, on their devices**: capture, improve, read, label,
 version, keep and find documents – step 3 of the roadmap in the whitepaper – and, brought forward from step 4,
 **sync** between devices through a relay and **sharing** a space with other people (maintainer, 2026-11-05). It is
-built on what is there: the core (0001), the document crates `aktujo-doc` and `aktujo-extract` (0002) and
+built on what is there: the core (0001), documents (`aktujo_core::doc`) and `aktujo-extract` (0002) and
 `aktujo-rules` (0003). What the program has today – `aktujo-sdk`, the API, the web app and the terminal interface – is
 the skeleton from the starter pack (a list of items in memory); 0.1 replaces it with the archive.
 
@@ -60,7 +60,7 @@ Decided by the maintainer on 2026-11-05.
 
 1. **Several spaces.** The first space is founded on the first start; more can be founded, named and chosen in
    every interface. A document belongs to one space. Moving a document between spaces: OPEN.
-2. **The state is built from the events.** On start the program reads the logs, builds `Documents` (`aktujo-doc`)
+2. **The state is built from the events.** On start the program reads the logs, builds `Documents` (`aktujo_core::doc`)
    per space and keeps them in memory; views for searching are kept in SQLite beside the core's schema, as tables of
    the program (0001: no general SQL layer in the core). OPEN: how many documents this must carry (proposal:
    100 000 on an ordinary laptop) and measuring it. Built so (2026-11-05): the program reaches the database through
@@ -214,7 +214,7 @@ Decided by the maintainer on 2026-11-05.
 - The data folder copied to another computer cannot be read without the key from the first one's key store or the
   passphrase.
 - The program closed and opened again shows the same state; a log read by another device would show the same state
-  (`aktujo-doc`: same events, same state).
+  (`aktujo_core::doc`: same events, same state).
 - The skeleton (`items`) is gone; `api/openapi.json` describes the archive.
 - CI checks it on Linux, macOS and Windows as `aktujo` and as `aktujo-minimal`, checks that both open the same data
   folder, and attaches both builds to the release.
@@ -246,7 +246,7 @@ Decided by the maintainer on 2026-11-05.
   (`aktujo-crypt` lost a domain); "Archive 0.1" stays the name of this plan. **0.3.0** follows (2026-11-06): the
   trait `Blobs` of `aktujo-blob` gained `remove`, `size` and `get_range`, and `aktujo-sdk` needs them.
   **0.4.0** follows (2026-11-06): the trait `Backend` of `aktujo-store` (PostgreSQL), `Blobs` streamed, the corners of
-  a sheet in `Improve` of `aktujo-scan`, the ways `tallest` and `within` in `aktujo-doc` – each breaks a crate.
+  a sheet in `Improve` of `aktujo-scan`, the ways `tallest` and `within` in `aktujo_core::doc` – each breaks a crate.
   **0.4.1** follows (maintainer, 2026-11-18): SQLite 3.54.1, also in SQLCipher, for RUSTSEC-2026-0459 (`rusqlite`
   0.42); `aktujo-store` passes `rusqlite` on and `aktujo-relay` its error, so a program with its own `rusqlite` has to
   take the same version.

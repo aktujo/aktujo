@@ -159,7 +159,8 @@ fn reads_the_fields_of_a_kind_given() {
 
 #[test]
 fn writes_suggestions_only_where_they_add_something() {
-    use aktujo_doc::{Audience, Documents, Original, Owner};
+    use aktujo_core::doc::{Documents, Original};
+    use aktujo_core::{Audience, Owner};
     use kernoid_base::Sha256Hash;
     use kernoid_base::log::{Clock, DeviceId, Log};
 
@@ -316,7 +317,7 @@ fn programs_specialise_by_code_and_by_data() {
     // The program's invoice has two more fields: one found by a rule as data, one by its own code.
     let mut kinds = builtin();
     let invoice_kind = kinds.iter_mut().find(|k| k.id == "invoice").unwrap();
-    invoice_kind.fields.push(aktujo_doc::FieldDef::new("vat_id", "VAT ID", FieldType::Text));
+    invoice_kind.fields.push(aktujo_core::doc::FieldDef::new("vat_id", "VAT ID", FieldType::Text));
     invoice_kind.fields.push(
         serde_json::from_value(serde_json::json!({
             "key": "customer", "name": "Customer number", "type": "text", "code": true,
@@ -324,7 +325,7 @@ fn programs_specialise_by_code_and_by_data() {
         }))
         .unwrap(),
     );
-    invoice_kind.words.push(aktujo_doc::Weighted { word: "kundennummer".into(), weight: 2 });
+    invoice_kind.words.push(aktujo_core::doc::Weighted { word: "kundennummer".into(), weight: 2 });
     let rules = Rules::default();
     let mut document = invoice();
     document.pages[0].lines.push(Line { text: "Kundennummer 4711".into(), x0: 0.6, y0: 0.2, x1: 0.8, y1: 0.215 });
@@ -390,6 +391,7 @@ fn fields_are_found_by_where_they_stand() {
     assert_eq!(value(&recognition, "tallest"), Some(&text("Fine")), "without an area, the tallest anywhere");
 
     let mut wrong = kind;
-    wrong.fields[1].find = vec![Find::Within { area: aktujo_doc::Area { left: 700, top: 0, right: 600, bottom: 200 } }];
-    assert!(matches!(wrong.check(), Err(aktujo_doc::KindError::Area(key)) if key == "composer"));
+    wrong.fields[1].find =
+        vec![Find::Within { area: aktujo_core::doc::Area { left: 700, top: 0, right: 600, bottom: 200 } }];
+    assert!(matches!(wrong.check(), Err(aktujo_core::doc::KindError::Area(key)) if key == "composer"));
 }

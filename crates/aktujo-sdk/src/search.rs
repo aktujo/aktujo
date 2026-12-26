@@ -16,7 +16,7 @@ use std::{
 };
 
 use aktujo_core::days_of;
-use aktujo_doc::{Document, Value};
+use aktujo_core::doc::{Document, Value};
 use aktujo_extract::Extraction;
 use kernoid_search::{
     Change, Changes, Document as Indexed, Field, Index, IndexError, Indexer, Language, Query, SearchOptions, Snippet,
@@ -167,7 +167,7 @@ struct Entry {
 }
 
 impl Entry {
-    fn of(space: &SpaceId, document: &Document, folders: Vec<String>, kinds: &[aktujo_doc::Kind]) -> Self {
+    fn of(space: &SpaceId, document: &Document, folders: Vec<String>, kinds: &[aktujo_core::doc::Kind]) -> Self {
         let mut fields = vec![Field::new("title", document.title.clone(), Weight::High, None)];
         let mut facets = Vec::new();
         for folder in folders {

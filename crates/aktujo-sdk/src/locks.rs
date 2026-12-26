@@ -3,14 +3,14 @@
 //!
 //! A lock fixes one revision of a document – its snapshot kept as an original – with the frontier of what its device
 //! had seen; while it holds, nothing it did not see makes a revision (if it says so) or puts the document into the
-//! bin, on every device alike ([`aktujo_doc::Documents::from_log_checked`]). Lock rules and the retention rules of
+//! bin, on every device alike ([`aktujo_core::doc::Documents::from_log_checked`]). Lock rules and the retention rules of
 //! folders are promises: a device with the right writes what is due when it notices ([`Workspace::apply_rules`]) –
 //! by its own clock, a convenience, not a proof. Purging throws a document's stream away at the relay and here.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use aktujo_core::doc::{Document, DocumentEvent, Lock, Revision, Value};
 use aktujo_core::{LockRule, Owner, Right, Scope, Since, SpaceEvent, days_of};
-use aktujo_doc::{Document, DocumentEvent, Lock, Revision, Value};
 use kernoid_base::log::DeviceId;
 use kernoid_crypt::stream::PersonId;
 use kernoid_spaces::now_ms;
@@ -152,10 +152,10 @@ impl Workspace {
             .skipped
             .iter()
             .filter_map(|s| match s {
-                aktujo_doc::Skipped::Locked { document, lock, .. } => {
+                aktujo_core::doc::Skipped::Locked { document, lock, .. } => {
                     Some(format!("a change of {document} refused by the lock {lock}"))
                 }
-                aktujo_doc::Skipped::NotAllowed { reason, .. } => Some(reason.clone()),
+                aktujo_core::doc::Skipped::NotAllowed { reason, .. } => Some(reason.clone()),
                 _ => None,
             })
             .collect();

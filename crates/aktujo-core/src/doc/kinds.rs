@@ -11,7 +11,7 @@ use kernoid_base::Sha256Hash;
 use kernoid_base::log::{EventHash, Log};
 use serde::{Deserialize, Serialize};
 
-use crate::{Value, ValueError};
+use super::{Value, ValueError};
 
 /// The type of a field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

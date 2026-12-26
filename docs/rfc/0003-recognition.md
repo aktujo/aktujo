@@ -11,8 +11,8 @@ State: draft. Changed by [0005](0005-pure-core.md): the rules are data of the ki
 ## Summary
 
 `aktujo-rules` turns the positioned lines that `aktujo-extract` read into **suggestions**: the kind of a document
-and values for the fields of that kind (`aktujo-doc`). It is a library, **MIT** like the other document crates,
-without I/O; it depends on `aktujo-doc` and `aktujo-extract` (without their backends), never on the program.
+and values for the fields of that kind (`aktujo_core::doc`). It is a library, **MIT** like the other document crates,
+without I/O; it depends on `aktujo-core` and `aktujo-extract` (without their backends), never on the program.
 
 ## The mechanism, not the content
 
@@ -21,7 +21,7 @@ fields are is **data of the kind** – defined by the people of a space, taken o
 or brought by a program that builds aktujo in ([0005](0005-pure-core.md)). Where data is not enough, a program brings
 code:
 
-1. **Kinds as data:** a kind's words with their weights, and for each field the ways to find it (`aktujo-doc`).
+1. **Kinds as data:** a kind's words with their weights, and for each field the ways to find it (`aktujo_core::doc`).
 2. **Code:** a recogniser of its own behind the trait `Recogniser`. `Chain` runs several and merges their results:
    the kind the most sure one names, and of each field the value the most sure one found for that kind.
 
@@ -53,7 +53,7 @@ The ways to find a value, each with a confidence that the value is right:
 An `area` is a part of the page in thousandths of its width and height (`left`, `top`, `right`, `bottom`, 0 to 1000,
 y from the top) – whole numbers, as events hold no floating-point numbers; a line belongs to it when its centre does.
 
-Values are read by their field's type and written as `aktujo-doc` wants them:
+Values are read by their field's type and written as `aktujo_core::doc` wants them:
 
 - **Dates:** `05.11.2026`, `5.11.26`, `05-11-2026`, `2026-11-05`, `5. November 2026`, `1er décembre 2026`,
   `5 de noviembre de 2026`, `November 5, 2026`, month names in the six languages. Dates with slashes are read in the

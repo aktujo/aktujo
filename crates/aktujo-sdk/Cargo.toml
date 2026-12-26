@@ -20,7 +20,6 @@ kernoid-codec = { workspace = true, features = ["base64", "zip"] }
 kernoid-crypt = { workspace = true, features = ["password", "secret"] }
 kernoid-http.workspace = true
 kernoid-search.workspace = true
-aktujo-doc.workspace = true
 aktujo-extract = { workspace = true, features = ["layer", "serde"] }
 aktujo-extract-det = { workspace = true, optional = true }
 aktujo-extract-latin = { workspace = true, optional = true }

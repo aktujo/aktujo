@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::Value as Json;
 
-use crate::{FieldDef, Kind};
+use super::{FieldDef, Kind};
 
 /// An item both sides changed differently: the space's version stayed.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -100,7 +100,7 @@ pub fn merge(base: &Kind, mine: &Kind, theirs: &Kind) -> Merged {
         let item = format!("word.{word}");
         let (b, m, t) = (weight(base, word), weight(mine, word), weight(theirs, word));
         if let Some(weight) = three(item, b.as_ref(), m.as_ref(), t.as_ref(), &mut conflicts) {
-            words.push(crate::Weighted { word: word.to_owned(), weight });
+            words.push(super::Weighted { word: word.to_owned(), weight });
         }
     }
 
@@ -119,7 +119,7 @@ pub fn merge(base: &Kind, mine: &Kind, theirs: &Kind) -> Merged {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FieldType, Weighted};
+    use crate::doc::{FieldType, Weighted};
 
     fn base() -> Kind {
         let mut kind = Kind::new(

@@ -8,8 +8,8 @@ use std::{
     fmt,
 };
 
+use aktujo_core::doc::{Document, DocumentEvent, Field, Origin, Source, Value};
 use aktujo_core::{Audience, FolderEvent, Owner, day_of, title};
-use aktujo_doc::{Document, DocumentEvent, Field, Origin, Source, Value};
 use kernoid_crypt::stream::PersonId;
 use kernoid_spaces::now_ms;
 
@@ -328,7 +328,7 @@ impl<'a> Planning<'a> {
                 origin: Origin::Suggested { source: source.clone() },
             };
             self.write(draft, event)?;
-            draft.document.kind_suggestion = Some(aktujo_doc::KindSuggestion { kind: kind.clone(), source, at });
+            draft.document.kind_suggestion = Some(aktujo_core::doc::KindSuggestion { kind: kind.clone(), source, at });
         }
         Ok(())
     }
