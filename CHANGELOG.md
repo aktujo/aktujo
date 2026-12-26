@@ -8,11 +8,14 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
-Crates are named and cut as in every falkOSS project. For those who run aktujo the commands, the API, the data
-folder and the events stay as they are; only a server's log filter may need a new name (below). **Upgrading a program that
-builds on the crates:**
+## [0.8.0] – 2026-12-26
 
-| Up to 0.7.0 | From the next version |
+Large spaces stay fast, many documents change at once, and other programs can be built on the server. On kernoid 0.11,
+with the crates named and cut as in every falkOSS project. For those who run aktujo the commands, the data folder and the
+events stay as they are, and the API only grows; only a server's log filter may need a new name (below). **Upgrading a
+program that builds on the crates:**
+
+| Up to 0.7.0 | From 0.8.0 |
 |---|---|
 | `aktujo-sdk`: `aktujo_sdk::…` | `aktujo-service`: `aktujo_service::…`, the features as before |
 | `aktujo-locales`: `aktujo_locales::…`, `locales/<language>.json` | `aktujo-i18n`: `aktujo_i18n::…`, the files as before |
@@ -21,14 +24,29 @@ builds on the crates:**
 | `kernoid-base`, `kernoid-config` beside aktujo's crates | `kernoid-core`, `kernoid-runtime` ([kernoid's changelog](https://github.com/kernoid/kernoid/blob/main/CHANGELOG.md)): their types are others than those of kernoid 0.10, so both move at once |
 | `aktujo_server`: `kernoid_config::log::{FilterError, InitError}` in `ServerError` | `kernoid_runtime::logging::{FilterError, InitError}`; `SettingsError` has `Kernoid` beside `Read` |
 
+### Added
+
+- Many documents changed at once, all of them or none: `POST /spaces/{space}/changes` (at a server at most 200 changes)
+  and `Workspace::change` – title, kind, fields, audience, owner, folders, bin.
+- Parts of a file: the files of versions and of guest links answer `Range` (one range) and carry their hash as `ETag`;
+  `Workspace::original_range`.
+- Other programs built on the server: `aktujo_server::Program` with tables, jobs, holders of personal data, a reader and
+  a web app of their own; `Server::router_with`, `Caller`, `run_with` and `Reader::with_recogniser`
+  ([Embedding](docs/embedding.md)).
+
 ### Changed
 
+- After a change only what was written is folded again, not the whole space: a change takes as long in a space with 2,000
+  documents as with 50.
 - `aktujo-doc` is now the module `doc` of `aktujo-core`. `aktujo-core` takes `kernoid-core` with its feature `log`.
 - `aktujo-locales` is now `aktujo-i18n`.
 - `aktujo-sdk` is now `aktujo-service`.
-- On the next kernoid: `kernoid-core` in place of `kernoid-base`; `kernoid-runtime` for the command line, the settings, the
+- On kernoid 0.11: `kernoid-core` in place of `kernoid-base`; `kernoid-runtime` for the command line, the settings, the
   logs and the HTTP listener. `aktujo-api` no longer takes `kernoid-config`.
 - Lines the server logs about its listener have the target `kernoid_runtime::serve`, before `kernoid_config::serve`: a
   filter that names it (`log.filter`, `RUST_LOG`) has to be changed.
 - For those who work on aktujo: the tests take their relay from `kernoid-relay`, feature `testing`; the crate
   `aktujo-test-relay` is gone, and `KERNOID_TEST_RELAY` replaces `AKTUJO_TEST_RELAY`.
+
+[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/aktujo/aktujo/compare/v0.7.0...v0.8.0

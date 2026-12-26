@@ -283,7 +283,7 @@ impl Organisations {
     }
 }
 
-/// The way to the relay from any thread. [`InProcess`] of kernoid 0.10.0 sets its time limit before it is on the runtime,
+/// The way to the relay from any thread. [`InProcess`] of kernoid 0.11.0 sets its time limit before it is on the runtime,
 /// and panics on a thread that has not entered one – as those of `aktujo-service` that read and synchronise.
 struct Entered {
     here: InProcess,
