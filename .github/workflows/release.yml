@@ -119,25 +119,14 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
-          # The web app's build in crates/aktujo-web/web is built, not committed: cargo counts it as a change, so
-          # aktujo-web is published with --allow-dirty – once nothing tracked has changed.
+          # The web app's build in crates/aktujo-web/web is built, not committed: cargo counts it as a change, hence
+          # --allow-dirty – once nothing tracked has changed.
           git diff --quiet HEAD || { echo "::error::tracked files changed during the build"; exit 1; }
-          version="${GITHUB_REF_NAME#v}"
-          for crate in scan core extract rules service i18n tui web api server; do
-            name="aktujo-$crate"
-            if curl -fsS -A "aktujo release (https://github.com/aktujo/aktujo)" \
-                 "https://crates.io/api/v1/crates/$name/$version" >/dev/null 2>&1; then
-              echo "$name $version is on crates.io already"; continue
-            fi
-            dirty=""; [ "$name" = aktujo-web ] && dirty=--allow-dirty
-            cargo publish --locked $dirty -p "$name"
-          done
-          if curl -fsS -A "aktujo release (https://github.com/aktujo/aktujo)" \
-               "https://crates.io/api/v1/crates/aktujo/$version" >/dev/null 2>&1; then
-            echo "aktujo $version is on crates.io already"
-          else
-            cargo publish --locked -p aktujo
-          fi
+          # Cargo publishes them in the order they depend on each other; the script leaves out what is on crates.io
+          # already and waits when its index is slow to show a crate.
+          names=$(cargo metadata --no-deps --locked --format-version 1 | jq -r '.packages[] | select(.publish != []) | .name')
+          # shellcheck disable=SC2086 # crate names, one word each
+          scripts/publish-crates.sh --allow-dirty $names
 
   # The release on GitHub, last: every package and their SHA-256 sums, public at once as the latest. One that is there
   # already is left alone, so the job can run again.
