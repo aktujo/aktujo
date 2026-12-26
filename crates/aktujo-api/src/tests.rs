@@ -290,7 +290,7 @@ fn the_description_names_every_route() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sharing_through_the_api() {
-    let url = aktujo_test_relay::start();
+    let url = kernoid_relay::testing::start(aktujo_service::CRYPT_DOMAIN.scheme);
     let laptop = server();
     let phone = router(Arc::new(Mutex::new(Workspace::in_memory("phone").unwrap())), Background::default());
     assert_eq!(call(&laptop, "PUT", "/api/v1/device", Some(json!({"name": "Laptop"}))).await.0, StatusCode::NO_CONTENT);

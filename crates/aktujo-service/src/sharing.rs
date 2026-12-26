@@ -11,7 +11,7 @@ use aktujo_core::{
     Audience, GROUP_KINDS, GroupEvent, LINK_KINDS, Link, LinkEvent, Owner, Owners, PersonEvent, Right, Role, Shows,
     SpaceEvent, SpaceSettings, role_id,
 };
-use kernoid_base::log::{Event, EventHash, Hlc, Log};
+use kernoid_core::log::{Event, EventHash, Hlc, Log};
 use kernoid_crypt::{
     password,
     stream::{Permission, PersonId},
@@ -665,14 +665,14 @@ impl Workspace {
                     held.push(serde_json::json!({"document": document, "revision": revision}));
                 }
                 let snapshot = serde_json::json!({"type": "folder", "folder": folder, "documents": held});
-                let bytes = kernoid_base::to_canonical_vec(&snapshot).expect("canonical JSON");
+                let bytes = kernoid_core::to_canonical_vec(&snapshot).expect("canonical JSON");
                 Shows::Revision { revision: self.keep_original(space, folder, &bytes)? }
             }
         };
-        let id = kernoid_codec::base64::hex::encode(kernoid_base::random::<12>());
+        let id = kernoid_codec::base64::hex::encode(kernoid_core::random::<12>());
         let link = Link {
             id: id.clone(),
-            secret: kernoid_codec::base64::hex::encode(kernoid_base::random::<32>()),
+            secret: kernoid_codec::base64::hex::encode(kernoid_core::random::<32>()),
             shows,
             expires: expires.map(str::to_owned),
             password: password.filter(|p| !p.is_empty()).map(hash_password),

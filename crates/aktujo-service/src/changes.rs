@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aktujo_core::doc::{DocumentEvent, Documents, Skipped};
 use aktujo_core::{GROUP_KINDS, LINK_KINDS, ORIGINAL_KINDS, OriginalEvent, Right, day_of};
-use kernoid_base::log::{Event, EventHash, Log};
+use kernoid_core::log::{Event, EventHash, Log};
 use kernoid_crypt::stream::PersonId;
 use kernoid_spaces::{now_ms, store::streams::StreamBackend as _, streams::AUDIENCE};
 
@@ -558,7 +558,7 @@ pub(crate) mod tests {
 
     /// A server with a space of an admin, Ada, and a user, Bob.
     pub(crate) fn server() -> (Workspace, SpaceId, PersonId, PersonId) {
-        let relay = aktujo_test_relay::start();
+        let relay = kernoid_relay::testing::start(crate::CRYPT_DOMAIN.scheme);
         let store = Box::new(Store::in_memory().unwrap());
         let mut server = Workspace::on_server(store, default_transport(), "server").unwrap();
         let space = server.found_at("School", &relay).unwrap();

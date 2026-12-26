@@ -6,7 +6,7 @@
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use kernoid_base::ParseError;
+use kernoid_core::ParseError;
 use kernoid_crypt::stream::{PersonId, StreamId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 

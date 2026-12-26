@@ -24,8 +24,8 @@ use std::{
     sync::Mutex,
 };
 
-use kernoid_base::{Sha256Hash, log::Event};
 use kernoid_codec::zip::ZipWriter;
+use kernoid_core::{Sha256Hash, log::Event};
 use kernoid_crypt::stream::PersonId;
 use serde_json::{Value as Json, json};
 

@@ -10,12 +10,12 @@ layer, OCR, e-invoices), label, version, keep, find, share, workflows (A approve
 any storage, an event log with sync, end-to-end encryption, relay). It runs from one computer to Kubernetes
 (PostgreSQL, S3, an operator). The plan is in the whitepaper (`aktujo/whitepaper`).
 
-- **Licences:** on kernoid's foundation (`kernoid-base`, `-blob`, `-codec`, `-crypt`, `-spaces`, `-search`, `-http`
+- **Licences:** on kernoid's foundation (`kernoid-core`, `-blob`, `-codec`, `-crypt`, `-spaces`, `-search`, `-http`
   from crates.io, MIT – `docs/rfc/0012-on-kernoid.md`), the document crates
   (`aktujo-extract`, `-rules`, `-scan`) MIT, and so are the domain (`aktujo-core`) and the workspace
   (`aktujo-service`), which the apps in `aktujo/apps` build on (`docs/rfc/0006-apps-and-sdk.md`); the program (API, TUI,
   command line, web) AGPL-3.0-or-later, the texts (`aktujo-i18n`) MIT. **Every crate is on crates.io**, the program
-  too (job `crates` of release.yml) – but `aktujo-test-relay`, which only the tests use; the OCR models are
+  too (job `crates` of release.yml); the OCR models are
   crates of `aktujo/models` (Apache-2.0).
 - **Pure:** aktujo refers to no other program or protocol and has nothing built in for one trade – no kinds of
   document, no rules, no fields of their own. Kinds and rules are data of a space (`docs/rfc/0005-pure-core.md`);
@@ -26,7 +26,7 @@ any storage, an event log with sync, end-to-end encryption, relay). It runs from
 
 | Path | What |
 |---|---|
-| kernoid's foundation | from crates.io, MIT (`docs/rfc/0012-on-kernoid.md`): `kernoid-base` (canonical JSON, hashes, space identities, root objects; feature `log`: events, hybrid logical clocks, chains; feature `cli`: the command line), `-blob` (originals by hash: memory, folder, S3; streamed, ranges, async), `-crypt` (persons, devices, roster, stream keys, invitations, recovery codes; features `password`: Argon2id, `keystore`: the system's key store, `secret`: comparing and hashing secrets), `-codec` (hex, percent-encoding, deflate, ZIP), `-markup` (escaping), `-search` (an index in SQLite's FTS5: words folded and stemmed, a query language, excerpts), `-http` (an HTTP client on rustls), `-spaces` (spaces of streams: `Streams` – founded on the device, published to a relay later, an outbox for what is written offline; `Store` in SQLite, feature `sqlcipher`; settings and `Store::connection` for tables of a program's own); aktujo's labels are `aktujo_core::CRYPT_DOMAIN`. The API also takes `kernoid-config` (AGPL, feature `serve`: the HTTP listener) – never `aktujo-service`. A relay is the program `kernoid-relay` or a kernoid with `[services] relay = true`. **Before writing a helper, look whether kernoid has it**; what stays aktujo's own, and why, is in RFC 0012, section 9 |
+| kernoid's foundation | from crates.io, MIT (`docs/rfc/0012-on-kernoid.md`): `kernoid-core` (canonical JSON, hashes, space identities, root objects; feature `log`: events, hybrid logical clocks, chains), `-blob` (originals by hash: memory, folder, S3; streamed, ranges, async), `-crypt` (persons, devices, roster, stream keys, invitations, recovery codes; features `password`: Argon2id, `keystore`: the system's key store, `secret`: comparing and hashing secrets), `-codec` (hex, percent-encoding, deflate, ZIP), `-markup` (escaping), `-search` (an index in SQLite's FTS5: words folded and stemmed, a query language, excerpts), `-http` (an HTTP client on rustls), `-spaces` (spaces of streams: `Streams` – founded on the device, published to a relay later, an outbox for what is written offline; `Store` in SQLite, feature `sqlcipher`; settings and `Store::connection` for tables of a program's own); aktujo's labels are `aktujo_core::CRYPT_DOMAIN`. What a program needs to run is `kernoid-runtime` (MIT; features `cli`: the command line, `serve`: the HTTP listener, `read`: settings, `logging`), for the program, the API and the server – never `aktujo-service`; the server also takes `kernoid-config` (AGPL), kernoid's own settings. A relay is the program `kernoid-relay` or a kernoid with `[services] relay = true`. **Before writing a helper, look whether kernoid has it**; what stays aktujo's own, and why, is in RFC 0012, section 9 |
 | `crates/aktujo-extract` | documents, MIT: text with positions from PDFs and images; backends `pure` (hayro, PP-OCR on tract; default) and `external` (pdftotext, Tesseract); `layer` is `pure` without OCR; `serde` keeps what was read as JSON; `Options::region` reads a part of each page, `Pure::read_picture` a picture at hand |
 | `crates/aktujo-rules` | documents, MIT: the kind and the fields from the text, as suggestions – the mechanism only: words, labels and ways come from the kinds; programs add code behind `Recogniser`; ways by position too (`tallest`, `within`, areas in thousandths – `aktujo_core::doc::Area`); no I/O |
 | `crates/aktujo-scan` | documents, MIT: improving scans and photos – pages of a PDF or an image, the sheet in a photo found (`find_corners`, `perspective.rs`) and its perspective corrected (`unwarp`), turned, cropped, straightened, grey or black and white, written as an image or a PDF (written by hand, no PDF crate); `Document` opens a file once for many pages, `Region` a part of one; no I/O; `aktujo-extract`'s `pure` straightens with it |
@@ -37,7 +37,6 @@ any storage, an event log with sync, end-to-end encryption, relay). It runs from
 | `crates/aktujo-tui` | the terminal interface (ratatui) – keyboard and mouse; language from the environment |
 | `crates/aktujo-i18n` | MIT: the texts of the web app and the terminal interface, `locales/<language>.json` (English, German); a new key goes into every file; the apps keep their own |
 | `crates/aktujo-server` | AGPL: the server mode (`docs/rfc/0011-servers-and-accounts.md`) – `server.toml`, accounts of its own (`[kernoid]`, PostgreSQL) or at an OpenID provider (`[provider]`, a folder with SQLite), organisations (a tenant, a node, a workspace each), accounts and the persons they are, the API below `/aktujo/api/v1` for whoever is signed in, guest links with limits, erasing and exporting an account; other programs are built on it (`Program`, `Caller`); not in `aktujo-minimal` |
-| `crates/aktujo-test-relay` | AGPL, not published: kernoid's relay in the tests' own process, in memory |
 | `crates/aktujo` | the command line: `serve` (`--guests <address>` for guest links, `--config server.toml` for the server mode), `set-up` (a server's first organisation), `tui` (both `--data`, `--memory`, `--key-file`), `openapi`, `spaces`, `templates`, `export`, `import`; features `ocr` and `server` on by default – without them, `aktujo-minimal` |
 | `web/` | the web app: Vite, Svelte 5, TypeScript; types from `api/openapi.json` (openapi-typescript, openapi-fetch) |
 | `api/openapi.json` | generated by `aktujo openapi`; CI checks it matches the code |
@@ -78,5 +77,5 @@ cargo fmt --check && cargo clippy --all-targets --all-features && cargo test --a
 ```
 
 The tests of syncing (`crates/aktujo-service/tests/sync.rs`, the API's and the terminal's) start kernoid's relay
-themselves, in memory (`aktujo-test-relay`). To run them against a kernoid, give its address in `AKTUJO_TEST_RELAY`, open
-for founding.
+themselves, in memory (`kernoid-relay`, feature `testing` – AGPL, only ever a development dependency). To run them against
+a kernoid, open for founding, give its address in `KERNOID_TEST_RELAY` (`https://…/relay/aktujo`).

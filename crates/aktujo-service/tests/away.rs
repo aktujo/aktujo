@@ -9,8 +9,8 @@ use std::{
 };
 
 use aktujo_service::{
-    Adding, DocumentId, NewFile, Original, Pass, ReadState, Reader, Search, SpaceId, Syncer, Target, Worker, Workspace,
-    add_document_with, add_version_with, fetching, read_all,
+    Adding, CRYPT_DOMAIN, DocumentId, NewFile, Original, Pass, ReadState, Reader, Search, SpaceId, Syncer, Target,
+    Worker, Workspace, add_document_with, add_version_with, fetching, read_all,
 };
 use kernoid_spaces::{
     store::Store,
@@ -93,7 +93,7 @@ fn server() -> Server {
     let way = Way::new();
     let store = Box::new(Store::in_memory().unwrap());
     let mut workspace = Workspace::on_server(store, way.clone(), "server").unwrap();
-    let space = workspace.found_at("School", &aktujo_test_relay::start()).unwrap();
+    let space = workspace.found_at("School", &kernoid_relay::testing::start(CRYPT_DOMAIN.scheme)).unwrap();
     Server { workspace: Arc::new(Mutex::new(workspace)), space, way }
 }
 
@@ -265,7 +265,7 @@ fn what_is_read_is_found_and_its_text_fetched_on_the_side() {
 
 #[test]
 fn a_server_that_starts_does_not_wait_for_texts() {
-    let relay = aktujo_test_relay::start();
+    let relay = kernoid_relay::testing::start(CRYPT_DOMAIN.scheme);
     let folder = std::env::temp_dir().join(format!("aktujo-away-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();

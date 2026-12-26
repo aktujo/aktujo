@@ -16,7 +16,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::{delete, get, post},
 };
-use kernoid_config::serve::gate::{self, Bodies, Gate};
+use kernoid_runtime::serve::gate::{self, Bodies, Gate};
 use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
 

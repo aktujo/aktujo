@@ -63,7 +63,7 @@ By the maintainer, 2026-11-26:
 
 | aktujo (0.4.1) | kernoid (0.5.1) | Licence | Where |
 |---|---|---|---|
-| `aktujo-base` | `kernoid-base` | MIT | crates.io |
+| `aktujo-base` | `kernoid-core` (its name since the version after 0.10.1) | MIT | crates.io |
 | `aktujo-blob` | `kernoid-blob` (features `object`, `s3`; streamed, ranges, `with_prefix`, async – as at aktujo 0.4.1) | MIT | crates.io |
 | `aktujo-log` | `kernoid-log` | MIT | crates.io |
 | `aktujo-crypt` | `kernoid-crypt` (with `pq` and `stream`) | MIT | crates.io |
@@ -77,7 +77,7 @@ checked 2026-11-25).
 - **Labels.** aktujo passes its own `Domain` – `{ label: "aktujo/crypt", scheme: "aktujo" }`, as today
   (`aktujo-crypt`'s `Domain::AKTUJO`) – so that its keys open nothing of kernoid's or another program's. It lives in
   `aktujo-core`, the only place aktujo names it.
-- **Dependencies.** `aktujo-core`, `-rules` and `-service` depend on `kernoid-base`, `-blob`, `-log`, `-crypt` and
+- **Dependencies.** `aktujo-core`, `-rules` and `-service` depend on `kernoid-core`, `-blob`, `-log`, `-crypt` and
   `-spaces` from crates.io, as ranges (`0.6` since step 2, `0.7` since 2026-11-26, `0.8` since 2026-12-16). The SDK stays MIT: none of these is copyleft, and CI's check that nothing
   under the SDK is copyleft stays. kernoid's crates join `aktujo/models` as an exception to the rule that a dependency
   is at least 14 days old (`CONTRIBUTING.md`): they are releases of the same maintainer.
@@ -183,7 +183,7 @@ aktujo keeps go on as 0.5.0.
 Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of its own; pushing as the maintainer says.
 
 1. **This document** – accepted by the maintainer.
-2. **The core swapped, behaviour unchanged where possible:** `aktujo-core`, `-rules`, `-service` on `kernoid-base`,
+2. **The core swapped, behaviour unchanged where possible:** `aktujo-core`, `-rules`, `-service` on `kernoid-core`,
    `-blob`, `-log`, `-crypt`; `aktujo-base`, `-blob`, `-log`, `-crypt` moved to `_to_delete/` (outside the
    repository, as the rules say for anything removed). Done 2026-11-25 on kernoid 0.6.0: `aktujo-store`, `-relay` and
    `-sync`, which go in steps 3 and 4, are on kernoid's crates until then; aktujo's labels are
@@ -202,7 +202,7 @@ Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of i
    permissions whoever joins gets – none: reading; at most what the inviting device has (kernoid 0.8.2,
    `Streams::invite_with`, asked 2026-12-17); changing them later is asked of kernoid. Purging is
    not in it: aktujo 0.4 had none, it comes with step 5 ([0007](0007-erasure-and-locks.md)). Tests against a kernoid
-   with the relay alone, open for a tenant (`AKTUJO_TEST_RELAY`), in CI on Linux. kernoid 0.8.0 left out the
+   with the relay alone, open for a tenant (`KERNOID_TEST_RELAY`), in CI on Linux. kernoid 0.8.0 left out the
    runtime role's right to update `relay_streams` (`bytes`), which writing to a stream needs; reported 2026-12-17,
    fixed in kernoid 0.8.1 (migration 0061), and CI runs the relay of 0.8.2. Changing permissions later and
    permissions of persons remain OPEN at kernoid.
@@ -285,17 +285,17 @@ kernoid's RFCs are called KPR since 2026-12-20, with the same numbers: kernoid R
 
 | Before | Now |
 |---|---|
-| `kernoid-log` | `kernoid-base`, feature `log` (the crate is gone since 0.9.0) |
+| `kernoid-log` | `kernoid-core`, feature `log` (the crate is gone since 0.9.0) |
 | aktujo's tables and queries on FTS5 | `kernoid-search` (KPR 0017): words folded and stemmed by language, a query language, excerpts. |
 | `ureq` for the catalogs | `kernoid-http`, the client `kernoid-spaces` has anyway |
 | `argon2` for the passwords of guest links | `kernoid-crypt`, feature `password` |
-| `clap` | `kernoid-base`, feature `cli`; the commands are the same |
-| a kernoid in containers for the tests of syncing, on Linux only | `kernoid-relay` in the tests' own process, in memory (`aktujo-test-relay`), on every platform |
+| `clap` | `kernoid-runtime`, feature `cli`; the commands are the same |
+| a kernoid in containers for the tests of syncing, on Linux only | `kernoid-relay` in the tests' own process, in memory (its feature `testing`), on every platform |
 | `keyring` for the key of a data folder | `kernoid-crypt`, feature `keystore` |
 | the ZIP writer of the export, `crc32fast`, `hex` | `kernoid-codec`, features `zip` and `base64` |
 | percent-encoding and HTML escaping in the API | `kernoid-codec`, feature `percent`; `kernoid-markup`, feature `xml` |
 | comparing the secrets of guest links, their proofs | `kernoid-crypt`, feature `secret` |
-| `axum::serve` | `kernoid-config`, feature `serve`: for the guests' address a limit of connections, and of requests and bodies of each address (`gate`), also behind a proxy; idle ones closed, an end on SIGTERM too |
+| `axum::serve` | `kernoid-runtime`, feature `serve`: for the guests' address a limit of connections, and of requests and bodies of each address (`gate`), also behind a proxy; idle ones closed, an end on SIGTERM too |
 
 The calendar of days (`day_of`, `days_of`) is `jiff`'s now, which kernoid uses as well.
 

@@ -25,7 +25,7 @@ use axum::{
     routing::{get, post, put},
 };
 use kernoid_codec::{base64::hex, percent};
-use kernoid_config::serve::{listener, shutdown_signal};
+use kernoid_runtime::serve::{listener, shutdown_signal};
 use serde::Deserialize;
 use utoipa::OpenApi;
 
@@ -496,7 +496,7 @@ async fn import_space(
     body: axum::body::Body,
 ) -> Result<(StatusCode, Json<SpaceImported>), ApiError> {
     use futures_util::StreamExt;
-    let random: [u8; 8] = kernoid_base::random();
+    let random: [u8; 8] = kernoid_core::random();
     let path = std::env::temp_dir().join(format!("aktujo-import-{}.zip", hex::encode(random)));
     let received = async {
         let mut file = tokio::fs::File::create(&path).await?;
@@ -846,7 +846,7 @@ async fn export_space(shared: Shared, Path(s): Path<String>) -> Result<Response,
         aktujo_service::export_name(info.name.as_deref(), now_ms())
     };
     // Written to a file of its own first – a large space is not held in memory – then sent and removed.
-    let random: [u8; 8] = kernoid_base::random();
+    let random: [u8; 8] = kernoid_core::random();
     let path = std::env::temp_dir().join(format!("aktujo-export-{}.zip", hex::encode(random)));
     let (prefix, target) = (name.clone(), path.clone());
     let written = tokio::task::spawn_blocking(move || -> Result<std::fs::File, AppError> {

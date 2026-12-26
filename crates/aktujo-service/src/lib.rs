@@ -27,8 +27,8 @@ use aktujo_core::{
     AccessError, DomainError, OriginalEvent, PERSON_KINDS, PersonEvent, SPACE_KINDS, SpaceEvent, device_name,
     space_name, title_of_file,
 };
-use kernoid_base::log::{DeviceId, Hlc, Log};
 use kernoid_blob::{BlobError, Blobs, FolderBlobs, MemoryBlobs};
+use kernoid_core::log::{DeviceId, Hlc, Log};
 pub use kernoid_crypt::stream::{PersonId, StreamId};
 use kernoid_crypt::{RecoveryCode, stream::Roster};
 use kernoid_spaces::{
@@ -93,7 +93,7 @@ pub use improving::{
     Colour, Crop, Improve, Quad, ScanError, VersionFile, add_combined_with, add_improved_with, combined, find_corners,
     improved, page_count, page_png, preview_png,
 };
-pub use kernoid_base::{Sha256Hash, SpaceId};
+pub use kernoid_core::{Sha256Hash, SpaceId};
 pub use kernoid_crypt::stream::Permission;
 /// What a synchronisation did: events received, entries of the outbox sent or still waiting.
 pub use kernoid_spaces::streams::StreamsReport as SyncReport;
@@ -433,9 +433,9 @@ struct View {
     /// The guest links of documents and folders.
     links: BTreeMap<String, LinkView>,
     /// Events about folders, groups and links that were not allowed.
-    refused: Vec<(kernoid_base::log::EventHash, String)>,
+    refused: Vec<(kernoid_core::log::EventHash, String)>,
     /// The stream of each event that did not apply, but for those of the space stream.
-    refused_in: BTreeMap<kernoid_base::log::EventHash, StreamId>,
+    refused_in: BTreeMap<kernoid_core::log::EventHash, StreamId>,
     /// What it takes to fold only what changed; empty in what a person sees.
     parts: Parts,
 }
@@ -511,8 +511,8 @@ impl Workspace {
                 if folder.join(DATABASE).exists() {
                     return Err(AppError::Folder(format!("{} is missing", info_path.display())));
                 }
-                let device: [u8; 4] = kernoid_base::random();
-                let key: [u8; 16] = kernoid_base::random();
+                let device: [u8; 4] = kernoid_core::random();
+                let key: [u8; 16] = kernoid_core::random();
                 let info = DataFolder {
                     format: FORMAT,
                     device: format!("device-{}", kernoid_codec::base64::hex::encode(device))
@@ -539,7 +539,7 @@ impl Workspace {
             Some(secret) => secret,
             None if folder.join(DATABASE).exists() => return Err(AppError::KeyMissing(name)),
             None => {
-                let secret: [u8; 32] = kernoid_base::random();
+                let secret: [u8; 32] = kernoid_core::random();
                 keys.set(&name, &secret)?;
                 if keys.get(&name)? != Some(secret) {
                     return Err(AppError::Keys(KeyError("the key store did not keep the key".into())));
@@ -623,7 +623,7 @@ impl Workspace {
     /// stream, the documents, folders, groups and names from their own streams – each kind of stream told by its first
     /// event –, every event checked against the rights its author had.
     fn fold(&mut self, space: &SpaceId) -> Result<(), AppError> {
-        let mut events: BTreeMap<kernoid_base::log::EventHash, StreamId> = BTreeMap::new();
+        let mut events: BTreeMap<kernoid_core::log::EventHash, StreamId> = BTreeMap::new();
         let mut space_log = Log::new();
         let mut documents_log = Log::new();
         let mut streams = BTreeMap::new();

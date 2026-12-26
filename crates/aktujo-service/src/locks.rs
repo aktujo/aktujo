@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aktujo_core::doc::{Document, DocumentEvent, Lock, Revision, Value};
 use aktujo_core::{LockRule, Owner, Right, Scope, Since, SpaceEvent, days_of};
-use kernoid_base::log::DeviceId;
+use kernoid_core::log::DeviceId;
 use kernoid_crypt::stream::PersonId;
 use kernoid_spaces::now_ms;
 
@@ -94,7 +94,7 @@ impl Workspace {
         self.may_write(space)?;
         self.may(space, Right::Lock)?;
         let new_revisions = new_revisions.unwrap_or(self.settings(space)?.new_revisions);
-        let id = kernoid_codec::base64::hex::encode(kernoid_base::random::<8>());
+        let id = kernoid_codec::base64::hex::encode(kernoid_core::random::<8>());
         self.write_lock(space, document, id, reason.trim(), new_revisions, None)
     }
 

@@ -199,8 +199,8 @@ What kernoid has is taken from it:
 
 | Part | From kernoid | aktujo's own |
 |---|---|---|
-| Settings | `kernoid_config::read`, its `Config` as a section | its own few keys |
-| HTTP, TLS, certificates by ACME, ending | `Embedded::serve`; without it `kernoid_config::serve` | – |
+| Settings | `kernoid_runtime::read`, kernoid's `Config` as a section | its own few keys |
+| HTTP, TLS, certificates by ACME, ending | `Embedded::serve`; without it `kernoid_runtime::serve` | – |
 | Large uploads | `Embedded::router_with` | the limit, 256 MiB |
 | Accounts, signing in, organisations, their web app | `kernoid_server::embedded` | – |
 | Signing in at another provider | `kernoid_auth::{relying, web, sessions}` | one type for who asks, over both ways |

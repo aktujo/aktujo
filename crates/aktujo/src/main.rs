@@ -17,7 +17,7 @@ const SYNC_EVERY: Duration = Duration::from_secs(60);
 /// How often the watched folders are looked at; a file is taken at the second look that finds it unchanged.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 
-kernoid_base::commands! {
+kernoid_runtime::commands! {
     /// Your documents, kept safe – end to end.
     struct Cli {
         #[arg(command)]
@@ -25,7 +25,7 @@ kernoid_base::commands! {
     }
 }
 
-kernoid_base::commands! {
+kernoid_runtime::commands! {
     /// Where the documents are.
     struct Data {
         /// The data folder; by default `aktujo` in the folder for application data of this user. Its key is kept in the
@@ -190,7 +190,7 @@ fn take_template(id: &str, space: &str, source: &str, data: &Data) -> anyhow::Re
     Ok(())
 }
 
-kernoid_base::commands! {
+kernoid_runtime::commands! {
     enum Command {
         /// The terminal interface.
         Tui {
@@ -345,7 +345,7 @@ mod server {
 }
 
 fn main() -> anyhow::Result<()> {
-    match kernoid_base::cli::parse::<Cli>("aktujo", env!("CARGO_PKG_VERSION")).command {
+    match kernoid_runtime::cli::parse::<Cli>("aktujo", env!("CARGO_PKG_VERSION")).command {
         Command::Tui { data } => {
             let (workspace, background) = data.open()?;
             aktujo_tui::run(workspace, background.worker, background.syncer, background.watcher)?;
@@ -389,7 +389,7 @@ mod tests {
     use super::{Cli, Command};
 
     fn read(line: &str) -> Result<Command, u8> {
-        kernoid_base::cli::read::<Cli>("aktujo", "0", line.split_whitespace(), |_| None)
+        kernoid_runtime::cli::read::<Cli>("aktujo", "0", line.split_whitespace(), |_| None)
             .map(|cli| cli.command)
             .map_err(|stop| stop.code)
     }

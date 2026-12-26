@@ -18,7 +18,8 @@ use std::{
 
 use ipnet::IpNet;
 use kernoid_auth::relying;
-use kernoid_config::{Config, ForwardedHeaders, LogFormat, PublicScheme, Secret, Tls};
+use kernoid_config::{Config, PublicScheme};
+use kernoid_runtime::{ForwardedHeaders, LogFormat, Secret, Tls};
 use serde::Deserialize;
 
 /// The prefix of the variables that override aktujo's own keys.
@@ -30,7 +31,9 @@ const SCHEMA: &str = "aktujo";
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
     #[error(transparent)]
-    Read(#[from] kernoid_config::Error),
+    Read(#[from] kernoid_runtime::read::Error),
+    #[error(transparent)]
+    Kernoid(#[from] kernoid_config::Error),
     #[error("{0}")]
     Refused(String),
 }
@@ -139,12 +142,12 @@ struct Raw {
 impl Settings {
     /// Reads the file, and the environment over it.
     pub fn load(path: &Path) -> Result<Self, SettingsError> {
-        Self::read(&kernoid_config::text_of(Some(path))?, std::env::vars().collect())
+        Self::read(&kernoid_runtime::text_of(Some(path))?, std::env::vars().collect())
     }
 
     /// Reads `toml` with the variables `env` over it.
     pub fn read(toml: &str, env: Vec<(String, String)>) -> Result<Self, SettingsError> {
-        let raw: Raw = kernoid_config::read(toml, env.clone(), PREFIX)?;
+        let raw: Raw = kernoid_runtime::read(toml, env.clone(), PREFIX)?;
         let public_url = origin(&raw.public_url)?;
         let accounts = match (raw.kernoid, raw.provider) {
             (Some(_), Some(_)) => {

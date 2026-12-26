@@ -10,7 +10,7 @@ The website is [aktujo.org](https://aktujo.org), the documentation is at [aktujo
 
 | Path | What |
 |---|---|
-| [crates/](crates/) | on kernoid's foundation (`kernoid-base`, `-blob`, `-codec`, `-crypt`, `-spaces`, `-search`, `-http`, [RFC 0012](docs/rfc/0012-on-kernoid.md)) – spaces of streams, one stream per document; documents (MIT): `aktujo-extract` (text from PDFs and images), `-rules` (suggestions from the kinds' rules), `-scan` (improving scans); the domain and the workspace (MIT): `aktujo-core` (the domain: documents, kinds as data, rights), `-service` (the workspace – the one layer every interface and the apps use); the program (AGPL): `aktujo-api` (HTTP/JSON), `-server` (a server for many people), `-tui` (terminal), `aktujo` (the command line) |
+| [crates/](crates/) | on kernoid's foundation (`kernoid-core`, `-blob`, `-codec`, `-crypt`, `-spaces`, `-search`, `-http`, [RFC 0012](docs/rfc/0012-on-kernoid.md)) – spaces of streams, one stream per document; documents (MIT): `aktujo-extract` (text from PDFs and images), `-rules` (suggestions from the kinds' rules), `-scan` (improving scans); the domain and the workspace (MIT): `aktujo-core` (the domain: documents, kinds as data, rights), `-service` (the workspace – the one layer every interface and the apps use); the program (AGPL): `aktujo-api` (HTTP/JSON), `-server` (a server for many people), `-tui` (terminal), `aktujo` (the command line) |
 | [web/](web/) | the web app – Svelte and TypeScript, embedded into the binary |
 | [api/](api/) | the API description in OpenAPI, generated from the code |
 | [docs/](docs/) | the documentation site – Jekyll, published by GitHub Actions; the design in [docs/rfc/](docs/rfc/) |

@@ -3,8 +3,8 @@
 //! relay – documents written offline arrive, a removed person gets nothing after, and the space comes back with its
 //! recovery code.
 //!
-//! The relay is kernoid's, started by the test itself (`aktujo-test-relay`) – or one that runs elsewhere, its address in
-//! `AKTUJO_TEST_RELAY`.
+//! The relay is kernoid's, started by the test itself (`kernoid_relay::testing`) – or one that runs elsewhere, its
+//! address in `KERNOID_TEST_RELAY`.
 
 use std::{
     sync::{Arc, Mutex},
@@ -12,7 +12,8 @@ use std::{
 };
 
 use aktujo_service::{
-    Adding, AppError, Audience, Grant, Leaving, NewFile, Owner, Permission, Right, Syncer, Target, To, Workspace,
+    Adding, AppError, Audience, CRYPT_DOMAIN, Grant, Leaving, NewFile, Owner, Permission, Right, Syncer, Target, To,
+    Workspace,
 };
 
 fn pdf<'a>(name: &'a str, bytes: &'a [u8]) -> NewFile<'a> {
@@ -27,7 +28,7 @@ fn titles(workspace: &Workspace, space: &aktujo_service::SpaceId) -> Vec<String>
 
 #[test]
 fn devices_and_people_share_a_space() {
-    let url = aktujo_test_relay::start();
+    let url = kernoid_relay::testing::start(CRYPT_DOMAIN.scheme);
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     laptop.set_device_name("Laptop").unwrap();
     let mut phone = Workspace::in_memory("phone").unwrap();
@@ -102,7 +103,7 @@ fn devices_and_people_share_a_space() {
 
 #[test]
 fn offline_writes_wait_and_devices_synchronise_in_the_background() {
-    let url = aktujo_test_relay::start();
+    let url = kernoid_relay::testing::start(CRYPT_DOMAIN.scheme);
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     laptop.set_device_name(" Laptop ").unwrap();
     assert_eq!(laptop.device_name().unwrap().as_deref(), Some("Laptop"));
@@ -145,7 +146,7 @@ fn offline_writes_wait_and_devices_synchronise_in_the_background() {
 
 #[test]
 fn audiences_groups_locks_and_purges_reach_every_device() {
-    let url = aktujo_test_relay::start();
+    let url = kernoid_relay::testing::start(CRYPT_DOMAIN.scheme);
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     let mut pupil = Workspace::in_memory("pupil").unwrap();
     let mut teacher = Workspace::in_memory("teacher").unwrap();
@@ -221,7 +222,7 @@ fn audiences_groups_locks_and_purges_reach_every_device() {
 /// rights it was written with.
 #[test]
 fn a_role_given_later_reaches_the_relay() {
-    let url = aktujo_test_relay::start();
+    let url = kernoid_relay::testing::start(CRYPT_DOMAIN.scheme);
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     let mut other = Workspace::in_memory("other").unwrap();
     let space = laptop.found_space("Office").unwrap();
@@ -263,7 +264,7 @@ fn a_role_given_later_reaches_the_relay() {
 /// did as an admin still holds.
 #[test]
 fn what_an_admin_by_invitation_did_outlives_the_role() {
-    let url = aktujo_test_relay::start();
+    let url = kernoid_relay::testing::start(CRYPT_DOMAIN.scheme);
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     let mut other = Workspace::in_memory("other").unwrap();
     let space = laptop.found_space("Office").unwrap();
@@ -289,7 +290,7 @@ fn what_an_admin_by_invitation_did_outlives_the_role() {
 
 #[test]
 fn a_request_to_join_waits_for_the_relay_and_over_a_restart() {
-    let url = aktujo_test_relay::start();
+    let url = kernoid_relay::testing::start(CRYPT_DOMAIN.scheme);
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     let space = laptop.found_space("Home").unwrap();
     laptop.start_sync(&space, &url, None).unwrap();
@@ -321,7 +322,7 @@ fn a_request_to_join_waits_for_the_relay_and_over_a_restart() {
 
 #[test]
 fn a_relay_may_ask_for_a_founding_key() {
-    let url = aktujo_test_relay::start_with_key("krf1.example");
+    let url = kernoid_relay::testing::start_with_key(CRYPT_DOMAIN.scheme, "krf1.example");
     let mut laptop = Workspace::in_memory("laptop").unwrap();
     let space = laptop.found_space("Home").unwrap();
     for wrong in [None, Some("  "), Some("krf1.other")] {

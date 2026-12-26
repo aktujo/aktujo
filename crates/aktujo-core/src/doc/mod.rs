@@ -12,8 +12,8 @@
 
 use std::{collections::BTreeMap, fmt, str::FromStr};
 
-use kernoid_base::log::{DeviceId, EventHash, Hlc, Log};
-use kernoid_base::{ParseError, Sha256Hash, as_text};
+use kernoid_core::log::{DeviceId, EventHash, Hlc, Log};
+use kernoid_core::{ParseError, Sha256Hash, as_text};
 use serde::{Deserialize, Serialize};
 
 use crate::{Audience, Owner};
@@ -34,7 +34,7 @@ pub struct DocumentId(String);
 impl DocumentId {
     /// A new identity: a UUID of version 7 from the time in milliseconds since 1970 and random bits.
     pub fn generate(unix_ms: u64) -> Self {
-        DocumentId(kernoid_base::uuid7(unix_ms))
+        DocumentId(kernoid_core::uuid7(unix_ms))
     }
 
     /// The identity as text.
@@ -47,7 +47,7 @@ impl FromStr for DocumentId {
     type Err = ParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if kernoid_base::is_uuid(s) {
+        if kernoid_core::is_uuid(s) {
             Ok(DocumentId(s.to_owned()))
         } else {
             Err(ParseError::new("document identity", s))
@@ -213,7 +213,7 @@ pub struct Original {
     /// The media type, e.g. `application/pdf`.
     pub media_type: String,
     /// The size in bytes.
-    #[serde(deserialize_with = "kernoid_base::safe_u64")]
+    #[serde(deserialize_with = "kernoid_core::safe_u64")]
     pub size: u64,
 }
 
@@ -568,7 +568,7 @@ impl Document {
             "kind": self.kind,
             "fields": fields,
         });
-        kernoid_base::to_canonical_vec(&snapshot).expect("canonical JSON")
+        kernoid_core::to_canonical_vec(&snapshot).expect("canonical JSON")
     }
 }
 
@@ -688,7 +688,7 @@ impl Documents {
     /// section 3). Whether an event is within a lock's frontier does not depend on the order events arrive in.
     pub fn from_log_checked(
         log: &Log,
-        allowed: impl Fn(&EventHash, &kernoid_base::log::Event, &DocumentEvent) -> Result<(), String>,
+        allowed: impl Fn(&EventHash, &kernoid_core::log::Event, &DocumentEvent) -> Result<(), String>,
     ) -> (Self, Vec<Skipped>) {
         let mut documents = Documents::default();
         let mut skipped = Vec::new();
@@ -712,7 +712,7 @@ impl Documents {
                 _ => {}
             }
         }
-        let within = |seen: &BTreeMap<DeviceId, u64>, event: &kernoid_base::log::Event| {
+        let within = |seen: &BTreeMap<DeviceId, u64>, event: &kernoid_core::log::Event| {
             seen.get(&event.time.device).is_some_and(|&last| event.seq <= last)
         };
         for (hash, event) in ordered {
@@ -914,7 +914,7 @@ impl Documents {
 
 #[cfg(test)]
 mod tests {
-    use kernoid_base::log::{Clock, DeviceId};
+    use kernoid_core::log::{Clock, DeviceId};
 
     use super::*;
 

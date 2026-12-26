@@ -13,7 +13,7 @@ keywords = ["document", "archive", "event-sourcing", "local-first", "aktujo"]
 categories = ["data-structures"]
 
 [dependencies]
-kernoid-base = { workspace = true, features = ["log"] }
+kernoid-core = { workspace = true, features = ["log"] }
 kernoid-crypt.workspace = true
 jiff.workspace = true
 serde.workspace = true

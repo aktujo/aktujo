@@ -13,7 +13,7 @@ keywords = ["document","archive","local-first","end-to-end","aktujo"]
 categories = ["filesystem","database"]
 
 [dependencies]
-kernoid-base = { workspace = true, features = ["log"] }
+kernoid-core = { workspace = true, features = ["log"] }
 kernoid-blob.workspace = true
 aktujo-core.workspace = true
 kernoid-codec = { workspace = true, features = ["base64", "zip"] }
@@ -36,7 +36,7 @@ thiserror.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-aktujo-test-relay.workspace = true
+kernoid-relay = { workspace = true, features = ["testing"] }
 
 [features]
 default = ["system-keys"]

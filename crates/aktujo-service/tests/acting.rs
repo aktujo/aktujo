@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use aktujo_service::{
-    ADMIN, Acting, AppError, Audience, GUEST, Grant, Leaving, NewFile, Owner, Permission, Persons, Right, Role, SERVER,
-    Search, SpaceId, SpaceSettings, StreamId, Target, To, USER, Workspace,
+    ADMIN, Acting, AppError, Audience, CRYPT_DOMAIN, GUEST, Grant, Leaving, NewFile, Owner, Permission, Persons, Right,
+    Role, SERVER, Search, SpaceId, SpaceSettings, StreamId, Target, To, USER, Workspace,
 };
 use kernoid_crypt::stream::PersonId;
 use kernoid_spaces::{store::Store, transport::default_transport};
@@ -21,7 +21,7 @@ struct Server {
 
 /// A server with a space of three persons: an admin, a user and a guest.
 fn server() -> Server {
-    let relay = aktujo_test_relay::start();
+    let relay = kernoid_relay::testing::start(CRYPT_DOMAIN.scheme);
     let store = Box::new(Store::in_memory().unwrap());
     let mut workspace = Workspace::on_server(store, default_transport(), "server").unwrap();
     let space = workspace.found_at("School", &relay).unwrap();
@@ -267,9 +267,7 @@ fn nobody_else_writes_in_anothers_name() {
 
     // Mallory's device is an admin's – and says it is a server.
     let invitation = server.workspace.invite(&space, true, &[Permission::Write, Permission::Members]).unwrap();
-    let mut forger =
-        Streams::open(aktujo_service::CRYPT_DOMAIN, "mallory".parse().unwrap(), Store::in_memory().unwrap())
-            .as_server();
+    let mut forger = Streams::open(CRYPT_DOMAIN, "mallory".parse().unwrap(), Store::in_memory().unwrap()).as_server();
     let joined = forger.join(&invitation, Some("Mallory"), None).unwrap();
     server.workspace.sync(&space).unwrap();
     assert!(!forger.sync(&joined).unwrap().waiting);

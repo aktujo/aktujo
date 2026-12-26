@@ -3,7 +3,7 @@
 //! what ([`access`]), documents and their kinds as events ([`doc`]), and the events that are not about documents: of the
 //! space stream, of folders, groups, persons' names and guest links.
 
-use kernoid_base::Sha256Hash;
+use kernoid_core::Sha256Hash;
 use kernoid_crypt::{
     Domain,
     stream::{PersonId, StreamId},

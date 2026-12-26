@@ -6,7 +6,7 @@ persons, guest links), and access as data: rights, roles, owners, audiences, set
 
 The module `doc` holds the documents. A document is not a file: it has an identity, a title, a kind, fields, an owner,
 an audience, locks and versions, each an original stored by its hash. Everything that happens to a document is an event
-in its log (`kernoid-base`, feature `log`); `Documents::from_log` folds them into the state every device agrees on, and
+in its log (`kernoid-core`, feature `log`); `Documents::from_log` folds them into the state every device agrees on, and
 `from_log_checked` leaves out what a lock refuses.
 
 Nothing in it belongs to one trade: kinds of documents – their fields, the words that speak for them, the ways to find

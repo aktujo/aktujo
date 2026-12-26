@@ -1440,7 +1440,7 @@ mod tests {
 
     #[test]
     fn a_space_is_synchronised_and_shared() {
-        let url = aktujo_test_relay::start_with_key("krf1.example");
+        let url = kernoid_relay::testing::start_with_key(aktujo_service::CRYPT_DOMAIN.scheme, "krf1.example");
         let workspace = Arc::new(Mutex::new(Workspace::in_memory("laptop").unwrap()));
         let mut app = App::new(workspace.clone(), None, None, Texts::of("en"));
         typed(&mut app, "Home");

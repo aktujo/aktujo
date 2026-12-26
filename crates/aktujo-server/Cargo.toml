@@ -23,11 +23,12 @@ jiff.workspace = true
 kernoid-accounts.workspace = true
 kernoid-auth = { workspace = true, features = ["axum", "sqlite"] }
 kernoid-blob.workspace = true
-kernoid-config = { workspace = true, features = ["log", "serve"] }
+kernoid-config.workspace = true
 kernoid-crypt = { workspace = true, features = ["seal"] }
 kernoid-db = { workspace = true, features = ["postgres", "sqlite"] }
 kernoid-platform = { workspace = true, features = ["limits", "privacy", "sqlite"] }
 kernoid-relay = { workspace = true, features = ["installation", "node", "sqlite"] }
+kernoid-runtime = { workspace = true, features = ["logging", "read", "serve"] }
 kernoid-server.workspace = true
 kernoid-spaces.workspace = true
 kernoid-store.workspace = true

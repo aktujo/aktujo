@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aktujo_core::doc::Documents;
 use aktujo_core::{Audience, FOLDER_KINDS, FolderEvent, FolderSettings, Owner, Right, To, access::name};
-use kernoid_base::log::{EventHash, Log};
+use kernoid_core::log::{EventHash, Log};
 use kernoid_spaces::store::streams::Parent;
 
 use crate::{

@@ -76,7 +76,7 @@ pub enum ServerError {
     #[error("another aktujo works on this database – a server is one process; it was waited for {0} seconds")]
     Taken(u64),
     #[error("log.filter: {0}")]
-    LogFilter(#[from] kernoid_config::log::FilterError),
+    LogFilter(#[from] kernoid_runtime::logging::FilterError),
     #[error("[provider]: {0}")]
     Provider(#[from] kernoid_auth::relying::AuthError),
     #[error("the folder {0}: {1}")]
@@ -88,7 +88,7 @@ pub enum ServerError {
     #[error("the program built on aktujo: {0}")]
     Program(String),
     #[error("the log: {0}")]
-    Log(#[from] kernoid_config::log::InitError),
+    Log(#[from] kernoid_runtime::logging::InitError),
     #[error("serving: {0}")]
     Serve(#[from] kernoid_server::ServeError),
     #[error("a task of the server stopped: {0}")]
@@ -270,12 +270,12 @@ pub async fn run_with(
         Accounts::Kernoid(config) => (&config.log.filter, config.log.format),
         Accounts::Provider(provided) => (&provided.log.filter, provided.log.format),
     };
-    let filter = kernoid_config::log::Filter::from_setting_or_env(filter.as_deref())?;
-    kernoid_config::log::init(filter, format, None::<()>)?;
+    let filter = kernoid_runtime::logging::Filter::from_setting_or_env(filter.as_deref())?;
+    kernoid_runtime::logging::init(filter, format, None::<()>)?;
     let shutdown = CancellationToken::new();
     let told = shutdown.clone();
     tokio::spawn(async move {
-        kernoid_config::serve::shutdown_signal().await;
+        kernoid_runtime::serve::shutdown_signal().await;
         told.cancel();
     });
     let url = format!("{}{}", settings.public_url, program.home.as_deref().unwrap_or(HOME));

@@ -4,7 +4,7 @@
 //! on every device, whatever order events arrive in. What the relay enforces itself – writing, members, purging – is
 //! kernoid's permissions of each device, given when it joins (`docs/rfc/0012-on-kernoid.md`).
 //!
-//! "When it was written" is the event's timestamp in the order of the hybrid logical clocks (`kernoid_base::log`): roles,
+//! "When it was written" is the event's timestamp in the order of the hybrid logical clocks (`kernoid_core::log`): roles,
 //! settings and rules apply from their own timestamp on. A record of the relay's order (`at`, RFC 0009, section 1) is
 //! kernoid's to add – OPEN.
 
@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use aktujo_core::{
     ADMIN, GUEST, LockRule, Owner, Owners, Right, Role, SPACE_KINDS, SpaceEvent, SpaceSettings, USER, builtin_roles,
 };
-use kernoid_base::log::{DeviceId, Event, Hlc, Log};
+use kernoid_core::log::{DeviceId, Event, Hlc, Log};
 use kernoid_crypt::stream::{Permission, PersonId, Roster, StreamId};
 
 /// The member of an event that names the person it was written for (`docs/rfc/0011-servers-and-accounts.md`, section 5).
@@ -77,7 +77,7 @@ pub(crate) struct Access {
     /// Streams purged, with who purged them and when.
     pub(crate) purged: BTreeMap<StreamId, (Option<PersonId>, Hlc)>,
     /// Events of the space stream that were not allowed, with why.
-    pub(crate) refused: Vec<(kernoid_base::log::EventHash, String)>,
+    pub(crate) refused: Vec<(kernoid_core::log::EventHash, String)>,
 }
 
 impl Access {

@@ -20,7 +20,8 @@ use axum::{
     routing::get,
 };
 use kernoid_codec::percent;
-use kernoid_config::{
+use kernoid_markup::xml::escape;
+use kernoid_runtime::{
     ForwardedHeaders,
     serve::{
         forwarded,
@@ -29,7 +30,6 @@ use kernoid_config::{
         shutdown_signal,
     },
 };
-use kernoid_markup::xml::escape;
 use serde::Deserialize;
 
 use aktujo_service::{GuestError, GuestView, Pass, Workspace};

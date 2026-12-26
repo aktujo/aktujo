@@ -9,7 +9,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use aktujo_core::doc::{Conflict, Kind, TemplateRef, merge};
-use kernoid_base::Sha256Hash;
+use kernoid_core::Sha256Hash;
 use serde::{Deserialize, Serialize};
 
 use crate::{AppError, SpaceId, Workspace};

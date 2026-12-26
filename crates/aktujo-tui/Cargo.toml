@@ -25,7 +25,7 @@ thiserror.workspace = true
 scan = ["aktujo-service/scan"]
 
 [dev-dependencies]
-aktujo-test-relay.workspace = true
+kernoid-relay = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

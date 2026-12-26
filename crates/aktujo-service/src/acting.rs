@@ -106,7 +106,7 @@ impl View {
         });
         let groups: BTreeMap<StreamId, GroupView> = groups.collect();
         // What did not apply is told to those who see where it was written.
-        let told = |event: &kernoid_base::log::EventHash| {
+        let told = |event: &kernoid_core::log::EventHash| {
             self.refused_in
                 .get(event)
                 .is_none_or(|stream| seen.contains(stream) || groups.get(stream).is_some_and(|group| group.open))

@@ -26,15 +26,14 @@ aktujo-tui = { path = "crates/aktujo-tui", version = "0.7.0" }
 aktujo-web = { path = "crates/aktujo-web", version = "0.7.0" }
 aktujo-i18n = { path = "crates/aktujo-i18n", version = "0.7.0" }
 aktujo-server = { path = "crates/aktujo-server", version = "0.7.0" }
-# Only for tests, never published: no version, so that it is left out of what is.
-aktujo-test-relay = { path = "crates/aktujo-test-relay" }
 # kernoid's foundation (docs/rfc/0012-on-kernoid.md): releases of the same maintainer, like the models.
 kernoid-accounts = "0.10.0"
 kernoid-auth = { version = "0.10.0", default-features = false }
-kernoid-base = "0.10.0"
+kernoid-core = "0.10.1"
 kernoid-db = "0.10.0"
 kernoid-platform = { version = "0.10.0", default-features = false }
 kernoid-relay = { version = "0.10.0", default-features = false }
+kernoid-runtime = "0.10.1"
 kernoid-blob = "0.10.0"
 kernoid-codec = "0.10.0"
 kernoid-config = "0.10.0"

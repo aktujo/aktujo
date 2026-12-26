@@ -81,8 +81,8 @@ jobs:
     steps:
       - run: echo "$GITHUB_REF_NAME goes to crates.io and becomes the latest release on GitHub"
 
-  # Every crate but aktujo-test-relay (for tests only) on crates.io – the core, the document crates, the workspace, the texts,
-  # the interfaces, the server and the program – in the order of their dependencies, each in the tag's version, through
+  # Every crate on crates.io – the core, the document crates, the workspace, the texts, the interfaces, the server and the
+  # program – in the order of their dependencies, each in the tag's version, through
   # crates.io's trusted publishing (a short-lived token for this workflow, release.yml, and the environment `crates-io`, no
   # stored secret). A version already on crates.io is left alone, so the job can run again. A crate's first version is
   # published by hand, since trusted publishing is set up on crates.io for a crate that exists. The OCR models are crates
