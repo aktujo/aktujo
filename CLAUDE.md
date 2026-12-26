@@ -14,7 +14,7 @@ any storage, an event log with sync, end-to-end encryption, relay). It runs from
   from crates.io, MIT – `docs/rfc/0012-on-kernoid.md`), the document crates
   (`aktujo-extract`, `-rules`, `-scan`) MIT, and so are the domain (`aktujo-core`) and the workspace
   (`aktujo-sdk`), which the apps in `aktujo/apps` build on (`docs/rfc/0006-apps-and-sdk.md`); the program (API, TUI,
-  command line, web) AGPL-3.0-or-later, the texts (`aktujo-locales`) MIT. **Every crate is on crates.io**, the program
+  command line, web) AGPL-3.0-or-later, the texts (`aktujo-i18n`) MIT. **Every crate is on crates.io**, the program
   too (job `crates` of release.yml) – but `aktujo-test-relay`, which only the tests use; the OCR models are
   crates of `aktujo/models` (Apache-2.0).
 - **Pure:** aktujo refers to no other program or protocol and has nothing built in for one trade – no kinds of
@@ -35,7 +35,7 @@ any storage, an event log with sync, end-to-end encryption, relay). It runs from
 | `crates/aktujo-api` | HTTP/JSON with axum, described in OpenAPI by utoipa (`routes`; `access.rs` for folders, roles, groups, locks, rules, links; `serve` takes the app with the web app around it); answers only `localhost` and changes only for its own pages; `guests.rs`: the pages of guest links, without scripts, on an address of their own (`serve_guests`) |
 | `crates/aktujo-web` | the web app built in (`around(router)`; `answer(base, path)` below a path): `pnpm build` puts it into `crates/aktujo-web/web` (ignored by git, published with the crate); a policy that loads nothing from elsewhere |
 | `crates/aktujo-tui` | the terminal interface (ratatui) – keyboard and mouse; language from the environment |
-| `crates/aktujo-locales` | MIT: the texts of the web app and the terminal interface, `locales/<language>.json` (English, German); a new key goes into every file; the apps keep their own |
+| `crates/aktujo-i18n` | MIT: the texts of the web app and the terminal interface, `locales/<language>.json` (English, German); a new key goes into every file; the apps keep their own |
 | `crates/aktujo-server` | AGPL: the server mode (`docs/rfc/0011-servers-and-accounts.md`) – `server.toml`, accounts of its own (`[kernoid]`, PostgreSQL) or at an OpenID provider (`[provider]`, a folder with SQLite), organisations (a tenant, a node, a workspace each), accounts and the persons they are, the API below `/aktujo/api/v1` for whoever is signed in, guest links with limits, erasing and exporting an account; other programs are built on it (`Program`, `Caller`); not in `aktujo-minimal` |
 | `crates/aktujo-test-relay` | AGPL, not published: kernoid's relay in the tests' own process, in memory |
 | `crates/aktujo` | the command line: `serve` (`--guests <address>` for guest links, `--config server.toml` for the server mode), `set-up` (a server's first organisation), `tui` (both `--data`, `--memory`, `--key-file`), `openapi`, `spaces`, `templates`, `export`, `import`; features `ocr` and `server` on by default – without them, `aktujo-minimal` |
@@ -55,7 +55,7 @@ any storage, an event log with sync, end-to-end encryption, relay). It runs from
 
 ## Licences
 
-- The core, the document crates, `aktujo-core`, `aktujo-sdk` and `aktujo-locales` MIT, everything else **AGPL-3.0-or-later** – an SPDX header in every own source file and `Cargo.toml`;
+- The core, the document crates, `aktujo-core`, `aktujo-sdk` and `aktujo-i18n` MIT, everything else **AGPL-3.0-or-later** – an SPDX header in every own source file and `Cargo.toml`;
   REUSE checked in CI.
 - `docs/assets/` and `web/public/favicon.svg` are copies from `aktujo/brand` under CC BY-ND 4.0 – update them by copying, never edit them here.
 - Code taken over from elsewhere keeps its licence and names its origin.

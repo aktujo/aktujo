@@ -167,7 +167,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2365996ebe6b8d57ab8b988b1bc26bebf0c67c53cd3e12628e302a39f0459b0e"
 
 [[package]]
-name = "aktujo-locales"
+name = "aktujo-i18n"
 version = "0.7.0"
 dependencies = [
  "serde_json",
@@ -280,7 +280,7 @@ dependencies = [
 name = "aktujo-tui"
 version = "0.7.0"
 dependencies = [
- "aktujo-locales",
+ "aktujo-i18n",
  "aktujo-sdk",
  "aktujo-test-relay",
  "ratatui",

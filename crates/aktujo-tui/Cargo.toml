@@ -13,7 +13,7 @@ keywords = ["aktujo", "tui", "terminal", "documents", "archive"]
 categories = ["command-line-utilities"]
 
 [dependencies]
-aktujo-locales.workspace = true
+aktujo-i18n.workspace = true
 aktujo-sdk.workspace = true
 ratatui.workspace = true
 serde.workspace = true

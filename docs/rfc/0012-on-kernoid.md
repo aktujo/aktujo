@@ -96,7 +96,7 @@ checked 2026-11-25).
 ## 2. Documents onto streams
 
 What aktujo keeps – `aktujo-core`, `-extract`, `-rules`, `-scan`, `-sdk`, `-api`, `-web`, `-tui`,
-`-locales`, `aktujo`, the catalog, the models – stays aktujo's. The events of `aktujo_core::doc` (versions, fields, kinds,
+`-i18n`, `aktujo`, the catalog, the models – stays aktujo's. The events of `aktujo_core::doc` (versions, fields, kinds,
 `document_read` …) are no longer written into one log per space (`aktujo-sync`'s `Replica`) but into **streams**
 (`kernoid_spaces::streams::Streams`, sealed by `kernoid_crypt::stream`), as [0009](0009-streams.md) lays them out:
 

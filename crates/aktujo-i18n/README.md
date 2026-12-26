@@ -1,10 +1,10 @@
-# aktujo-locales
+# aktujo-i18n
 
 The texts of [aktujo](https://aktujo.dev)'s web app and terminal interface, as data: one JSON object per language in
 `locales/` (English, German), a key for each text, `{name}` for what is filled in.
 
 ```rust
-for (code, json) in aktujo_locales::LANGUAGES {
+for (code, json) in aktujo_i18n::LANGUAGES {
     // "en", "de" – and the texts as JSON
 }
 ```

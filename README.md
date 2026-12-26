@@ -62,7 +62,7 @@ in the settings.
 The documents live in a data folder – `aktujo` in the folder for application data of the user (on macOS
 `~/Library/Application Support/aktujo`, on Linux `~/.local/share/aktujo`, on Windows `%APPDATA%\aktujo`), or the one
 given with `--data`. It is encrypted; its key is kept in the key store of the operating system. The interfaces speak
-English and German – their texts are data in `crates/aktujo-locales/locales/`.
+English and German – their texts are data in `crates/aktujo-i18n/locales/`.
 
 `cargo run --no-default-features -- …` builds `aktujo-minimal`: without scanning and OCR, so without the models. The
 models come as crates from [aktujo/models](https://github.com/aktujo/models).

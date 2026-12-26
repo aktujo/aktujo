@@ -24,7 +24,7 @@ aktujo-scan = { path = "crates/aktujo-scan", version = "0.7.0" }
 aktujo-core = { path = "crates/aktujo-core", version = "0.7.0" }
 aktujo-tui = { path = "crates/aktujo-tui", version = "0.7.0" }
 aktujo-web = { path = "crates/aktujo-web", version = "0.7.0" }
-aktujo-locales = { path = "crates/aktujo-locales", version = "0.7.0" }
+aktujo-i18n = { path = "crates/aktujo-i18n", version = "0.7.0" }
 aktujo-server = { path = "crates/aktujo-server", version = "0.7.0" }
 # Only for tests, never published: no version, so that it is left out of what is.
 aktujo-test-relay = { path = "crates/aktujo-test-relay" }

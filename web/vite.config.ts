@@ -9,6 +9,6 @@ export default defineConfig({
   base: "./",
   plugins: [svelte()],
   build: { outDir: "../crates/aktujo-web/web", emptyOutDir: true, assetsInlineLimit: 0 },
-  // The texts are in ../crates/aktujo-locales/locales, shared with the terminal interface.
+  // The texts are in ../crates/aktujo-i18n/locales, shared with the terminal interface.
   server: { proxy: { "/api": "http://127.0.0.1:8071" }, fs: { allow: [".."] } },
 });

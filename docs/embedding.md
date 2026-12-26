@@ -26,7 +26,7 @@ The OCR models are crates of [aktujo/models](https://github.com/aktujo/models) (
 The program aktujo – [`aktujo`](https://docs.rs/aktujo), [`aktujo-api`](https://docs.rs/aktujo-api),
 [`aktujo-web`](https://docs.rs/aktujo-web), [`aktujo-tui`](https://docs.rs/aktujo-tui),
 [`aktujo-server`](https://docs.rs/aktujo-server) (AGPL) and the texts of its
-interfaces, [`aktujo-locales`](https://docs.rs/aktujo-locales) (MIT) – is built on the same crates; nothing of it is
+interfaces, [`aktujo-i18n`](https://docs.rs/aktujo-i18n) (MIT) – is built on the same crates; nothing of it is
 needed to use them.
 
 These are all of aktujo's crates. A crate named `aktujo-…` on crates.io that is not listed here is not aktujo's. aktujo has no kinds of
