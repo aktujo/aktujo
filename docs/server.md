@@ -134,7 +134,7 @@ everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cann
 - **Watched folders, invitations, joining a space, other sources of templates** belong to a device and are not there.
 - **Apps** reach a server's spaces later; until then they are used in the browser.
 - **Many who write at once** wait for each other: an organisation does one thing at a time. A change to a document or a
-  folder takes as long in a large space as in a small one: in the SDK alone, everything in memory, on a busy Mac with ten
+  folder takes as long in a large space as in a small one: in `aktujo-service` alone, everything in memory, on a busy Mac with ten
   cores, some 6 ms for a title and 25 ms for a tiny file, with 50 documents in a space as with 2,000. A change of roles,
   settings, kinds or persons goes through all of the space again: 110 ms with 2,000 documents. Over HTTP with PostgreSQL
   that is not measured again yet; before, with 600 small files in a space, one person waited up to a quarter of a second

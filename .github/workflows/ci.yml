@@ -72,13 +72,13 @@ jobs:
       - run: cargo test --locked --all-features --no-fail-fast
       - name: aktujo-minimal – without scanning and OCR
         run: |
-          cargo test --locked -p aktujo-sdk
+          cargo test --locked -p aktujo-service
           cargo clippy --locked -p aktujo --no-default-features
-      # The SDK is MIT, for the apps (docs/rfc/0006-apps-and-sdk.md): nothing under it is under a copyleft licence.
-      - name: aktujo-sdk is permissive all the way down
+      # aktujo-service is MIT, for the apps (docs/rfc/0006-apps-and-sdk.md): nothing under it is under a copyleft licence.
+      - name: aktujo-service is permissive all the way down
         run: |
-          cargo tree --locked -p aktujo-sdk --all-features -e normal,build --prefix none --format '{p} {l}' | sort -u > sdk-licences.txt
-          if grep -E 'GPL|MPL|EUPL|CDDL' sdk-licences.txt; then echo "::error::aktujo-sdk reaches a copyleft crate"; exit 1; fi
+          cargo tree --locked -p aktujo-service --all-features -e normal,build --prefix none --format '{p} {l}' | sort -u > service-licences.txt
+          if grep -E 'GPL|MPL|EUPL|CDDL' service-licences.txt; then echo "::error::aktujo-service reaches a copyleft crate"; exit 1; fi
       - name: aktujo and aktujo-minimal share the data folder
         run: |
           exe=""; [ "${{ runner.os }}" = Windows ] && exe=.exe

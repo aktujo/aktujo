@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use aktujo_sdk::{
+use aktujo_service::{
     Adding, DocumentId, NewFile, Original, Pass, ReadState, Reader, Search, SpaceId, Syncer, Target, Worker, Workspace,
     add_document_with, add_version_with, fetching, read_all,
 };

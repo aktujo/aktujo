@@ -12,7 +12,7 @@ use axum::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use utoipa::{OpenApi, ToSchema};
 
-use aktujo_sdk::{
+use aktujo_service::{
     Audience, Change, DocumentId, Due, FolderSettings, Leaving, LockRule, Owner, PersonId, Role, SpaceId,
     SpaceSettings, StreamId, Target, Workspace,
 };
@@ -488,13 +488,13 @@ pub struct LinkApiView {
 }
 
 impl LinkApiView {
-    fn of(shared: &Shared, link: &aktujo_sdk::LinkView) -> Self {
+    fn of(shared: &Shared, link: &aktujo_service::LinkView) -> Self {
         LinkApiView {
             id: link.link.id.clone(),
             path: format!("{}{}", shared.links, link.path()),
             revision: match &link.link.shows {
-                aktujo_sdk::Shows::Current => None,
-                aktujo_sdk::Shows::Revision { revision } => Some(revision.to_string()),
+                aktujo_service::Shows::Current => None,
+                aktujo_service::Shows::Revision { revision } => Some(revision.to_string()),
             },
             expires: link.link.expires.clone(),
             password: link.link.password.is_some(),
@@ -617,7 +617,7 @@ fn role_view(role: &Role) -> Result<RoleView, ApiError> {
     mirror(role)
 }
 
-fn folder_view(workspace: &Workspace, space: &SpaceId, folder: &aktujo_sdk::FolderView) -> Answer<FolderApiView> {
+fn folder_view(workspace: &Workspace, space: &SpaceId, folder: &aktujo_service::FolderView) -> Answer<FolderApiView> {
     let documents = workspace.documents_in(space, &folder.id, false)?.iter().map(|d| d.id.to_string()).collect();
     Ok(Json(FolderApiView {
         id: folder.id.to_string(),
@@ -629,7 +629,7 @@ fn folder_view(workspace: &Workspace, space: &SpaceId, folder: &aktujo_sdk::Fold
     }))
 }
 
-fn group_view(group: &aktujo_sdk::GroupView) -> GroupApiView {
+fn group_view(group: &aktujo_service::GroupView) -> GroupApiView {
     GroupApiView {
         id: group.id.to_string(),
         name: group.name.clone(),

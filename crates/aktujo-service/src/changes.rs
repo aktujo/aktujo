@@ -466,7 +466,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Folds all of a space as well, after every change any test of the SDK makes, and compares.
+    /// Folds all of a space as well, after every change any test of this crate makes, and compares.
     pub(super) fn same_as_all_again(w: &mut Workspace, space: &SpaceId) {
         let some = (w.views[space].clone(), beside(w, space));
         w.fold(space).unwrap();

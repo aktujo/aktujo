@@ -14,7 +14,7 @@ their fields – are data of a space, events like everything else, defined by th
 value read from a document – a field, the kind – is a suggestion with its source; only a person confirms one, and a
 suggestion never replaces a confirmed value.
 
-Part of [aktujo](https://github.com/aktujo/aktujo) – used by [`aktujo-sdk`](https://docs.rs/aktujo-sdk). The design
+Part of [aktujo](https://github.com/aktujo/aktujo) – used by [`aktujo-service`](https://docs.rs/aktujo-service). The design
 is in [RFC 0001](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0001-architecture.md),
 [RFC 0002](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0002-documents.md) and
 [RFC 0006](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0006-apps-and-sdk.md).

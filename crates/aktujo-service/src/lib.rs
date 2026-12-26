@@ -1663,7 +1663,7 @@ pub(crate) mod tests {
 
     impl Scratch {
         pub(crate) fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("aktujo-sdk-{name}-{}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("aktujo-service-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             Scratch(path)
         }

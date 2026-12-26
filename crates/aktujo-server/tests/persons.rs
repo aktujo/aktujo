@@ -3,8 +3,8 @@
 
 mod common;
 
-use aktujo_sdk::{ADMIN, Adding, AppError, Audience, Leaving, NewFile, Owner, USER};
 use aktujo_server::{Account, Organisation, ServerError};
+use aktujo_service::{ADMIN, Adding, AppError, Audience, Leaving, NewFile, Owner, USER};
 use axum::http::StatusCode;
 use common::{Place, blocking, delete, until};
 use serde_json::{Value, json};
@@ -17,7 +17,7 @@ fn file(bytes: &'static [u8]) -> NewFile<'static> {
     NewFile { name: "note.txt", media_type: "text/plain", bytes }
 }
 
-fn names(organisation: &Organisation, asker: &Account, space: &aktujo_sdk::SpaceId) -> Vec<String> {
+fn names(organisation: &Organisation, asker: &Account, space: &aktujo_service::SpaceId) -> Vec<String> {
     let members = organisation.act_as(asker).unwrap().members(space).unwrap();
     members.into_iter().filter_map(|member| member.name).collect()
 }

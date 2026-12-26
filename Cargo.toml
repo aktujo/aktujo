@@ -17,7 +17,7 @@ homepage = "https://aktujo.dev"
 # their own dependencies.
 [workspace.dependencies]
 aktujo-api = { path = "crates/aktujo-api", version = "0.7.0" }
-aktujo-sdk = { path = "crates/aktujo-sdk", version = "0.7.0" }
+aktujo-service = { path = "crates/aktujo-service", version = "0.7.0" }
 aktujo-extract = { path = "crates/aktujo-extract", version = "0.7.0", default-features = false }
 aktujo-rules = { path = "crates/aktujo-rules", version = "0.7.0" }
 aktujo-scan = { path = "crates/aktujo-scan", version = "0.7.0" }

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use aktujo_sdk::Reader;
+use aktujo_service::Reader;
 use kernoid_db::Part;
 use kernoid_platform::{jobs::worker::Handlers, privacy::kernoid_privacy::holder::Holder};
 

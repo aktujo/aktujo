@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use aktujo_sdk::{
+use aktujo_service::{
     ADMIN, Acting, AppError, Audience, GUEST, Grant, Leaving, NewFile, Owner, Permission, Persons, Right, Role, SERVER,
     Search, SpaceId, SpaceSettings, StreamId, Target, To, USER, Workspace,
 };
@@ -59,7 +59,7 @@ fn each_sees_what_is_theirs_and_writes_as_themselves() {
     let (space, ada, bob, eve) = (server.space.clone(), server.ada.clone(), server.bob.clone(), server.eve.clone());
 
     let mut as_bob = server.act(&bob);
-    let private = aktujo_sdk::Adding {
+    let private = aktujo_service::Adding {
         owner: Some(Owner::Person(bob.clone())),
         audience: Some(Audience::private()),
         folder: None,
@@ -77,7 +77,7 @@ fn each_sees_what_is_theirs_and_writes_as_themselves() {
     missing(as_ada.set_title(&space, &diary, "Gotcha"));
     assert_eq!(as_ada.documents(&space).unwrap().len(), 1);
     assert_eq!(as_ada.spaces().unwrap()[0].documents, 1);
-    let hash = aktujo_sdk::Sha256Hash::of(b"my diary");
+    let hash = aktujo_service::Sha256Hash::of(b"my diary");
     missing(as_ada.original(&hash));
     // Adding the same bytes does not tell that they are there: it is a document of its own.
     let own = as_ada.add_document(&space, file(b"my diary")).unwrap();
@@ -121,7 +121,7 @@ fn folders_groups_and_links_are_seen_by_those_they_are_shown_to() {
 
     let mut as_ada = server.act(&ada);
     let choir = as_ada.make_group(&space, "Choir", &[ada.clone(), bob.clone()], false).unwrap();
-    let settings = aktujo_sdk::FolderSettings {
+    let settings = aktujo_service::FolderSettings {
         audience: Audience { grants: [Grant { to: To::Group { group: choir.clone() }, until: None }].into() },
         ..Default::default()
     };
@@ -129,7 +129,7 @@ fn folders_groups_and_links_are_seen_by_those_they_are_shown_to() {
     as_ada.set_folder_settings(&space, &folder, settings).unwrap();
     let inner = as_ada.make_folder(&space, "Old", Owner::Person(ada.clone()), None).unwrap();
     as_ada.place(&space, &inner, &folder).unwrap();
-    let adding = |folder: &StreamId| aktujo_sdk::Adding {
+    let adding = |folder: &StreamId| aktujo_service::Adding {
         owner: Some(Owner::Person(ada.clone())),
         audience: Some(Audience::private()),
         folder: Some(folder.clone()),
@@ -153,7 +153,7 @@ fn folders_groups_and_links_are_seen_by_those_they_are_shown_to() {
 
     // A guest link is not a person's: the server answers it for whoever has it.
     let secret = link.path().rsplit('/').next().unwrap().to_owned();
-    assert_eq!(server.workspace.guest(&link.link.id, &secret, aktujo_sdk::Pass::None).unwrap().documents.len(), 1);
+    assert_eq!(server.workspace.guest(&link.link.id, &secret, aktujo_service::Pass::None).unwrap().documents.len(), 1);
 
     server.act(&ada).list_group(&space, &choir, true).unwrap();
     let as_eve = server.act(&eve);
@@ -204,7 +204,7 @@ fn a_person_leaves_and_an_admin_cannot_take_the_server_over() {
 fn what_nobody_else_sees_goes_with_the_person() {
     let mut server = server();
     let (space, ada, bob, eve) = (server.space.clone(), server.ada.clone(), server.bob.clone(), server.eve.clone());
-    let owned = |audience: Audience| aktujo_sdk::Adding {
+    let owned = |audience: Audience| aktujo_service::Adding {
         owner: Some(Owner::Person(bob.clone())),
         audience: Some(audience),
         folder: None,
@@ -220,8 +220,8 @@ fn what_nobody_else_sees_goes_with_the_person() {
     // What a person is given of themselves: theirs, not what others own.
     let kept = std::sync::Mutex::new(std::mem::take(&mut server.workspace));
     let folder = std::env::temp_dir().join(format!("aktujo-person-{bob}"));
-    let mut sink = aktujo_sdk::Folder::create(&folder).unwrap();
-    let exported = aktujo_sdk::export_person(|| kept.lock().unwrap(), &space, &bob, &mut sink).unwrap();
+    let mut sink = aktujo_service::Folder::create(&folder).unwrap();
+    let exported = aktujo_service::export_person(|| kept.lock().unwrap(), &space, &bob, &mut sink).unwrap();
     assert_eq!((exported.documents, exported.missing), (4, 0));
     let state: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("space.json")).unwrap()).unwrap();
     assert_eq!((state["person"]["name"].as_str(), state["person"]["role"].as_str()), (Some("Bob"), Some(USER)));
@@ -256,7 +256,7 @@ fn what_nobody_else_sees_goes_with_the_person() {
     assert!(server.workspace.search(&Search { words: "plan".into(), ..Search::default() }).unwrap().is_empty());
 }
 
-/// A program that writes past the SDK: it names another person in its events, as a server does.
+/// A program that writes past the workspace: it names another person in its events, as a server does.
 #[test]
 fn nobody_else_writes_in_anothers_name() {
     use kernoid_spaces::streams::Streams;
@@ -268,7 +268,8 @@ fn nobody_else_writes_in_anothers_name() {
     // Mallory's device is an admin's – and says it is a server.
     let invitation = server.workspace.invite(&space, true, &[Permission::Write, Permission::Members]).unwrap();
     let mut forger =
-        Streams::open(aktujo_sdk::CRYPT_DOMAIN, "mallory".parse().unwrap(), Store::in_memory().unwrap()).as_server();
+        Streams::open(aktujo_service::CRYPT_DOMAIN, "mallory".parse().unwrap(), Store::in_memory().unwrap())
+            .as_server();
     let joined = forger.join(&invitation, Some("Mallory"), None).unwrap();
     server.workspace.sync(&space).unwrap();
     assert!(!forger.sync(&joined).unwrap().waiting);

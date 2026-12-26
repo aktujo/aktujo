@@ -7,7 +7,8 @@ nav_order: 6
 # 0006 Apps and the SDK: one workspace under MIT, the apps in Flutter
 
 State: draft. Changes [0001](0001-architecture.md) (which crates are under which licence); decided by the maintainer
-on 2026-11-06.
+on 2026-11-06. The SDK is the crate `aktujo-service`; its former names are in the
+[changelog](https://github.com/aktujo/aktujo/blob/main/CHANGELOG.md).
 
 ## Summary
 
@@ -21,7 +22,7 @@ program does. So the layer every interface uses, the workspace, becomes a librar
 
 | Crate | Before | Now |
 |---|---|---|
-| `aktujo-app` → **`aktujo-sdk`** | the workspace, AGPL | the workspace, **MIT** – the SDK of every interface and every app |
+| **`aktujo-service`** | the workspace, AGPL | the workspace, **MIT** – the SDK of every interface and every app |
 | `aktujo-core` | the domain's types and rules, AGPL | **MIT** |
 | `aktujo-api`, `aktujo-tui`, `aktujo` (command line), the web app | AGPL | AGPL, unchanged |
 
@@ -32,7 +33,7 @@ code and puts it under MIT.
 
 ## The SDK
 
-`aktujo-sdk` is `aktujo-app` renamed, nothing else changed: a data folder (SQLCipher, sealed originals, the key in the
+`aktujo-service` is the workspace as it was, under another licence: a data folder (SQLCipher, sealed originals, the key in the
 key store or a key file), spaces, documents, kinds, reading in the background, search, sync and sharing, catalogs,
 watched folders, improving, export and import. Its features stay: `ocr` builds the OCR models in, `scan` improves
 scans; without them it reads text layers only.

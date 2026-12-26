@@ -15,10 +15,10 @@ cargo run -q -- openapi > api/openapi.json && (cd web && pnpm api)   # after cha
 (cd web && pnpm check)
 cargo deny check
 scripts/check-age.py                                                  # after changing Cargo.lock
-cargo test -p aktujo-sdk && cargo build -p aktujo --no-default-features   # aktujo-minimal, without OCR
+cargo test -p aktujo-service && cargo build -p aktujo --no-default-features   # aktujo-minimal, without OCR
 ```
 
-The feature `ocr` of `aktujo-sdk` (on by default in `aktujo`) builds the OCR models into the program: the crates
+The feature `ocr` of `aktujo-service` (on by default in `aktujo`) builds the OCR models into the program: the crates
 `aktujo-extract-det` and `aktujo-extract-latin` of [aktujo/models](https://github.com/aktujo/models), fetched by cargo
 like any dependency. `pnpm build` puts the web app into `crates/aktujo-web/web`, which `aktujo-web` embeds.
 
@@ -28,7 +28,7 @@ copied, never drawn or edited here. To try the program without touching the key 
 
 ## Rules
 
-- **One core, many interfaces:** the terminal interface, the API and the command line work through `aktujo-sdk`
+- **One core, many interfaces:** the terminal interface, the API and the command line work through `aktujo-service`
   only; the web app and the apps use the API.
 - **Dependencies:** exact versions in the lock files, each the newest that is at least 14 days old –
   `scripts/check-age.py` for `Cargo.lock`, `minimumReleaseAge` in `web/pnpm-workspace.yaml` for pnpm; a fix for a

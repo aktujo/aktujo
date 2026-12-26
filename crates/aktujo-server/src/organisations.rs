@@ -9,7 +9,7 @@ use std::{
 };
 
 use aktujo_api::{Background, Shared};
-use aktujo_sdk::{AppError, FileKeys, KeyStore, Reader, SpaceId, Syncer, Worker, Workspace};
+use aktujo_service::{AppError, FileKeys, KeyStore, Reader, SpaceId, Syncer, Worker, Workspace};
 use kernoid_accounts::Identity;
 use kernoid_blob::objects::FolderObjects;
 use kernoid_crypt::seal::Key;
@@ -284,7 +284,7 @@ impl Organisations {
 }
 
 /// The way to the relay from any thread. [`InProcess`] of kernoid 0.10.0 sets its time limit before it is on the runtime,
-/// and panics on a thread that has not entered one – as those of the SDK that read and synchronise.
+/// and panics on a thread that has not entered one – as those of `aktujo-service` that read and synchronise.
 struct Entered {
     here: InProcess,
     runtime: Handle,
@@ -306,7 +306,7 @@ impl Transport for Entered {
 /// The server's key. A new one is made only for a server that keeps nothing yet: with another, nothing it has opens.
 fn key(settings: &Settings, known: bool) -> Result<Key> {
     let keys = FileKeys::new(&settings.key_file);
-    let failed = |error: aktujo_sdk::KeyError| ServerError::Key(error.to_string());
+    let failed = |error: aktujo_service::KeyError| ServerError::Key(error.to_string());
     if let Some(secret) = keys.get("").map_err(failed)? {
         return Ok(Key::from_bytes(secret));
     }

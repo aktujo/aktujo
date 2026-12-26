@@ -4,7 +4,7 @@
 use std::sync::{Arc, MutexGuard};
 
 use aktujo_api::ApiError;
-use aktujo_sdk::{Acting, Workspace};
+use aktujo_service::{Acting, Workspace};
 use axum::{
     extract::FromRequestParts,
     http::{StatusCode, request::Parts},

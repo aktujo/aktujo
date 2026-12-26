@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use aktujo_sdk::Sink;
+use aktujo_service::Sink;
 use kernoid_accounts::{Identity, IdentityError};
 use kernoid_platform::privacy::kernoid_privacy::holder::{
     ArchiveWriter, BoxFuture, DataKind, Erased, HeldBack, Holder, HolderError, Location, Scope, Subject,

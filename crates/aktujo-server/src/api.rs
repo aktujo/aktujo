@@ -6,7 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use aktujo_api::{AccountView, ApiError, LeavingQuery, Problem, Shared, SpaceName, SpaceView, UPLOAD_MAX, space};
-use aktujo_sdk::PersonId;
+use aktujo_service::PersonId;
 use axum::{
     Extension, Json, Router,
     body::Body,

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use aktujo_sdk::{NewFile, Search, Workspace};
+use aktujo_service::{NewFile, Search, Workspace};
 use kernoid_spaces::{store::Store, transport::default_transport};
 
 fn server(database: &Path) -> Workspace {
@@ -14,7 +14,7 @@ fn server(database: &Path) -> Workspace {
 #[test]
 fn spaces_in_a_servers_store_are_there_after_a_restart() {
     let relay = aktujo_test_relay::start();
-    let folder = std::env::temp_dir().join(format!("aktujo-sdk-server-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("aktujo-service-server-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     let database = folder.join("node.sqlite");

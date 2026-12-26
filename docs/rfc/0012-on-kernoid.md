@@ -77,7 +77,7 @@ checked 2026-11-25).
 - **Labels.** aktujo passes its own `Domain` – `{ label: "aktujo/crypt", scheme: "aktujo" }`, as today
   (`aktujo-crypt`'s `Domain::AKTUJO`) – so that its keys open nothing of kernoid's or another program's. It lives in
   `aktujo-core`, the only place aktujo names it.
-- **Dependencies.** `aktujo-core`, `-rules` and `-sdk` depend on `kernoid-base`, `-blob`, `-log`, `-crypt` and
+- **Dependencies.** `aktujo-core`, `-rules` and `-service` depend on `kernoid-base`, `-blob`, `-log`, `-crypt` and
   `-spaces` from crates.io, as ranges (`0.6` since step 2, `0.7` since 2026-11-26, `0.8` since 2026-12-16). The SDK stays MIT: none of these is copyleft, and CI's check that nothing
   under the SDK is copyleft stays. kernoid's crates join `aktujo/models` as an exception to the rule that a dependency
   is at least 14 days old (`CONTRIBUTING.md`): they are releases of the same maintainer.
@@ -95,7 +95,7 @@ checked 2026-11-25).
 
 ## 2. Documents onto streams
 
-What aktujo keeps – `aktujo-core`, `-extract`, `-rules`, `-scan`, `-sdk`, `-api`, `-web`, `-tui`,
+What aktujo keeps – `aktujo-core`, `-extract`, `-rules`, `-scan`, `-service`, `-api`, `-web`, `-tui`,
 `-i18n`, `aktujo`, the catalog, the models – stays aktujo's. The events of `aktujo_core::doc` (versions, fields, kinds,
 `document_read` …) are no longer written into one log per space (`aktujo-sync`'s `Replica`) but into **streams**
 (`kernoid_spaces::streams::Streams`, sealed by `kernoid_crypt::stream`), as [0009](0009-streams.md) lays them out:
@@ -112,7 +112,7 @@ What aktujo keeps – `aktujo-core`, `-extract`, `-rules`, `-scan`, `-sdk`, `-ap
   (`Streams::purge`).
 - **The device's store.** The SDK keeps `kernoid_spaces::store::Store` with the feature `sqlcipher`; aktujo's own
   tables (search with FTS5, what was read, watched folders) stay beside it through `Store::connection`, as today. The
-  seed stays in the system's key store (`aktujo-sdk`, `system-keys`) – kernoid RFC 0012 leaves that to each program
+  seed stays in the system's key store (`aktujo-service`, `system-keys`) – kernoid RFC 0012 leaves that to each program
   (section 11).
 - **Projection.** The SDK builds documents from the streams it can open, as it builds them from the log today; what a
   device cannot open it does not know of ([0009](0009-streams.md), section 7).
@@ -157,13 +157,13 @@ accounts; beside another provider everything a server keeps can be in SQLite.
 
 ## 5. The apps
 
-`aktujo/apps` today is a Flutter app with a bridge of its own on `aktujo-sdk` ([0006](0006-apps-and-sdk.md)). On kernoid
+`aktujo/apps` today is a Flutter app with a bridge of its own on `aktujo-service` ([0006](0006-apps-and-sdk.md)). On kernoid
 (kernoid RFC 0011):
 
 - The app is put together from `kernoid_shell`, `kernoid_ui` and `kernoid_l10n`, and a feature package of aktujo's own,
   **`aktujo_documents`** (documents, capture and scanning, kinds and catalog, search, export), MIT, in `aktujo/apps`
   under `packages/`. Under aktujo's name, bundle and brand (`KTokens` from `aktujo/brand`: seal red, Space Mono).
-- **One native library:** aktujo's bridge crate (`aktujo_bridge`) depends on `aktujo-sdk` and on kernoid's kit, and
+- **One native library:** aktujo's bridge crate (`aktujo_bridge`) depends on `aktujo-service` and on kernoid's kit, and
   generates its own Dart code (kernoid RFC 0011, section 4). Whether kernoid's feature packages and the shell can call
   aktujo's bridge, or aktujo's bridge generates kernoid's API again, is a **spike** – the first step for the apps.
 - **Without a server.** aktujo's app is first a personal archive on one device, with sync through a relay later. The
@@ -183,7 +183,7 @@ aktujo keeps go on as 0.5.0.
 Each step ends with every check green (`CLAUDE.md`, Checks) and is a commit of its own; pushing as the maintainer says.
 
 1. **This document** – accepted by the maintainer.
-2. **The core swapped, behaviour unchanged where possible:** `aktujo-core`, `-rules`, `-sdk` on `kernoid-base`,
+2. **The core swapped, behaviour unchanged where possible:** `aktujo-core`, `-rules`, `-service` on `kernoid-base`,
    `-blob`, `-log`, `-crypt`; `aktujo-base`, `-blob`, `-log`, `-crypt` moved to `_to_delete/` (outside the
    repository, as the rules say for anything removed). Done 2026-11-25 on kernoid 0.6.0: `aktujo-store`, `-relay` and
    `-sync`, which go in steps 3 and 4, are on kernoid's crates until then; aktujo's labels are

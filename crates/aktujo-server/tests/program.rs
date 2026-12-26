@@ -8,8 +8,8 @@ use std::sync::{Arc, LazyLock};
 
 use aktujo_extract::Extraction;
 use aktujo_rules::{Found, Guess, Recogniser, Recognition};
-use aktujo_sdk::{Kind, NewFile, Reader, Value as Known};
 use aktujo_server::{Caller, Organisations, Program};
+use aktujo_service::{Kind, NewFile, Reader, Value as Known};
 use axum::{
     Json, Router,
     body::Bytes,

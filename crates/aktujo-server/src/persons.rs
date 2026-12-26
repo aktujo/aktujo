@@ -6,7 +6,7 @@
 
 use std::sync::MutexGuard;
 
-use aktujo_sdk::{ADMIN, Acting, AppError, Leaving, PersonId, Persons, Sink, SpaceId, Workspace};
+use aktujo_service::{ADMIN, Acting, AppError, Leaving, PersonId, Persons, Sink, SpaceId, Workspace};
 use kernoid_db::{Object, op::is};
 
 use crate::{Organisation, Result, ServerError, tables};
@@ -170,7 +170,7 @@ impl Organisation {
     pub fn export(&self, account: &str, sink: &mut dyn Sink) -> Result<()> {
         for (space, person) in self.persons(account)? {
             let mut below = Below { folder: space.as_str().to_owned(), sink };
-            match aktujo_sdk::export_person(|| self.lock(), &space, &person, &mut below) {
+            match aktujo_service::export_person(|| self.lock(), &space, &person, &mut below) {
                 Ok(exported) if exported.missing > 0 => {
                     return Err(ServerError::Node(format!("{} originals could not be read", exported.missing)));
                 }

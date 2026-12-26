@@ -9,7 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use aktujo_sdk::{AppError, Original, Workspace};
+use aktujo_service::{AppError, Original, Workspace};
 
 /// What a request asks of a file.
 #[derive(Debug, Clone, Default)]

@@ -2,7 +2,7 @@
 
 The open API of [aktujo](https://aktujo.dev): HTTP and JSON under `/api/v1`, described in OpenAPI
 ([`api/openapi.json`](https://github.com/aktujo/aktujo/blob/main/api/openapi.json)). It works through the workspace
-of `aktujo-sdk` only, listens on the device itself and answers only requests addressed to it there.
+of `aktujo-service` only, listens on the device itself and answers only requests addressed to it there.
 
 ```rust
 let app = aktujo_web::around(aktujo_api::routes(workspace, background));

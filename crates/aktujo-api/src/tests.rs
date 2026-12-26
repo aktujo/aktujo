@@ -376,7 +376,7 @@ async fn catalog_source(files: Arc<Mutex<std::collections::HashMap<String, Vec<u
 fn publish(files: &Mutex<std::collections::HashMap<String, Vec<u8>>>, kinds: Value) {
     let template =
         serde_json::to_vec(&json!({"author": "someone", "license": "MIT", "name": "Books", "kinds": kinds})).unwrap();
-    let sha256 = aktujo_sdk::Sha256Hash::of(&template).hex();
+    let sha256 = aktujo_service::Sha256Hash::of(&template).hex();
     let catalog = json!({"format": 1, "source": {"name": "test"}, "templates": [{
         "id": "someone.books", "author": "someone", "path": "templates/someone/books/template.json",
         "sha256": sha256, "name": "Books", "kinds": [{"id": "book", "name": "Book"}]}]});
@@ -441,7 +441,7 @@ async fn templates_from_a_catalog_are_taken_and_updated() {
     assert!(view["sources"][0]["error"].as_str().is_some());
 }
 
-const DEFAULT: &str = aktujo_sdk::DEFAULT_SOURCE;
+const DEFAULT: &str = aktujo_service::DEFAULT_SOURCE;
 
 #[tokio::test]
 async fn watched_folders_through_the_api() {
@@ -464,9 +464,9 @@ async fn watched_folders_through_the_api() {
     assert_eq!(watches, expected);
 
     std::fs::write(std::path::Path::new(&folder).join("letter.pdf"), b"%PDF-1.7 letter").unwrap();
-    let mut looks = aktujo_sdk::Looks::default();
-    aktujo_sdk::look(&workspace, &mut looks);
-    assert_eq!(aktujo_sdk::look(&workspace, &mut looks), 1);
+    let mut looks = aktujo_service::Looks::default();
+    aktujo_service::look(&workspace, &mut looks);
+    assert_eq!(aktujo_service::look(&workspace, &mut looks), 1);
     let (_, watches) = call(&router, "GET", "/api/v1/watches", None).await;
     assert_eq!(watches[0]["taken"], 1);
     assert_eq!(call(&router, "GET", "/api/v1/spaces", None).await.1[0]["documents"], 1);
@@ -593,7 +593,7 @@ async fn a_space_is_exported_as_a_zip() {
 
 #[test]
 fn every_way_to_find_a_field_passes_the_api() {
-    let kind: aktujo_sdk::Kind = serde_json::from_value(json!({
+    let kind: aktujo_service::Kind = serde_json::from_value(json!({
         "id": "part", "name": "Part",
         "fields": [{"key": "title", "name": "Title", "type": "text", "find": [
             {"way": "label", "labels": ["title"]}, {"way": "largest", "labels": ["sum"]}, {"way": "first"},
@@ -604,5 +604,5 @@ fn every_way_to_find_a_field_passes_the_api() {
     }))
     .unwrap();
     let view = crate::views::KindView::from(kind.clone());
-    assert_eq!(aktujo_sdk::Kind::from(view), kind);
+    assert_eq!(aktujo_service::Kind::from(view), kind);
 }

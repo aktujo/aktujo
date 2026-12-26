@@ -66,7 +66,7 @@ pub enum ServerError {
     #[error("the accounts: {0}")]
     Accounts(#[from] kernoid_accounts::IdentityError),
     #[error(transparent)]
-    Workspace(#[from] aktujo_sdk::AppError),
+    Workspace(#[from] aktujo_service::AppError),
     #[error("the account is in this space already")]
     Already,
     #[error("the store of the spaces: {0}")]

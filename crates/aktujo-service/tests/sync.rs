@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aktujo_sdk::{
+use aktujo_service::{
     Adding, AppError, Audience, Grant, Leaving, NewFile, Owner, Permission, Right, Syncer, Target, To, Workspace,
 };
 
@@ -19,7 +19,7 @@ fn pdf<'a>(name: &'a str, bytes: &'a [u8]) -> NewFile<'a> {
     NewFile { name, media_type: "application/pdf", bytes }
 }
 
-fn titles(workspace: &Workspace, space: &aktujo_sdk::SpaceId) -> Vec<String> {
+fn titles(workspace: &Workspace, space: &aktujo_service::SpaceId) -> Vec<String> {
     let mut titles: Vec<String> = workspace.documents(space).unwrap().iter().map(|d| d.title.clone()).collect();
     titles.sort();
     titles
@@ -159,8 +159,8 @@ fn audiences_groups_locks_and_purges_reach_every_device() {
     pupil.sync(&space).unwrap();
     teacher.sync(&space).unwrap();
     let person = |w: &Workspace| w.members(&space).unwrap().into_iter().find(|m| m.you).unwrap().person;
-    let pupil_id: aktujo_sdk::PersonId = person(&pupil).parse().unwrap();
-    let teacher_id: aktujo_sdk::PersonId = person(&teacher).parse().unwrap();
+    let pupil_id: aktujo_service::PersonId = person(&pupil).parse().unwrap();
+    let teacher_id: aktujo_service::PersonId = person(&teacher).parse().unwrap();
 
     // A document of the space shown to the teacher alone: the pupil learns nothing of it.
     let only_teacher = Audience { grants: [Grant::to(To::Person { person: teacher_id.clone() })].into() };
@@ -192,7 +192,7 @@ fn audiences_groups_locks_and_purges_reach_every_device() {
 
     // Roles: a pupil is a user; the space's admin makes the teacher one who may lock.
     assert!(!pupil.my_rights(&space).unwrap().unwrap().contains(&Right::Lock));
-    let mut locker = aktujo_sdk::Role { id: "teacher".into(), name: "Teacher".into(), rights: Default::default() };
+    let mut locker = aktujo_service::Role { id: "teacher".into(), name: "Teacher".into(), rights: Default::default() };
     locker.rights.extend([Right::Read, Right::Write, Right::Lock]);
     laptop.define_role(&space, locker).unwrap();
     laptop.give_role(&space, &teacher_id, "teacher").unwrap();
@@ -208,13 +208,13 @@ fn audiences_groups_locks_and_purges_reach_every_device() {
 
     // A guest link to the part, and a purge that reaches every device.
     let link = laptop.make_link(&space, &Target::Document(part.clone()), false, None, None, false).unwrap();
-    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_sdk::Pass::None).is_ok());
+    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_service::Pass::None).is_ok());
     laptop.trash(&space, &part).unwrap();
     laptop.purge(&space, &part).unwrap();
     laptop.sync(&space).unwrap();
     pupil.sync(&space).unwrap();
     assert_eq!(titles(&pupil, &space), ["Notice"], "the part is purged there too");
-    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_sdk::Pass::None).is_err());
+    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_service::Pass::None).is_err());
 }
 
 /// A role given later is what the relay lets the person's devices do, too – and what was written before keeps the
@@ -230,7 +230,7 @@ fn a_role_given_later_reaches_the_relay() {
     other.join(&invitation, Some("Other")).unwrap();
     laptop.sync(&space).unwrap();
     other.sync(&space).unwrap();
-    let id: aktujo_sdk::PersonId =
+    let id: aktujo_service::PersonId =
         other.members(&space).unwrap().into_iter().find(|m| m.you).unwrap().person.parse().unwrap();
     assert!(matches!(other.add_document(&space, pdf("x.pdf", b"x")), Err(AppError::NotAllowed(_))));
 
@@ -241,7 +241,7 @@ fn a_role_given_later_reaches_the_relay() {
     let info = &other.spaces().unwrap()[0];
     assert_eq!(info.permissions, Some([Permission::Write, Permission::Members, Permission::Purge].into()));
     other.add_document(&space, pdf("Offer.pdf", b"%PDF-1.7 offer")).unwrap();
-    let role = aktujo_sdk::Role { id: "clerk".into(), name: "Clerk".into(), rights: [Right::Read].into() };
+    let role = aktujo_service::Role { id: "clerk".into(), name: "Clerk".into(), rights: [Right::Read].into() };
     other.define_role(&space, role).unwrap();
     other.sync(&space).unwrap();
     laptop.sync(&space).unwrap();
@@ -272,11 +272,11 @@ fn what_an_admin_by_invitation_did_outlives_the_role() {
     other.join(&invitation, Some("Other")).unwrap();
     laptop.sync(&space).unwrap();
     other.sync(&space).unwrap();
-    let role = aktujo_sdk::Role { id: "clerk".into(), name: "Clerk".into(), rights: [Right::Read].into() };
+    let role = aktujo_service::Role { id: "clerk".into(), name: "Clerk".into(), rights: [Right::Read].into() };
     other.define_role(&space, role).unwrap();
     other.sync(&space).unwrap();
     laptop.sync(&space).unwrap();
-    let id: aktujo_sdk::PersonId =
+    let id: aktujo_service::PersonId =
         other.members(&space).unwrap().into_iter().find(|m| m.you).unwrap().person.parse().unwrap();
     laptop.give_role(&space, &id, "user").unwrap();
     laptop.sync(&space).unwrap();
@@ -297,7 +297,7 @@ fn a_request_to_join_waits_for_the_relay_and_over_a_restart() {
 
     let folder = std::env::temp_dir().join(format!("aktujo-joining-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
-    let keys = aktujo_sdk::MemoryKeys::default();
+    let keys = aktujo_service::MemoryKeys::default();
     // Let in after a restart in between.
     Workspace::open(&folder, &keys).unwrap().join(&invitation, Some("Phone")).unwrap();
     let mut phone = Workspace::open(&folder, &keys).unwrap();

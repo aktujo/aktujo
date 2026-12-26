@@ -95,8 +95,8 @@ name = "aktujo"
 version = "0.7.0"
 dependencies = [
  "aktujo-api",
- "aktujo-sdk",
  "aktujo-server",
+ "aktujo-service",
  "aktujo-tui",
  "aktujo-web",
  "anyhow",
@@ -109,7 +109,7 @@ name = "aktujo-api"
 version = "0.7.0"
 dependencies = [
  "aktujo-core",
- "aktujo-sdk",
+ "aktujo-service",
  "aktujo-test-relay",
  "axum",
  "futures-util",
@@ -198,41 +198,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "aktujo-sdk"
-version = "0.7.0"
-dependencies = [
- "aktujo-core",
- "aktujo-extract",
- "aktujo-extract-det",
- "aktujo-extract-latin",
- "aktujo-rules",
- "aktujo-scan",
- "aktujo-test-relay",
- "hkdf 0.13.0",
- "image",
- "jiff",
- "kernoid-base",
- "kernoid-blob",
- "kernoid-codec",
- "kernoid-crypt",
- "kernoid-http",
- "kernoid-search",
- "kernoid-spaces",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
 name = "aktujo-server"
 version = "0.7.0"
 dependencies = [
  "aktujo-api",
  "aktujo-extract",
  "aktujo-rules",
- "aktujo-sdk",
+ "aktujo-service",
  "aktujo-web",
  "axum",
  "futures-executor",
@@ -265,6 +237,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "aktujo-service"
+version = "0.7.0"
+dependencies = [
+ "aktujo-core",
+ "aktujo-extract",
+ "aktujo-extract-det",
+ "aktujo-extract-latin",
+ "aktujo-rules",
+ "aktujo-scan",
+ "aktujo-test-relay",
+ "hkdf 0.13.0",
+ "image",
+ "jiff",
+ "kernoid-base",
+ "kernoid-blob",
+ "kernoid-codec",
+ "kernoid-crypt",
+ "kernoid-http",
+ "kernoid-search",
+ "kernoid-spaces",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "aktujo-test-relay"
 version = "0.0.0"
 dependencies = [
@@ -281,7 +281,7 @@ name = "aktujo-tui"
 version = "0.7.0"
 dependencies = [
  "aktujo-i18n",
- "aktujo-sdk",
+ "aktujo-service",
  "aktujo-test-relay",
  "ratatui",
  "serde",

@@ -1,4 +1,4 @@
-# aktujo-sdk
+# aktujo-service
 
 A person's archive on a device – the workspace every interface of aktujo uses, and the apps: a data folder with an
 encrypted database (SQLCipher) and sealed originals, the key in the key store of the system or in a file; spaces,
@@ -8,7 +8,7 @@ and retention rules, purging; guest links; reading in the background and search;
 import.
 
 ```rust
-use aktujo_sdk::{NewFile, Owner, SystemKeys, Workspace};
+use aktujo_service::{NewFile, Owner, SystemKeys, Workspace};
 
 let mut workspace = Workspace::open(&folder, &SystemKeys)?;
 let space = workspace.found_space("Home")?;
@@ -29,7 +29,7 @@ Part of [aktujo](https://github.com/aktujo/aktujo). The design is in
 [RFC 0004](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0004-archive-0.1.md),
 [RFC 0006](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0006-apps-and-sdk.md) and
 [RFC 0012](https://github.com/aktujo/aktujo/blob/main/docs/rfc/0012-on-kernoid.md); the documentation is on
-[docs.rs](https://docs.rs/aktujo-sdk) and [aktujo.dev](https://aktujo.dev).
+[docs.rs](https://docs.rs/aktujo-service) and [aktujo.dev](https://aktujo.dev).
 
 Licence: MIT ([LICENSE](LICENSE)). The program aktujo – its API, web app, terminal interface and command line – is
 AGPL-3.0-or-later.

@@ -16,7 +16,7 @@ depends on. They are built on the foundation of [kernoid](https://kernoid.dev) (
 | [`aktujo-scan`](https://docs.rs/aktujo-scan) | pages of a PDF or an image as pictures: the sheet in a photo found and its perspective corrected, turned, cropped, straightened, grey or black and white, written as an image or a PDF |
 | [`aktujo-rules`](https://docs.rs/aktujo-rules) | the kind and the fields of a document from its text, as suggestions – from kinds as data, plus your own code |
 | [`aktujo-core`](https://docs.rs/aktujo-core) | the domain of the archive, no I/O: documents as events (`doc`) – versions, kinds as data, fields suggested and confirmed, owners, audiences and locks –, folders, groups, roles and rights |
-| [`aktujo-sdk`](https://docs.rs/aktujo-sdk) | a whole archive on a device – what the program and the apps use: an encrypted data folder, spaces, documents, reading, search, sync, export ([RFC 0006](rfc/0006-apps-and-sdk.md)) |
+| [`aktujo-service`](https://docs.rs/aktujo-service) | a whole archive on a device – what the program and the apps use: an encrypted data folder, spaces, documents, reading, search, sync, export ([RFC 0006](rfc/0006-apps-and-sdk.md)) |
 | [`kernoid-base`](https://docs.rs/kernoid-base), [`-blob`](https://docs.rs/kernoid-blob), [`-crypt`](https://docs.rs/kernoid-crypt), [`-spaces`](https://docs.rs/kernoid-spaces), [`-search`](https://docs.rs/kernoid-search) (kernoid's, [RFC 0012](rfc/0012-on-kernoid.md)) | the foundation: originals by hash, an event log with hybrid logical clocks (`kernoid-base`, feature `log`), persons, devices and keys, end-to-end encryption, spaces of streams in SQLite, offline first, sync through a kernoid relay, full-text search |
 
 The OCR models are crates of [aktujo/models](https://github.com/aktujo/models) (Apache-2.0):
@@ -180,7 +180,7 @@ them.
 
 When they do, they come from kernoid: `kernoid_spaces::streams::Streams` keeps a space of streams – the space stream,
 one stream per document, each with its own keys – in a `kernoid_spaces::store::Store` (SQLite, SQLCipher with the
-feature `sqlcipher`), and `aktujo-sdk` writes aktujo's events into it with `aktujo_core::CRYPT_DOMAIN`. A space is
+feature `sqlcipher`), and `aktujo-service` writes aktujo's events into it with `aktujo_core::CRYPT_DOMAIN`. A space is
 founded on the device (`found_local`), brought to a relay later (`publish`), and what is written offline waits in the
 store until `sync` sends it:
 
@@ -194,7 +194,7 @@ streams.sync(&space)?;
 
 The client is synchronous: from an async handler, call it in `tokio::task::spawn_blocking`. A server whose spaces
 live in PostgreSQL – kernoid's node (`kernoid-relay`, feature `node`) – is how [aktujo's own server](server.md)
-does it; `crates/aktujo-server` shows how the SDK stands on it, and acts for the people who are signed in.
+does it; `crates/aktujo-server` shows how `aktujo-service` stands on it, and acts for the people who are signed in.
 
 ## On aktujo's server
 

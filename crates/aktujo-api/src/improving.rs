@@ -12,7 +12,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
-use aktujo_sdk::{DocumentId, Improve, VersionFile};
+use aktujo_service::{DocumentId, Improve, VersionFile};
 
 use crate::{ApiError, DocumentView, Language, Problem, Shared, document_view, ids, space};
 
@@ -154,7 +154,7 @@ pub struct Combine {
 
 /// Runs picture work off the threads that serve requests.
 async fn work<T: Send + 'static>(
-    job: impl FnOnce() -> Result<T, aktujo_sdk::AppError> + Send + 'static,
+    job: impl FnOnce() -> Result<T, aktujo_service::AppError> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(job)
         .await
@@ -181,7 +181,7 @@ async fn pages(
     Path((s, d, number)): Path<(String, String, usize)>,
 ) -> Result<Json<PagesView>, ApiError> {
     let file = file_of(&shared, &s, &d, Some(number))?;
-    Ok(Json(PagesView { pages: work(move || aktujo_sdk::page_count(&file)).await? }))
+    Ok(Json(PagesView { pages: work(move || aktujo_service::page_count(&file)).await? }))
 }
 
 /// A page of a version as a PNG – to look at it.
@@ -195,7 +195,7 @@ async fn page(
     Query(width): Query<Width>,
 ) -> Result<Response, ApiError> {
     let file = file_of(&shared, &s, &d, Some(number))?;
-    Ok(png(work(move || aktujo_sdk::page_png(&file, page, width.width)).await?))
+    Ok(png(work(move || aktujo_service::page_png(&file, page, width.width)).await?))
 }
 
 /// The corners of the sheet of paper on a page of a version – a photo, say – to show and move them.
@@ -208,7 +208,7 @@ async fn corners(
     Path((s, d, number, page)): Path<(String, String, usize, usize)>,
 ) -> Result<Json<CornersView>, ApiError> {
     let file = file_of(&shared, &s, &d, Some(number))?;
-    let found = work(move || aktujo_sdk::find_corners(&file, page)).await?;
+    let found = work(move || aktujo_service::find_corners(&file, page)).await?;
     Ok(Json(CornersView { corners: found.map(|quad| QuadView { points: quad.points }) }))
 }
 
@@ -224,7 +224,7 @@ async fn preview(
 ) -> Result<Response, ApiError> {
     let file = file_of(&shared, &s, &d, None)?;
     let improve: Improve = view.into();
-    Ok(png(work(move || aktujo_sdk::preview_png(&file, &improve, query.page, query.width)).await?))
+    Ok(png(work(move || aktujo_service::preview_png(&file, &improve, query.page, query.width)).await?))
 }
 
 /// Improves the newest version: the result is the document's newest version; the earlier one stays.
@@ -241,8 +241,8 @@ async fn improve(
     let file = file_of(&shared, &s, &d, None)?;
     let name = file.name.clone();
     let improve: Improve = view.into();
-    let written = work(move || aktujo_sdk::improved(&file, &improve)).await?;
-    aktujo_sdk::add_improved_with(|| shared.lock(), &space, &id, &name, &written)?;
+    let written = work(move || aktujo_service::improved(&file, &improve)).await?;
+    aktujo_service::add_improved_with(|| shared.lock(), &space, &id, &name, &written)?;
     shared.wake();
     document_view(&shared, &language, &space, &id)
 }
@@ -273,8 +273,8 @@ async fn combine(
         .collect::<Result<Vec<_>, _>>()?;
     let name = files[0].name.clone();
     let improve: Improve = request.improve.into();
-    let written = work(move || aktujo_sdk::combined(&files, &improve)).await?;
-    aktujo_sdk::add_combined_with(|| shared.lock(), &space, &documents, &name, &written)?;
+    let written = work(move || aktujo_service::combined(&files, &improve)).await?;
+    aktujo_service::add_combined_with(|| shared.lock(), &space, &documents, &name, &written)?;
     shared.wake();
     shared.changed();
     document_view(&shared, &language, &space, &documents[0])

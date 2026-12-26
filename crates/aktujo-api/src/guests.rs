@@ -32,7 +32,7 @@ use kernoid_config::{
 use kernoid_markup::xml::escape;
 use serde::Deserialize;
 
-use aktujo_sdk::{GuestError, GuestView, Pass, Workspace};
+use aktujo_service::{GuestError, GuestView, Pass, Workspace};
 
 use crate::ranges::Wanted;
 
@@ -268,14 +268,14 @@ impl Refused {
 }
 
 /// Runs `look` on a thread that may wait for the workspace – again, if it needs something the relay of a server has to
-/// send first ([`aktujo_sdk::fetching`]).
+/// send first ([`aktujo_service::fetching`]).
 async fn looked<T: Send + 'static>(
     guests: Guests,
     look: impl Fn(&Guests, &Workspace) -> Result<T, Refused> + Send + 'static,
 ) -> Result<T, Refused> {
     let answer = tokio::task::spawn_blocking(move || {
         let lock = || guests.workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        aktujo_sdk::fetching(lock, |workspace| look(&guests, workspace))
+        aktujo_service::fetching(lock, |workspace| look(&guests, workspace))
     });
     answer.await.unwrap_or(Err(Refused::Link(GuestError::Gone)))
 }
@@ -381,7 +381,7 @@ pub async fn serve_guests(app: Router, address: SocketAddr, ready: impl FnOnce(S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aktujo_sdk::{NewFile, Target};
+    use aktujo_service::{NewFile, Target};
     use axum::body::Body;
     use tower::ServiceExt;
 

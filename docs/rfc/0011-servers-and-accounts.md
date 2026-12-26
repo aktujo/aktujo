@@ -226,7 +226,7 @@ What kernoid has is taken from it:
   ([a server for many people](../server.md#what-it-does-not-do-yet)); scans, OCR and tens of thousands of documents are
   not.
 - **The network outside the lock**: files and texts are fetched and brought while nobody holds the workspace
-  (`aktujo_sdk::fetching`, `add_document_with`): kernoid's engine signs the requests while it is held, and they are sent
+  (`aktujo_service::fetching`, `add_document_with`): kernoid's engine signs the requests while it is held, and they are sent
   afterwards. Large snapshots – of locks and of links to a fixed state – are still brought with it held, and
   synchronising holds it while the relay's database is asked.
 - **Memory**: files are taken into memory whole, up to 256 MiB each; how many people read scans at once is not limited

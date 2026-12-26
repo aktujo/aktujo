@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The open API of aktujo: HTTP and JSON under `/api/v1`, described in OpenAPI (`api/openapi.json`); the program
-//! serves the web app (`aktujo-web`) around it. Like every interface, it works through the workspace of `aktujo-sdk`
+//! serves the web app (`aktujo-web`) around it. Like every interface, it works through the workspace of `aktujo-service`
 //! only.
 //!
 //! It listens on the device itself and answers only requests addressed to it there: the `Host` must be `localhost`,
@@ -29,7 +29,7 @@ use kernoid_config::serve::{listener, shutdown_signal};
 use serde::Deserialize;
 use utoipa::OpenApi;
 
-use aktujo_sdk::{
+use aktujo_service::{
     Acting, AppError, DocumentId, NewFile, Persons, ReadState, Reader, Refused, SpaceId, Syncer, Watcher, Worker,
     Workspace,
 };
@@ -263,9 +263,9 @@ impl Shared {
     }
 
     /// Does `look`, which reads originals: nobody holds the workspace while they come from the relay of a server
-    /// ([`aktujo_sdk::fetching`]).
+    /// ([`aktujo_service::fetching`]).
     fn fetching<T, E>(&self, look: impl Fn(&Workspace) -> Result<T, E>) -> Result<T, E> {
-        aktujo_sdk::fetching(|| self.lock(), look)
+        aktujo_service::fetching(|| self.lock(), look)
     }
 
     /// Reads what was added and synchronises.
@@ -513,10 +513,11 @@ async fn import_space(
     }
     let workspace = shared.workspace.clone();
     let target = path.clone();
-    let imported = tokio::task::spawn_blocking(move || -> Result<aktujo_sdk::Imported, AppError> {
+    let imported = tokio::task::spawn_blocking(move || -> Result<aktujo_service::Imported, AppError> {
         let file = std::fs::File::open(&target)?;
-        let mut files = aktujo_sdk::ZipFiles::open(std::io::BufReader::new(file)).map_err(aktujo_sdk::import_error)?;
-        aktujo_sdk::import(&workspace, &mut files, name.name.as_deref())
+        let mut files =
+            aktujo_service::ZipFiles::open(std::io::BufReader::new(file)).map_err(aktujo_service::import_error)?;
+        aktujo_service::import(&workspace, &mut files, name.name.as_deref())
     })
     .await
     .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
@@ -570,14 +571,14 @@ fn blocking_failed(error: tokio::task::JoinError) -> ApiError {
     responses((status = 200, body = CatalogView), (status = 404, body = Problem)))]
 async fn catalog(shared: Shared, Path(s): Path<String>) -> Answer<CatalogView> {
     let space = space(&s)?;
-    let sources: Vec<aktujo_sdk::Source> = {
+    let sources: Vec<aktujo_service::Source> = {
         let workspace = shared.lock();
         workspace.kinds(&space)?;
         workspace.sources()?.into_iter().filter(|s| s.on).collect()
     };
     // Read without the workspace: a slow source holds nothing.
     let fetched = tokio::task::spawn_blocking(move || {
-        sources.into_iter().map(|s| (aktujo_sdk::fetch_catalog(&s.url), s)).collect::<Vec<_>>()
+        sources.into_iter().map(|s| (aktujo_service::fetch_catalog(&s.url), s)).collect::<Vec<_>>()
     })
     .await
     .map_err(blocking_failed)?;
@@ -594,13 +595,13 @@ async fn catalog(shared: Shared, Path(s): Path<String>) -> Answer<CatalogView> {
             Ok(catalog) => {
                 for entry in catalog.templates {
                     let standing = match workspace.standing(&space, &source.url, &entry)? {
-                        aktujo_sdk::Standing::New => StandingView::New,
-                        aktujo_sdk::Standing::Taken => StandingView::Taken,
-                        aktujo_sdk::Standing::Update => StandingView::Update,
+                        aktujo_service::Standing::New => StandingView::New,
+                        aktujo_service::Standing::Taken => StandingView::Taken,
+                        aktujo_service::Standing::Update => StandingView::Update,
                     };
                     view.templates.push(TemplateListing {
                         source: source.url.clone(),
-                        official: source.is_default() && entry.author == aktujo_sdk::OFFICIAL_AUTHOR,
+                        official: source.is_default() && entry.author == aktujo_service::OFFICIAL_AUTHOR,
                         kinds: entry
                             .kinds
                             .into_iter()
@@ -630,29 +631,29 @@ async fn catalog(shared: Shared, Path(s): Path<String>) -> Answer<CatalogView> {
 }
 
 /// A template of a source that is on, read now and checked.
-async fn fetched(shared: &Shared, source: &str, id: &str) -> Result<aktujo_sdk::Template, ApiError> {
-    let url = aktujo_sdk::source_url(source)?;
+async fn fetched(shared: &Shared, source: &str, id: &str) -> Result<aktujo_service::Template, ApiError> {
+    let url = aktujo_service::source_url(source)?;
     if !shared.lock().sources()?.iter().any(|s| s.url == url && s.on) {
         return Err(not_found("such source switched on"));
     }
     let id = id.to_owned();
     let template = tokio::task::spawn_blocking(move || {
-        let catalog = aktujo_sdk::fetch_catalog(&url)?;
+        let catalog = aktujo_service::fetch_catalog(&url)?;
         let entry = catalog
             .templates
             .iter()
             .find(|t| t.id == id)
             .ok_or_else(|| AppError::NotFound(format!("no template {id} in {url}")))?;
-        aktujo_sdk::fetch_template(&url, entry)
+        aktujo_service::fetch_template(&url, entry)
     })
     .await
     .map_err(blocking_failed)??;
     Ok(template)
 }
 
-fn origin(choice: &TemplateChoice) -> Result<aktujo_sdk::TemplateOrigin, ApiError> {
-    Ok(aktujo_sdk::TemplateOrigin {
-        source: Some(aktujo_sdk::source_url(&choice.source)?),
+fn origin(choice: &TemplateChoice) -> Result<aktujo_service::TemplateOrigin, ApiError> {
+    Ok(aktujo_service::TemplateOrigin {
+        source: Some(aktujo_service::source_url(&choice.source)?),
         id: Some(choice.template.clone()),
     })
 }
@@ -796,12 +797,12 @@ async fn add_document(
 ) -> Result<(StatusCode, Json<AddedView>), ApiError> {
     let new_file = NewFile { name: &file.name, media_type: media_type(&headers), bytes: &bytes };
     let invalid = |what: &str| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("no {what}"));
-    let adding = aktujo_sdk::Adding {
+    let adding = aktujo_service::Adding {
         owner: file.owner.as_deref().map(|o| o.trim().parse().map_err(|_| invalid("such owner"))).transpose()?,
-        audience: file.private.then(aktujo_sdk::Audience::private),
+        audience: file.private.then(aktujo_service::Audience::private),
         folder: file.folder.as_deref().map(|f| f.trim().parse().map_err(|_| not_found("such folder"))).transpose()?,
     };
-    let added = aktujo_sdk::add_document_with(|| shared.lock(), &space(&id)?, new_file, adding)?;
+    let added = aktujo_service::add_document_with(|| shared.lock(), &space(&id)?, new_file, adding)?;
     shared.wake();
     let status = if added.new { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(AddedView { document: added.document.to_string(), new: added.new })))
@@ -842,7 +843,7 @@ async fn export_space(shared: Shared, Path(s): Path<String>) -> Result<Response,
     let name = {
         let workspace = shared.lock();
         let info = workspace.spaces()?.into_iter().find(|i| i.id == space).ok_or_else(|| not_found("such space"))?;
-        aktujo_sdk::export_name(info.name.as_deref(), now_ms())
+        aktujo_service::export_name(info.name.as_deref(), now_ms())
     };
     // Written to a file of its own first – a large space is not held in memory – then sent and removed.
     let random: [u8; 8] = kernoid_base::random();
@@ -850,8 +851,8 @@ async fn export_space(shared: Shared, Path(s): Path<String>) -> Result<Response,
     let (prefix, target) = (name.clone(), path.clone());
     let written = tokio::task::spawn_blocking(move || -> Result<std::fs::File, AppError> {
         let file = std::fs::File::create(&target)?;
-        let mut zip = aktujo_sdk::Zip::new(std::io::BufWriter::new(file), &prefix);
-        let exported = aktujo_sdk::export_from(|| shared.lock(), &space, &mut zip);
+        let mut zip = aktujo_service::Zip::new(std::io::BufWriter::new(file), &prefix);
+        let exported = aktujo_service::export_from(|| shared.lock(), &space, &mut zip);
         let file = zip
             .into_inner()
             .and_then(|out| out.into_inner().map_err(|e| e.into_error()))
@@ -994,7 +995,7 @@ async fn add_version(
 ) -> Answer<DocumentView> {
     let (space, id) = ids(&s, &d)?;
     let new_file = NewFile { name: &file.name, media_type: media_type(&headers), bytes: &bytes };
-    aktujo_sdk::add_version_with(|| shared.lock(), &space, &id, new_file)?;
+    aktujo_service::add_version_with(|| shared.lock(), &space, &id, new_file)?;
     shared.wake();
     document_view(&shared, &language, &space, &id)
 }
@@ -1126,7 +1127,7 @@ async fn sync(shared: Shared, Path(id): Path<String>) -> Answer<SyncReportView> 
         (status = 502, body = Problem)))]
 async fn invite(shared: Shared, Path(id): Path<String>, Json(new): Json<NewInvitation>) -> Answer<InvitationView> {
     let space = space(&id)?;
-    let permissions: Vec<aktujo_sdk::Permission> = new.permissions.into_iter().map(Into::into).collect();
+    let permissions: Vec<aktujo_service::Permission> = new.permissions.into_iter().map(Into::into).collect();
     let invitation = shared.lock().invite(&space, new.another_person, &permissions)?;
     Ok(Json(InvitationView { invitation }))
 }

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use aktujo_sdk::{
+use aktujo_service::{
     Bin, Document, Hit, Kind, Part, ReadState, Reading, Search as SearchQuery, SpaceInfo, Value, Version, date_of,
 };
 
@@ -595,8 +595,8 @@ pub struct SpaceImported {
     pub skipped: Vec<String>,
 }
 
-impl From<aktujo_sdk::Imported> for SpaceImported {
-    fn from(imported: aktujo_sdk::Imported) -> Self {
+impl From<aktujo_service::Imported> for SpaceImported {
+    fn from(imported: aktujo_service::Imported) -> Self {
         SpaceImported {
             space: imported.space.to_string(),
             kinds: imported.kinds,
@@ -618,8 +618,8 @@ pub struct SourceView {
     pub default: bool,
 }
 
-impl From<aktujo_sdk::Source> for SourceView {
-    fn from(source: aktujo_sdk::Source) -> Self {
+impl From<aktujo_service::Source> for SourceView {
+    fn from(source: aktujo_service::Source) -> Self {
         SourceView { default: source.is_default(), url: source.url, on: source.on }
     }
 }
@@ -747,13 +747,13 @@ pub enum ChoiceView {
     Remove,
 }
 
-impl From<ChoiceView> for aktujo_sdk::Choice {
+impl From<ChoiceView> for aktujo_service::Choice {
     fn from(choice: ChoiceView) -> Self {
         match choice {
-            ChoiceView::Take => aktujo_sdk::Choice::Take,
-            ChoiceView::Theirs => aktujo_sdk::Choice::Theirs,
-            ChoiceView::Keep => aktujo_sdk::Choice::Keep,
-            ChoiceView::Remove => aktujo_sdk::Choice::Remove,
+            ChoiceView::Take => aktujo_service::Choice::Take,
+            ChoiceView::Theirs => aktujo_service::Choice::Theirs,
+            ChoiceView::Keep => aktujo_service::Choice::Keep,
+            ChoiceView::Remove => aktujo_service::Choice::Remove,
         }
     }
 }
@@ -804,16 +804,16 @@ pub struct PlannedView {
     pub conflicts: Vec<ConflictView>,
 }
 
-impl From<aktujo_sdk::Planned> for PlannedView {
-    fn from(planned: aktujo_sdk::Planned) -> Self {
+impl From<aktujo_service::Planned> for PlannedView {
+    fn from(planned: aktujo_service::Planned) -> Self {
         PlannedView {
             id: planned.id,
             step: match planned.step {
-                aktujo_sdk::Step::New => StepView::New,
-                aktujo_sdk::Step::Same => StepView::Same,
-                aktujo_sdk::Step::Replace => StepView::Replace,
-                aktujo_sdk::Step::Merge => StepView::Merge,
-                aktujo_sdk::Step::Gone => StepView::Gone,
+                aktujo_service::Step::New => StepView::New,
+                aktujo_service::Step::Same => StepView::Same,
+                aktujo_service::Step::Replace => StepView::Replace,
+                aktujo_service::Step::Merge => StepView::Merge,
+                aktujo_service::Step::Gone => StepView::Gone,
             },
             mine: planned.mine.map(KindView::from),
             theirs: planned.theirs.map(KindView::from),
@@ -849,11 +849,11 @@ pub enum AfterView {
     Move,
 }
 
-impl From<AfterView> for aktujo_sdk::After {
+impl From<AfterView> for aktujo_service::After {
     fn from(after: AfterView) -> Self {
         match after {
-            AfterView::Leave => aktujo_sdk::After::Leave,
-            AfterView::Move => aktujo_sdk::After::Move,
+            AfterView::Leave => aktujo_service::After::Leave,
+            AfterView::Move => aktujo_service::After::Move,
         }
     }
 }
@@ -881,13 +881,13 @@ pub struct WatchView {
 
 impl WatchView {
     /// A watched folder and how the last look at it went.
-    pub fn of(watch: aktujo_sdk::Watch, watched: Option<aktujo_sdk::Watched>) -> Self {
+    pub fn of(watch: aktujo_service::Watch, watched: Option<aktujo_service::Watched>) -> Self {
         WatchView {
             space: watch.space.to_string(),
             folder: watch.folder.to_string_lossy().into_owned(),
             after: match watch.after {
-                aktujo_sdk::After::Leave => AfterView::Leave,
-                aktujo_sdk::After::Move => AfterView::Move,
+                aktujo_service::After::Leave => AfterView::Leave,
+                aktujo_service::After::Move => AfterView::Move,
             },
             on: watch.on,
             subfolders: watch.subfolders,
@@ -1046,8 +1046,8 @@ pub struct SyncReportView {
     pub waiting: bool,
 }
 
-impl From<aktujo_sdk::SyncReport> for SyncReportView {
-    fn from(report: aktujo_sdk::SyncReport) -> Self {
+impl From<aktujo_service::SyncReport> for SyncReportView {
+    fn from(report: aktujo_service::SyncReport) -> Self {
         SyncReportView {
             received: report.received,
             sent: report.sent,
@@ -1060,7 +1060,7 @@ impl From<aktujo_sdk::SyncReport> for SyncReportView {
 }
 
 /// Permissions by their names: `write`, `members`, `purge`.
-pub fn permission_names(permissions: &std::collections::BTreeSet<aktujo_sdk::Permission>) -> Vec<String> {
+pub fn permission_names(permissions: &std::collections::BTreeSet<aktujo_service::Permission>) -> Vec<String> {
     permissions
         .iter()
         .filter_map(|p| serde_json::to_value(p).ok().and_then(|v| v.as_str().map(str::to_owned)))
@@ -1079,12 +1079,12 @@ pub enum PermissionName {
     Purge,
 }
 
-impl From<PermissionName> for aktujo_sdk::Permission {
+impl From<PermissionName> for aktujo_service::Permission {
     fn from(name: PermissionName) -> Self {
         match name {
-            PermissionName::Write => aktujo_sdk::Permission::Write,
-            PermissionName::Members => aktujo_sdk::Permission::Members,
-            PermissionName::Purge => aktujo_sdk::Permission::Purge,
+            PermissionName::Write => aktujo_service::Permission::Write,
+            PermissionName::Members => aktujo_service::Permission::Members,
+            PermissionName::Purge => aktujo_service::Permission::Purge,
         }
     }
 }
@@ -1167,8 +1167,8 @@ pub struct MemberDeviceView {
     pub this: bool,
 }
 
-impl From<aktujo_sdk::Member> for MemberView {
-    fn from(member: aktujo_sdk::Member) -> Self {
+impl From<aktujo_service::Member> for MemberView {
+    fn from(member: aktujo_service::Member) -> Self {
         MemberView {
             person: member.person,
             name: member.name,

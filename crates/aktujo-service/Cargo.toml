@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 [package]
-name = "aktujo-sdk"
+name = "aktujo-service"
 description = "The workspace of aktujo – a person's archive on a device: spaces, documents, kinds, reading, search, sync, export – the one layer every interface and app uses"
 version.workspace = true
 edition.workspace = true
