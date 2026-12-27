@@ -75,6 +75,16 @@ jobs:
       - uses: falkoss/starterpack/.github/actions/rustup@ecd773ca4e2203c50e1a99ce29de24acbc12ec79 # where a Mac of our own has none
       - name: Rust toolchain from rust-toolchain.toml
         run: rustup toolchain install && rustup target add ${{ matrix.target }}
+      # Compilers write the paths of source files into a program, OpenSSL where it was built, and the home directory of a
+      # Mac of our own names a person: it gets another name, and the build a folder outside of it.
+      - name: No home directory in the programs
+        if: runner.os == 'macOS'
+        run: |
+          {
+            echo "RUSTFLAGS=$RUSTFLAGS --remap-path-prefix=$HOME=/home"
+            echo "CFLAGS=-ffile-prefix-map=$HOME=/home"
+            echo "CARGO_TARGET_DIR=$(mktemp -d /private/tmp/aktujo-build.XXXXXX)"
+          } >> "$GITHUB_ENV"
       - name: Build aktujo and aktujo-minimal
         run: |
           exe=""; [ "${{ runner.os }}" = Windows ] && exe=.exe
@@ -82,12 +92,16 @@ jobs:
             mkdir -p "out/$edition"
             if [ "$edition" = full ]; then
               cargo build --locked --release -p aktujo --target ${{ matrix.target }}
-              cp "target/${{ matrix.target }}/release/aktujo$exe" "out/full/aktujo$exe"
+              cp "${CARGO_TARGET_DIR:-target}/${{ matrix.target }}/release/aktujo$exe" "out/full/aktujo$exe"
             else
               cargo build --locked --release -p aktujo --no-default-features --target ${{ matrix.target }}
-              cp "target/${{ matrix.target }}/release/aktujo$exe" "out/minimal/aktujo-minimal$exe"
+              cp "${CARGO_TARGET_DIR:-target}/${{ matrix.target }}/release/aktujo$exe" "out/minimal/aktujo-minimal$exe"
             fi
           done
+      - name: No home directory is left in them
+        if: runner.os == 'macOS'
+        run: |
+          if left=$(grep -rlaF "$HOME/" out); then echo "::error::these name the home directory: $left"; exit 1; fi
       - name: Pack, with the licence and README
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -109,3 +123,6 @@ jobs:
           path: |
             pack/*.tar.gz
             pack/*.zip
+      # A Mac of our own keeps what a job leaves.
+      - if: always() && runner.os == 'macOS' && env.CARGO_TARGET_DIR != ''
+        run: rm -rf "$CARGO_TARGET_DIR"
