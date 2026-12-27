@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Why aktujo takes something from outside the falkOSS stack – each direct dependency with its reason. The rule is
+# "Own code first" (`own-code`) in falkoss/starterpack, docs/practices.md; its bin/check-project finds what is missing here
+# and what is no longer used. `OPEN:` begins the reason of what is still to be replaced.
+
+[cargo]
+axum = "routing and extractors over hyper: the HTTP server, beyond 2000 lines; kernoid's server is built on it, too"
+futures-util = "streams for the files the API sends and receives; tokio and axum bring it along"
+hayro = "reading and drawing PDFs in pure Rust: text layers and pages, beyond 2000 lines"
+hkdf = "deriving keys: cryptography stays with established libraries"
+http-body-util = "the tests read answers with it; axum brings it along"
+image = "PNG, JPEG and TIFF, read and written, beyond 2000 lines"
+ipnet = "OPEN: networks of trusted proxies in the server's settings; kernoid-runtime 0.12 brings its own"
+jiff = "dates, time zones and their arithmetic, beyond 2000 lines"
+miniz_oxide = "OPEN: compresses pictures in PDFs; kernoid-codec 0.11 has only fixed Huffman codes and would make them larger, 0.12 brings dynamic ones and the frame of zlib"
+ratatui = "layout, widgets and drawing of the terminal, beyond 2000 lines"
+rust-embed = "OPEN: the web app's files in the program; kernoid 0.12 brings its own"
+serde = "what the ecosystem has agreed on for serialisation"
+serde_json = "JSON for serde, for input that is not trusted"
+sha2 = "the hash HKDF works with: cryptography stays with established libraries"
+sqlx = "PostgreSQL's protocol and pool, beyond 2000 lines; kernoid-db hands its pools on"
+thiserror = "what the ecosystem has agreed on for error types"
+tokio = "the asynchronous runtime the ecosystem has agreed on"
+tokio-rustls = "TLS for the server's listener: cryptography stays with established libraries"
+tokio-util = "stopping the server and what runs beside it (`CancellationToken`), of a piece with tokio"
+toml = "TOML for serde: the server's settings, beyond 2000 lines"
+tower = "the tests call the router with it; axum brings it along"
+tracing = "what the ecosystem has agreed on for logging"
+tract-onnx = "runs the OCR models in pure Rust, beyond 2000 lines"
+utoipa = "OpenAPI from the code, beyond 2000 lines"
+uuid = "what the ecosystem has agreed on for UUIDs, kernoid's crates included"
+
+[npm]
+"@sveltejs/vite-plugin-svelte" = "Svelte's own part for Vite; only for the build"
+openapi-fetch = "OPEN: the client over the types of openapi-typescript; kernoid 0.12 brings its own in the TypeScript SDK"
+openapi-typescript = "types from api/openapi.json, beyond 2000 lines; only for the build"
+svelte = "the framework of the web app"
+svelte-check = "the type check of Svelte's components; only for the build"
+typescript = "the language of the web app; only for the build"
+vite = "the web app's build and development server; only for the build"
