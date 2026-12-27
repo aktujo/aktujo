@@ -8,6 +8,19 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Changed
+
+- The API's description (`api/openapi.json`) is under MIT, so that every client may generate code from it, and says so in
+  `info.license`; the documentation's text is under CC BY 4.0.
+- Fewer packages from outside: errors of the command line with kernoid's `error` in place of `anyhow`, dates and amounts
+  read without `regex`, and neither `futures-executor` nor `@tsconfig/svelte`. What stays has its reason in
+  `dependencies.toml`.
+
+### Fixed
+
+- Suggestions no longer stop with a crash at a text whose amounts are written with digits of other scripts (`12,٥0 €`):
+  dates and amounts are read from the digits 0 to 9 only.
+
 ## [0.8.0] – 2026-12-26
 
 Large spaces stay fast, many documents change at once, and other programs can be built on the server. On kernoid 0.11,
