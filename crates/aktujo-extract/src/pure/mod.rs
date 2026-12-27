@@ -4,6 +4,9 @@
 //! is straightened. The models are data the program hands over – without them only text layers are read. With the
 //! feature `layer` alone, there is no OCR at all: no rendering, no models, no tract.
 
+use std::any::Any;
+use std::borrow::Cow;
+
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 
 #[cfg(feature = "pure")]
@@ -107,22 +110,21 @@ impl Pure {
     }
 
     /// As [`extract`](Extractor::extract), calling `done` after each page of a PDF – for a program that waits for it, to
-    /// see that it goes on.
-    pub fn extract_with(
+    /// see that it goes on. A PDF handed over as a `Vec` is not copied.
+    pub fn extract_with<'a>(
         &self,
-        bytes: &[u8],
+        bytes: impl Into<Cow<'a, [u8]>>,
         media_type: &str,
         options: &Options,
         done: impl FnMut(),
     ) -> Result<Extraction, ExtractError> {
         // What was made to break a reader is a file that cannot be read, not the end of the program.
-        let read = || self.read(bytes, media_type, options, done);
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
-            .unwrap_or_else(|_| Err(ExtractError::Unreadable("it is damaged".into())))
+        let read = || self.read(bytes.into(), media_type, options, done);
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_or_else(|panic| Err(broke_off(&*panic)))
     }
 
-    fn pdf(&self, bytes: &[u8], options: &Options, mut done: impl FnMut()) -> Result<Extraction, ExtractError> {
-        let pdf = Pdf::new(bytes.to_vec()).map_err(|e| {
+    fn pdf(&self, bytes: Vec<u8>, options: &Options, mut done: impl FnMut()) -> Result<Extraction, ExtractError> {
+        let pdf = Pdf::new(bytes).map_err(|e| {
             ExtractError::Unreadable(match e {
                 LoadPdfError::Decryption(_) => "an encrypted PDF".into(),
                 LoadPdfError::Invalid => "not a PDF that can be read".into(),
@@ -156,17 +158,17 @@ impl Pure {
 
     fn read(
         &self,
-        bytes: &[u8],
+        bytes: Cow<'_, [u8]>,
         media_type: &str,
         options: &Options,
         done: impl FnMut(),
     ) -> Result<Extraction, ExtractError> {
         if media_type == "application/pdf" {
-            return self.pdf(bytes, options, done);
+            return self.pdf(bytes.into_owned(), options, done);
         }
         #[cfg(feature = "pure")]
         {
-            let image = picture::decode(bytes, media_type)?;
+            let image = picture::decode(&bytes, media_type)?;
             let mut page = self.read_image(&image, options)?;
             if page.words() == 0 {
                 page.method = Method::None;
@@ -179,6 +181,19 @@ impl Pure {
         } else {
             Err(ExtractError::Unsupported(media_type.to_owned()))
         }
+    }
+}
+
+/// What a panic while reading says. Most of what runs out of memory ends the program at once, but tract panics where it
+/// is given none: that says nothing about the file. Nor does any other panic say that the file is damaged – the reader
+/// may just not know what is in it.
+fn broke_off(panic: &(dyn Any + Send)) -> ExtractError {
+    let said = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
+    let no_memory = |said: &str| said.starts_with("failed to allocate") || said.ends_with(".is_null()");
+    if said.is_some_and(no_memory) {
+        ExtractError::Memory
+    } else {
+        ExtractError::Unreadable("the reader does not get through it".into())
     }
 }
 

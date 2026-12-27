@@ -226,7 +226,7 @@ impl Reader {
 }
 
 /// What the process of its own does with a file.
-pub(crate) fn answer(bytes: &[u8], media_type: &str, ocr: bool, page: impl FnMut()) -> Result<Vec<u8>, String> {
+pub(crate) fn answer(bytes: Vec<u8>, media_type: &str, ocr: bool, page: impl FnMut()) -> Result<Vec<u8>, String> {
     let read = pure(ocr)?.extract_with(bytes, media_type, &Options::default(), page).map_err(|e| e.to_string())?;
     Ok(serde_json::to_vec(&read).expect("text as JSON"))
 }

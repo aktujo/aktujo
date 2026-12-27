@@ -235,6 +235,9 @@ pub enum ExtractError {
     /// The file is not what its media type says, is damaged or encrypted.
     #[error("cannot read the file: {0}")]
     Unreadable(String),
+    /// There is not enough memory for the file.
+    #[error("it needs too much memory")]
+    Memory,
     /// The backend cannot do what is needed here, e.g. OCR without Tesseract or without models.
     #[error("not available: {0}")]
     Unavailable(&'static str),

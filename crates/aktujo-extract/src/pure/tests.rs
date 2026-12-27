@@ -37,6 +37,20 @@ fn without_models_there_is_no_ocr() {
 }
 
 #[test]
+fn what_breaks_off_is_not_called_damaged() {
+    let said = |work: fn()| {
+        let panic = std::panic::catch_unwind(work).unwrap_err();
+        broke_off(&*panic)
+    };
+    // As tract asks for memory that it does not get.
+    let layout = || panic!("failed to allocate {:?}", std::alloc::Layout::new::<[u8; 1 << 40]>());
+    assert!(matches!(said(layout), ExtractError::Memory));
+    assert!(matches!(said(|| assert!(!std::ptr::null::<u8>().is_null())), ExtractError::Memory));
+    let other = said(|| panic!("index out of bounds"));
+    assert!(matches!(&other, ExtractError::Unreadable(why) if !why.contains("damaged")), "{other}");
+}
+
+#[test]
 fn reads_a_rendered_and_a_skewed_page_by_ocr() {
     let pure = with_models();
     let pdf = Pdf::new(pdf()).unwrap();

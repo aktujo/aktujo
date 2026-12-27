@@ -36,6 +36,9 @@ const MOST: u64 = 2 << 30;
 const PLENTY: u64 = 1 << 30;
 /// What each may take however little there is: less, and ordinary scans could not be read.
 const LEAST: u64 = 512 << 20;
+/// The largest file there is room made for before it is there: what a server takes in one body.
+const LARGE: u64 = 256 << 20;
+
 /// How long a file may take.
 #[derive(Clone, Copy)]
 struct Limits {
@@ -85,7 +88,7 @@ static APART: OnceLock<()> = OnceLock::new();
 /// ```
 pub fn work_apart() {
     if env::args_os().nth(1).is_some_and(|argument| argument == ARGUMENT) {
-        limit();
+        limit(share().memory);
         // Not through a return from `main`: what the program does there is not for this process.
         std::process::exit(if answer().is_ok() { 0 } else { 1 });
     }
@@ -108,11 +111,14 @@ pub(crate) enum Request {
 }
 
 impl Request {
-    fn answer(self, files: &[Vec<u8>], page: impl FnMut()) -> Result<Vec<u8>, String> {
+    fn answer(self, mut files: Vec<Vec<u8>>, page: impl FnMut()) -> Result<Vec<u8>, String> {
         match self {
-            Request::Read { media_type, ocr, .. } => crate::reading::answer(&files[0], &media_type, ocr, page),
+            // Handed over, so that it is in memory once.
+            Request::Read { media_type, ocr, .. } => {
+                crate::reading::answer(files.swap_remove(0), &media_type, ocr, page)
+            }
             #[cfg(feature = "scan")]
-            Request::Scan(asked) => asked.answer(files, page).map_err(|e| e.to_string()),
+            Request::Scan(asked) => asked.answer(&files, page).map_err(|e| e.to_string()),
         }
     }
 
@@ -493,22 +499,28 @@ impl Drop for Running {
     }
 }
 
+/// The next part of what is asked, after its length; none at the end.
+fn part(input: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
+    let mut length = [0; 8];
+    match input.read_exact(&mut length) {
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        read => read?,
+    }
+    let length = u64::from_le_bytes(length);
+    let mut part = Vec::new();
+    // Room for all of it at once: a buffer that grows takes up to three times as much. A length that cannot be true
+    // takes no more than a large file does.
+    part.try_reserve_exact(length.min(LARGE) as usize)?;
+    if input.take(length).read_to_end(&mut part)? as u64 != length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(Some(part))
+}
+
 /// The other side: reads the request, works on it and answers.
 fn answer() -> io::Result<()> {
     let mut input = io::stdin().lock();
-    let mut part = || -> io::Result<Option<Vec<u8>>> {
-        let mut length = [0; 8];
-        match input.read_exact(&mut length) {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-            read => read?,
-        }
-        let length = u64::from_le_bytes(length);
-        let mut part = Vec::new();
-        if input.by_ref().take(length).read_to_end(&mut part)? as u64 != length {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
-        Ok(Some(part))
-    };
+    let mut part = || part(&mut input);
     let asked = part()?.ok_or(io::ErrorKind::UnexpectedEof)?;
     let request: Request = serde_json::from_slice(&asked)?;
     let mut files = Vec::new();
@@ -525,7 +537,7 @@ fn answer() -> io::Result<()> {
             std::process::exit(1);
         }
     };
-    let (tag, answer) = match request.answer(&files, page) {
+    let (tag, answer) = match request.answer(files, page) {
         Ok(answer) => (DONE, answer),
         Err(why) => (REFUSED, why.into_bytes()),
     };
@@ -538,7 +550,7 @@ fn answer() -> io::Result<()> {
 /// The limits of this process. The memory is what the system can hold it to; the time on the processor is for the case
 /// that the program that waits is gone. Where a limit cannot be set, the others are left.
 #[cfg(unix)]
-fn limit() {
+fn limit(memory: u64) {
     use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
     let set = |resource: Resource, limit: u64| {
@@ -565,13 +577,13 @@ fn limit() {
         }
         used = above;
     }
-    let _ = set(Resource::As, used + share().memory);
+    let _ = set(Resource::As, used + memory);
 }
 
 /// Windows holds a process to its memory only through a job, which needs code that is not safe (OPEN): there the time
 /// alone is limited.
 #[cfg(not(unix))]
-fn limit() {}
+fn limit(_: u64) {}
 
 #[cfg(all(test, unix))]
 mod tests {
@@ -665,6 +677,79 @@ mod tests {
         drop(came);
         let order: Vec<u64> = order.iter().collect();
         assert_eq!((order.len(), order[0]), (WAITING + 1, 2), "the other one first, though it came last");
+    }
+
+    #[test]
+    fn a_file_comes_whole_and_takes_its_own_size() {
+        let mut sent = 100_000u64.to_le_bytes().to_vec();
+        sent.extend_from_slice(&[7; 100_000]);
+        let mut input = sent.as_slice();
+        let file = part(&mut input).unwrap().unwrap();
+        assert_eq!((file.len(), file.capacity()), (100_000, 100_000));
+        assert_eq!(part(&mut input).unwrap(), None);
+        // A length that is not true is no reason to take that much.
+        let mut input: &[u8] = &[[0xff; 8].as_slice(), b"few"].concat();
+        assert_eq!(part(&mut input).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    /// Nearly every line of a page has a width of its own, and what is kept for each must not add up.
+    #[cfg(feature = "ocr")]
+    #[test]
+    fn a_scan_of_many_pages_is_read_in_the_least_memory() {
+        const HERE: &str = "AKTUJO_TEST_IN_LITTLE_MEMORY";
+        if env::var_os(HERE).is_none() {
+            // The limit holds for a process, so this test alone runs again in one of its own.
+            let mut command = Command::new(env::current_exe().unwrap());
+            command.args(["--exact", "apart::tests::a_scan_of_many_pages_is_read_in_the_least_memory", "--nocapture"]);
+            let output = command.env(HERE, "1").env("MALLOC_ARENA_MAX", "2").output().unwrap();
+            let said = [output.stdout, output.stderr].concat();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&said));
+            return;
+        }
+        limit(LEAST);
+        let reader = aktujo_extract::Pure::with_models(crate::models::MODELS).unwrap();
+        // The text layer is there only to be drawn, and few pixels are drawn soon.
+        let options = aktujo_extract::Options { min_words: usize::MAX, dpi: 100, ..Default::default() };
+        let read = reader.extract_with(pages(2, 24), "application/pdf", &options, || {}).unwrap();
+        assert_eq!(read.pages.len(), 2);
+        for page in &read.pages {
+            assert!(page.method == aktujo_extract::Method::Ocr && page.lines.len() >= 24, "{page:?}");
+        }
+        // macOS counts only large pieces of memory against the limit; there it is what the process holds now.
+        if cfg!(target_vendor = "apple") {
+            let ps = Command::new("/bin/ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output();
+            let held: u64 = String::from_utf8(ps.unwrap().stdout).unwrap().trim().parse().unwrap();
+            assert!(held * 1024 < LEAST, "{held} KiB");
+        }
+    }
+
+    /// A PDF whose lines are each a little longer than the one before.
+    #[cfg(feature = "ocr")]
+    fn pages(pages: usize, lines: usize) -> Vec<u8> {
+        let kids: Vec<String> = (0..pages).map(|page| format!("{} 0 R", 4 + 2 * page)).collect();
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            format!("<< /Type /Pages /Kids [{}] /Count {pages} >>", kids.join(" ")),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        ];
+        for page in 0..pages {
+            let shown: Vec<String> = (0..lines)
+                .map(|line| format!("(Invoice {}) Tj 0 -29 Td", "1".repeat(2 + page + pages * line)))
+                .collect();
+            let content = format!("BT /F 12 Tf 50 760 Td {} ET", shown.join(" "));
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {} 0 R /Resources << /Font << /F 3 0 R \
+                 >> >> >>",
+                5 + 2 * page
+            ));
+            objects.push(format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()));
+        }
+        let mut out = "%PDF-1.4\n".to_owned();
+        for (n, object) in objects.iter().enumerate() {
+            out += &format!("{} 0 obj\n{object}\nendobj\n", n + 1);
+        }
+        out += &format!("trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n", objects.len() + 1);
+        out.into_bytes()
     }
 
     #[cfg(feature = "scan")]
