@@ -126,7 +126,8 @@ within an hour close it to further tries – for a quarter of an hour at first, 
 
 Each file is read and drawn in a process of its own, with limits for memory and time; a file that takes more is one that
 could not be read, and the server goes on. Reading may take five minutes a page and half an hour in all, drawing a page
-one minute. What is not read within 20 seconds is put behind the other files and read beside them, one at a time in the
+one minute. A document that could not be read is not tried again by itself; whoever may write in the space can ask for it
+(“Read again”), for example after an update or with more memory. What is not read within 20 seconds is put behind the other files and read beside them, one at a time in the
 whole server, so that it holds up nobody else; the organisations take turns. To draw, one organisation has at most half
 of the places. A page that was not finished is refused for ten minutes without trying again.
 
@@ -142,9 +143,13 @@ number of processor cores and at most four; one more reads what takes long. Each
 | 8 GiB | 4 or more | 2, 2 and 1 | 1.2 GiB |
 | 24 GiB | 8 or more | 4, 4 and 1 | 2 GiB |
 
+A scan takes the same however many pages it has: the size of its file and, for A4 at 300 dpi, some 360 MB. So 50 such
+pages in a file of 74 MB are read with 512 MiB, but a file of more than 100 MB, or larger sheets, need 4 GiB for the server
+(OPEN: to be confirmed on Linux). Reading takes its time: some 2.5 seconds a page on a Mac, longer on a small server.
+
 So all of them together do not use up a container, which matters where it would be ended as a whole: Kubernetes does
-that by default with control groups of version 2. With less than 2 GiB each still gets 512 MiB, since ordinary scans
-need it; the server then says at its start that there is too little, and a file made for it can end the container. That
+that by default with control groups of version 2. With less than 2 GiB each still gets 512 MiB, since a single page
+needs most of it; the server then says at its start that there is too little, and a file made for it can end the container. That
 is also so if other programs share the container's memory. A large sheet needs more: A0 at 600 dpi some 600 MB, so 4 GiB
 for the server.
 

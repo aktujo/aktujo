@@ -27,7 +27,10 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   all places for reading and drawing.
 - The memory for reading and drawing follows that of the machine or the container (Linux); a server says at its start if there is
   too little.
-- `aktujo_scan::improve_files` improves long documents one page at a time; `Pure::extract_with` tells after each page.
+- `aktujo_scan::improve_files` improves long documents one page at a time; `Pure::extract_with` tells after each page, and
+  does not copy a PDF handed over as a `Vec`.
+- A document that could not be read is read once more when somebody asks for it: “Read again” in the web app,
+  `POST …/documents/{document}/read`, `Workspace::read_again`.
 
 ### Changed
 
@@ -53,6 +56,11 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 - A document at which the program ended three times while reading it is not read again at the next start.
 - A page that cannot be drawn stays unread; the other pages of the document are read.
 - Improving a long PDF holds one page in memory, not all of them.
+- OCR of a long scan no longer takes more memory with every page, about 10 MB for each line of a new width: a server of
+  2 GiB refused scans from 5 pages on. The text is the same as before.
+- A file is in memory once while it is read, not twice.
+- A file for which there was too little memory is no longer reported as damaged, nor one that the reader does not get
+  through (`ExtractError::Memory`).
 - Suggestions no longer stop with a crash at a text whose amounts are written with digits of other scripts (`12,٥0 €`):
   dates and amounts are read from the digits 0 to 9 only.
 
