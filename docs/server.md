@@ -186,7 +186,8 @@ everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cann
   `RollingUpdate`, starts the new pod while the old one still has the database, and waits for one that cannot start. Give
   the old one time to end: it answers what was asked for up to 30 seconds and finishes its work in the background, so
   `terminationGracePeriodSeconds: 90` rather than the default of 30. A server that ends by itself gives the database free
-  at once; after one that was killed the next waits up to a minute.
+  at once; after one that was killed the next waits up to a minute. A server that was replaced without noticing – its
+  machine slept – writes nothing more: the database refuses it, and it stops.
 - **Watched folders, invitations, joining a space, other sources of templates** belong to a device and are not there.
 - **Apps** reach a server's spaces later; until then they are used in the browser.
 - **Many who write at once** wait for each other: an organisation does one thing at a time. A change to a document or a

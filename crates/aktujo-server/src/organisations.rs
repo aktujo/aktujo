@@ -13,7 +13,7 @@ use aktujo_service::{AppError, FileKeys, KeyStore, Reader, SpaceId, Syncer, Work
 use kernoid_accounts::Identity;
 use kernoid_blob::objects::FolderObjects;
 use kernoid_crypt::seal::Key;
-use kernoid_db::{Db, Object, op::is};
+use kernoid_db::{Adapter, Db, Object, op::is, postgres::PostgresDb};
 use kernoid_platform::privacy::kernoid_privacy::holder::Subject;
 use kernoid_relay::{
     Founder, Relay,
@@ -22,9 +22,10 @@ use kernoid_relay::{
 use kernoid_server::stores::Stores;
 use kernoid_spaces::transport::Transport;
 use tokio::runtime::Handle;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{Result, ServerError, Settings, guests, signing_in::is_active, tables};
+use crate::{Result, ServerError, Settings, guests, lease::Lease, signing_in::is_active, tables};
 
 /// The scheme of aktujo's spaces at a relay, and the path below which it is reached.
 const SCHEME: &str = "aktujo";
@@ -88,22 +89,33 @@ impl Organisation {
 /// What the organisations stand on.
 #[derive(Debug, Clone)]
 pub(crate) enum Ground {
-    /// kernoid's stores, with its accounts.
-    Kernoid(Box<Stores>, Identity),
+    /// kernoid's stores, with its accounts, and the same database as aktujo writes it.
+    Kernoid(Box<Stores>, Identity, Db),
     /// A folder; the accounts are elsewhere.
     Folder(Db, Arc<FolderObjects>),
 }
 
 impl Ground {
-    pub(crate) fn kernoid(stores: Stores) -> Self {
+    /// Takes the database for this process: what aktujo writes in it from here on, only this process writes.
+    pub(crate) async fn kernoid(stores: Stores, shutdown: CancellationToken) -> Result<(Self, Lease)> {
         let identity = stores.identity();
-        Ground::Kernoid(Box::new(stores), identity)
+        let (db, lease) = held(Arc::new(PostgresDb::new(stores.db.clone())), shutdown).await?;
+        Ok((Ground::Kernoid(Box::new(stores), identity, db), lease))
+    }
+
+    /// The same for a folder.
+    pub(crate) async fn folder(
+        adapter: Arc<dyn Adapter>,
+        objects: Arc<FolderObjects>,
+        shutdown: CancellationToken,
+    ) -> Result<(Self, Lease)> {
+        let (db, lease) = held(adapter, shutdown).await?;
+        Ok((Ground::Folder(db, objects), lease))
     }
 
     pub(crate) fn db(&self) -> Db {
         match self {
-            Ground::Kernoid(stores, _) => stores.db.clone().into(),
-            Ground::Folder(db, _) => db.clone(),
+            Ground::Kernoid(_, _, db) | Ground::Folder(db, _) => db.clone(),
         }
     }
 
@@ -111,12 +123,21 @@ impl Ground {
     pub(crate) fn relay(&self, founder: Founder) -> Relay {
         let (schemes, founders) = ([SCHEME.to_owned()], Arc::new(OnlyInProcess(founder)));
         match self {
-            Ground::Kernoid(stores, _) => Relay::new(stores.db.clone(), stores.blobs.clone(), &schemes, None, founders),
+            // On kernoid's own pool, which is not fenced: this relay is made for several processes, and refuses what does
+            // not follow on what it has.
+            Ground::Kernoid(stores, ..) => {
+                Relay::new(stores.db.clone(), stores.blobs.clone(), &schemes, None, founders)
+            }
             Ground::Folder(db, objects) => {
                 Relay::alone(db.clone(), &schemes, None, founders).with_blobs(objects.clone())
             }
         }
     }
+}
+
+async fn held(adapter: Arc<dyn Adapter>, shutdown: CancellationToken) -> Result<(Db, Lease)> {
+    let lease = Lease::take(Db::new(adapter.clone()), shutdown).await?;
+    Ok((lease.fence(adapter), lease))
 }
 
 /// The organisations that are open, and what is needed to open one.
@@ -195,7 +216,7 @@ impl Organisations {
         let Some(tenant) = tenant.parse::<Uuid>().ok().filter(|id| id.to_string() == tenant) else { return Ok(None) };
         let found = self.db.find(tables::organisations().by("tenant").when(is("tenant", tenant))).await?;
         let Some(row) = found.into_iter().next() else { return Ok(None) };
-        if let Ground::Kernoid(_, identity) = &self.ground
+        if let Ground::Kernoid(_, identity, _) = &self.ground
             && !is_active(identity, tenant).await?
         {
             return Ok(None);
@@ -236,7 +257,7 @@ impl Organisations {
             return Ok(Founder { tenant: row.get("tenant")?, account: row.get("founder")? });
         }
         let (tenant, account) = match &self.ground {
-            Ground::Kernoid(_, identity) => {
+            Ground::Kernoid(_, identity, _) => {
                 let tenant = name.parse().map_err(|_| ServerError::Node(format!("{name:?} is no tenant")))?;
                 (tenant, identity.add_service(tenant, SERVICE, SERVICE).await?)
             }

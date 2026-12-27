@@ -57,7 +57,7 @@ pub(crate) struct Front {
 }
 
 /// The folder with every table made, and where the large originals are.
-pub(crate) async fn open(folder: &Path) -> Result<(Db, Arc<FolderObjects>)> {
+pub(crate) async fn open(folder: &Path) -> Result<(SqliteDb, Arc<FolderObjects>)> {
     let failed = |error: &dyn std::fmt::Display| ServerError::Folder(folder.display().to_string(), error.to_string());
     let made = folder.to_owned();
     let objects = tokio::task::spawn_blocking(move || {
@@ -67,13 +67,14 @@ pub(crate) async fn open(folder: &Path) -> Result<(Db, Arc<FolderObjects>)> {
         FolderObjects::open(&made.join(ORIGINALS)).map_err(std::io::Error::other)
     });
     let objects = objects.await?.map_err(|error| failed(&error))?;
-    let db: Db = SqliteDb::open(folder.join(FILE)).await.map_err(|error| failed(&error))?.into();
+    let sqlite = SqliteDb::open(folder.join(FILE)).await.map_err(|error| failed(&error))?;
+    let db = Db::from(sqlite.clone());
     kernoid_relay::migrate(&db).await?;
     kernoid_relay::node::migrate(&db).await?;
     limits::migrate(&db).await.map_err(|error| failed(&error))?;
     sessions::migrate(&db).await?;
     db.migrate(tables::part()).await?;
-    Ok((db, Arc::new(objects)))
+    Ok((sqlite, Arc::new(objects)))
 }
 
 impl Front {

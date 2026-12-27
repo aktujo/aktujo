@@ -167,7 +167,12 @@ leave the server – take its streams to devices and a relay – but what the se
 - **One binary, one container**: the server, the web app, the relay its spaces are kept at, the background work
   (reading, rules, keys due, renewals, lock and retention rules).
 - **One process for a database** at first: a node's state is in the memory of its process. The process holds a lease in
-  the database and renews it; a second one waits for its end a little over a minute, then refuses to start. The originals are in a folder of the same machine, or in S3.
+  the database and renews it; a second one waits for its end a little over a minute, then refuses to start. Whatever
+  aktujo and its nodes write is committed only together with a look at the lease: a process that slept, or was cut off,
+  while another took over is refused at its first write, and stops. With `[kernoid]` two things are outside of that: the
+  relay in the same process, which refuses a record that does not follow on what it has, and the files of originals. What
+  such a process holds in memory it may still show until it notices. The originals are in a folder of the same machine,
+  or in S3.
 - **Several processes** on one PostgreSQL and one object store come later, with a document of their own, like a
   Kubernetes operator.
 - **The server's key** – under which its nodes seal their seeds, the keys of streams and the events – is a secret mounted

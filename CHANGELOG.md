@@ -39,6 +39,9 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 ### Changed
 
 - `aktujo_server::ServerError` has `NotAdded`, and `aktujo_api::StatusView` has `may_found`.
+- A server that lost its database to another process, because it slept or was cut off, is refused at its next write to
+  aktujo's tables and its spaces, however late that is, and stops. Every change to the database now also looks at the
+  server's lease, in the same transaction.
 - A server checks a new record of a space's roster once and goes on from there, instead of reading and checking all of the
   roster again after every person added or removed.
 - `serde` 1.0.230, as 1.0.229 was yanked.

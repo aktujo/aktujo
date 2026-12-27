@@ -54,6 +54,15 @@ impl Place {
         admin.close().await.unwrap();
     }
 
+    /// A statement in the server's database, past the server.
+    pub async fn execute(&self, statement: &str) -> u64 {
+        let (server, _) = self.postgres.rsplit_once('/').unwrap();
+        let mut owner = PgConnection::connect(&format!("{server}/{}", self.database)).await.unwrap();
+        let done = sqlx::query(AssertSqlSafe(statement.to_owned())).execute(&mut owner).await.unwrap();
+        owner.close().await.unwrap();
+        done.rows_affected()
+    }
+
     pub fn settings(&self) -> Settings {
         let (server, _) = self.postgres.rsplit_once('/').unwrap();
         let host = server.rsplit(['@', '/']).next().unwrap();

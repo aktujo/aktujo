@@ -11,6 +11,7 @@
 
 mod api;
 mod caller;
+mod fence;
 mod guests;
 mod holder;
 mod lease;
@@ -147,21 +148,21 @@ impl Server {
     pub async fn start_with(settings: Settings, program: Program, shutdown: CancellationToken) -> Result<Self> {
         program.check(&settings)?;
         let Program { tables, jobs, holders, reader, home, in_process: _, without_own_spaces } = program;
-        let ground = match &settings.accounts {
-            Accounts::Kernoid(config) => Ground::kernoid(prepare(config, &tables).await?),
+        let (ground, lease) = match &settings.accounts {
+            Accounts::Kernoid(config) => Ground::kernoid(prepare(config, &tables).await?, shutdown.clone()).await?,
             Accounts::Provider(provided) => {
-                let (db, objects) = provider::open(&provided.data).await?;
+                let (sqlite, objects) = provider::open(&provided.data).await?;
                 for part in tables {
-                    db.migrate(part).await?;
+                    kernoid_db::Db::from(sqlite.clone()).migrate(part).await?;
                 }
-                Ground::Folder(db, objects)
+                Ground::folder(Arc::new(sqlite), objects, shutdown.clone()).await?
             }
         };
-        let lease = Arc::new(lease::Lease::take(ground.db(), shutdown.clone()).await?);
+        let lease = Arc::new(lease);
         let started = async {
             let organisations = Arc::new(Organisations::new(&settings, ground.clone(), reader).await?);
             let front = match (&settings.accounts, &ground) {
-                (Accounts::Kernoid(config), Ground::Kernoid(_, identity)) => {
+                (Accounts::Kernoid(config), Ground::Kernoid(_, identity, _)) => {
                     // Whoever was erased since the backup that was restored is erased again in there: the
                     // organisations are there before.
                     let holder = holder::Accounts { organisations: organisations.clone(), identity: identity.clone() };
