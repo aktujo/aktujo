@@ -76,14 +76,17 @@ jobs:
       - name: Rust toolchain from rust-toolchain.toml
         run: rustup toolchain install && rustup target add ${{ matrix.target }}
       # Compilers write the paths of source files into a program, OpenSSL where it was built, and the home directory of a
-      # Mac of our own names a person: it gets another name, and the build a folder outside of it.
+      # Mac of our own names a person: the crates and the build lie outside of it, the checkout gets another name. Not with
+      # CFLAGS: OpenSSL writes those into the program, too.
       - name: No home directory in the programs
         if: runner.os == 'macOS'
         run: |
+          outside=$(mktemp -d /private/tmp/aktujo-build.XXXXXX)
           {
+            echo "OUTSIDE=$outside"
+            echo "CARGO_HOME=$outside/cargo"
+            echo "CARGO_TARGET_DIR=$outside/target"
             echo "RUSTFLAGS=$RUSTFLAGS --remap-path-prefix=$HOME=/home"
-            echo "CFLAGS=-ffile-prefix-map=$HOME=/home"
-            echo "CARGO_TARGET_DIR=$(mktemp -d /private/tmp/aktujo-build.XXXXXX)"
           } >> "$GITHUB_ENV"
       - name: Build aktujo and aktujo-minimal
         run: |
@@ -101,7 +104,12 @@ jobs:
       - name: No home directory is left in them
         if: runner.os == 'macOS'
         run: |
-          if left=$(grep -rlaF "$HOME/" out); then echo "::error::these name the home directory: $left"; exit 1; fi
+          if left=$(LC_ALL=C grep -rlaF "$HOME" out); then echo "::error::these name the home directory: $left"; exit 1; fi
+          # The account by itself, as a word; GitHub's is called `runner`, which says nothing and is in many programs.
+          account=$(id -un)
+          if [ "$account" != runner ] && left=$(LC_ALL=C grep -rlawF "$account" out); then
+            echo "::error::these name the account: $left"; exit 1
+          fi
       - name: Pack, with the licence and README
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -127,5 +135,5 @@ jobs:
             pack/*.tar.gz
             pack/*.zip
       # A Mac of our own keeps what a job leaves.
-      - if: always() && runner.os == 'macOS' && env.CARGO_TARGET_DIR != ''
-        run: rm -rf "$CARGO_TARGET_DIR"
+      - if: always() && runner.os == 'macOS' && env.OUTSIDE != ''
+        run: rm -rf "$OUTSIDE"
