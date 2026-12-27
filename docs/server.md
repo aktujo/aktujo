@@ -166,7 +166,12 @@ everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cann
 
 ## What it does not do yet
 
-- **One server process** for a database: a second one refuses to start.
+- **One server process** for a database: a second one waits a little over a minute for the first to end, then refuses to
+  start. On Kubernetes that is a Deployment with `replicas: 1` and `strategy: {type: Recreate}` – the default,
+  `RollingUpdate`, starts the new pod while the old one still has the database, and waits for one that cannot start. Give
+  the old one time to end: it answers what was asked for up to 30 seconds and finishes its work in the background, so
+  `terminationGracePeriodSeconds: 90` rather than the default of 30. A server that ends by itself gives the database free
+  at once; after one that was killed the next waits up to a minute.
 - **Watched folders, invitations, joining a space, other sources of templates** belong to a device and are not there.
 - **Apps** reach a server's spaces later; until then they are used in the browser.
 - **Many who write at once** wait for each other: an organisation does one thing at a time. A change to a document or a

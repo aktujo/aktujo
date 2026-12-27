@@ -63,11 +63,11 @@ struct Held {
 }
 
 impl Held {
-    /// After records were written – or, without them, were not: the roster with them, each checked as it is applied, so
-    /// that not all those before are read and checked again. If the write failed or one does not follow, none is held.
-    fn follow(&mut self, written: Option<&[RosterRecord]>) {
+    /// After records were written: the roster with them, each checked as it is applied, so that not all those before are
+    /// read and checked again. If one does not follow what is held, none is held.
+    fn follow(&mut self, written: &[RosterRecord]) {
         let Some((domain, mut roster)) = self.roster.take() else { return };
-        if written.is_some_and(|written| written.iter().all(|record| roster.apply(record.clone()).is_ok())) {
+        if written.iter().all(|record| roster.apply(record.clone()).is_ok()) {
             self.roster = Some((domain, roster));
         }
     }
@@ -81,6 +81,13 @@ impl Server {
     fn held<T>(&self, space: &SpaceId, with: impl FnOnce(&mut Held) -> T) -> T {
         let mut held = self.held.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         with(held.entry(space.clone()).or_default())
+    }
+
+    /// Forgets all that is held of a space. A record that was not taken may mean that another process wrote here,
+    /// although only one is to ([`Server`]): then its events are not held either, nor what it did to the streams.
+    fn forget(&self, space: &SpaceId) {
+        self.events().retain(|(of, _), _| of != space);
+        self.held(space, |held| *held = Held::default());
     }
 
     /// The streams of a space, read if they are not held.
@@ -221,8 +228,10 @@ impl StreamBackend for Kept {
         self.note_all(&record.space);
         let added = self.spaces_mut().add_roster_record(domain, record);
         if let Some(server) = &self.server {
-            let written = added.is_ok().then_some(std::slice::from_ref(record));
-            server.held(&record.space, |held| held.follow(written));
+            match &added {
+                Ok(()) => server.held(&record.space, |held| held.follow(std::slice::from_ref(record))),
+                Err(_) => server.forget(&record.space),
+            }
         }
         added
     }
@@ -237,12 +246,15 @@ impl StreamBackend for Kept {
         self.note_all(space);
         let added = self.spaces_mut().add_roster_records(domain, space, records, due);
         if let Some(server) = &self.server {
-            server.held(space, |held| {
-                // A synchronisation writes none if there is nothing new.
-                held.follow(added.is_ok().then_some(records));
-                // With `due`, its streams changed as well.
-                held.streams = None;
-            });
+            match &added {
+                Ok(()) => server.held(space, |held| {
+                    // A synchronisation writes none if there is nothing new.
+                    held.follow(records);
+                    // With `due`, its streams changed as well.
+                    held.streams = None;
+                }),
+                Err(_) => server.forget(space),
+            }
         }
         added
     }
