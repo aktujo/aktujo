@@ -130,7 +130,7 @@ impl Server {
     /// As [`start`](Self::start), with what the `program` built on this server gives.
     pub async fn start_with(settings: Settings, program: Program, shutdown: CancellationToken) -> Result<Self> {
         program.check(&settings)?;
-        let Program { tables, jobs, holders, reader, home } = program;
+        let Program { tables, jobs, holders, reader, home, in_process: _ } = program;
         let ground = match &settings.accounts {
             Accounts::Kernoid(config) => Ground::kernoid(prepare(config, &tables).await?),
             Accounts::Provider(provided) => {
@@ -280,8 +280,9 @@ pub async fn run_with(
         told.cancel();
     });
     let url = format!("{}{}", settings.public_url, program.home.as_deref().unwrap_or(HOME));
-    if !aktujo_service::works_apart() {
-        tracing::warn!("files are read in the server's own process: call aktujo_service::work_apart() first in main");
+    if let Some((memory, needs)) = aktujo_service::short_of_memory() {
+        let [memory, needs] = [memory, needs].map(|bytes| bytes >> 20);
+        tracing::warn!("{memory} MiB of memory are little to read files with; the server should have {needs} MiB");
     }
     let server = Server::start_with(settings, program, shutdown).await?;
     let (quick, transfers) = routes(&server);

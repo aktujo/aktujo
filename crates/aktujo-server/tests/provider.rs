@@ -143,7 +143,7 @@ struct Browser<'a> {
 
 impl Running {
     async fn start(settings: Settings, provider: &Provider) -> Running {
-        let server = Server::start(settings, CancellationToken::new()).await.unwrap();
+        let server = Server::start_with(settings, Program::new().in_process(), CancellationToken::new()).await.unwrap();
         Running { app: server.router(), server, provider: provider.clone(), home: "/aktujo/" }
     }
 
@@ -355,12 +355,16 @@ async fn a_program_built_on_it() {
     let (folder, provider) = (folder(), Provider::start().await);
     let settings = || settings(&folder, &provider, r#"role = "archivist""#);
 
+    // Files are not read where the server runs unless the program says so.
+    let refused = Server::start_with(settings(), Program::new(), CancellationToken::new()).await;
+    assert!(matches!(refused, Err(ServerError::Program(_))));
     // Nobody would run its jobs, or ask what it keeps of someone.
-    let jobs = Program::new().jobs(|_| Default::default());
+    let jobs = Program::new().in_process().jobs(|_| Default::default());
     let refused = Server::start_with(settings(), jobs, CancellationToken::new()).await;
     assert!(matches!(refused, Err(ServerError::Program(_))));
     for home in ["/", "//evil.example/"] {
-        let refused = Server::start_with(settings(), Program::new().web_app(home), CancellationToken::new()).await;
+        let refused =
+            Server::start_with(settings(), Program::new().in_process().web_app(home), CancellationToken::new()).await;
         assert!(matches!(refused, Err(ServerError::Program(_))), "{home}");
     }
 
@@ -368,7 +372,7 @@ async fn a_program_built_on_it() {
         kernoid_db::Collection::new("music_notes").field(kernoid_db::Field::text("note").max(100)).key(&["note"]);
     let tables = kernoid_db::Part::declare("music", vec![vec![kernoid_db::Step::Create(notes)]]).unwrap();
     let tables: &'static kernoid_db::Part = Box::leak(Box::new(tables));
-    let program = Program::new().tables(tables).web_app("/music/");
+    let program = Program::new().in_process().tables(tables).web_app("/music/");
     let server = Server::start_with(settings(), program, CancellationToken::new()).await.unwrap();
     let db = server.organisations().db();
     db.insert(tables.of("music_notes"), kernoid_db::Object::new().set("note", "g")).await.unwrap();

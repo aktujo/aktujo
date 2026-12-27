@@ -3,7 +3,7 @@
 
 mod common;
 
-use aktujo_server::{First, Server, ServerError, set_up};
+use aktujo_server::{First, Program, Server, ServerError, set_up};
 use aktujo_service::NewFile;
 use axum::http::StatusCode;
 use common::{Place, blocking};
@@ -60,8 +60,10 @@ async fn organisations_are_apart_and_there_after_a_restart() {
 
     // A second process is not let in while this one works.
     let settings = place.settings();
-    let other =
-        tokio::time::timeout(std::time::Duration::from_secs(3), Server::start(settings, CancellationToken::new()));
+    let other = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        Server::start_with(settings, Program::new().in_process(), CancellationToken::new()),
+    );
     assert!(other.await.is_err(), "it waits");
     drop((first, second));
     running.server.stop().await.unwrap();
@@ -80,6 +82,9 @@ async fn organisations_are_apart_and_there_after_a_restart() {
 
     // Without the server's key nothing opens; no new one is made in its place.
     std::fs::rename(place.folder.join("key"), place.folder.join("lost")).unwrap();
-    assert!(matches!(Server::start(place.settings(), CancellationToken::new()).await, Err(ServerError::Key(_))));
+    assert!(matches!(
+        Server::start_with(place.settings(), Program::new().in_process(), CancellationToken::new()).await,
+        Err(ServerError::Key(_))
+    ));
     place.remove().await;
 }

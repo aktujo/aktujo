@@ -25,12 +25,16 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ### Added
 
-- `aktujo_service::work_apart()`, to be called first in `main` by programs built on `aktujo-service` or `aktujo-server`
-  – without it, they read files in their own process as before.
+- `aktujo_service::work_apart()`, to be called first in `main` by programs built on `aktujo-service` or `aktujo-server`.
+- A document that takes long to read is read after the others, which no longer wait for it.
+- The memory for reading and drawing follows that of the machine or the container (Linux); a server says at its start if there is
+  too little.
 - `aktujo_scan::improve_files` improves long documents one page at a time; `Pure::extract_with` tells after each page.
 
 ### Upgrading
 
+- Without `aktujo_service::work_apart()` first in `main`, `Reader::builtin()` is an error and `aktujo-server` does not start.
+  Tests say `Reader::in_process()` and `Program::in_process()`.
 - `aktujo_scan::render` returns a `Result`; `ScanError` has `TooLarge`, and `AppError` has `Busy` (the API answers `503`).
 
 ### Fixed

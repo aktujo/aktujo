@@ -211,10 +211,15 @@ fn main() {
 ```
 
 `aktujo-service` then starts the program once more for each file it reads or draws. That process gets the file and
-nothing else, not even the environment. It ends when it takes more than 2 GiB, when a page takes more than five minutes to
-read or one to draw, and after an hour of reading or ten minutes of drawing in all. The document counts as one that could
-not be read, and is not tried again. At most half as many such processes run at once as there are processor cores, up to
-four that read and four that draw.
+nothing else, not even the environment. It ends when it takes more than its share of the memory – at most 2 GiB, less on a
+small machine or in a container ([how much](server.md#files-that-harm)) –, when a page takes more than five minutes to read
+or one to draw, and after half an hour of reading or ten minutes of drawing in all. The document counts as one that could
+not be read, and is not tried again. A document that is not read within 20 seconds is put behind the others and read in a
+place of its own, one at a time.
+
+It cannot be forgotten where it matters: without the call `Reader::builtin()` is an error and `aktujo-server` does not
+start. A test, whose `main` is not yours, says that it does without: `Reader::in_process()`, `Program::in_process()`. Reading
+with `Reader::text_layer()` and drawing (`page_png` and what else is in `improving`) work in your own process without it.
 
 Where that does not go, a file made for it can still end your program or keep one of its threads busy:
 

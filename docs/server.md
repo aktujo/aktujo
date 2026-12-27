@@ -124,11 +124,33 @@ within an hour close it to further tries – for a quarter of an hour at first, 
 
 ## Files that harm
 
-Each file is read and drawn in a process of its own, with at most 2 GiB of memory, five minutes to read a page and one to
-draw it; a file that takes more is one that could not be read, and the server goes on. Up to four such processes read and
-four draw at the same time, at most half as many as the machine has cores each: leave memory for them beside the server's
-own. If a container has less, the system ends such a process before the server – unless it is told to end the whole
-container (on Kubernetes the default with cgroups v2, `singleProcessOOMKill`). Tested on macOS; on Linux OPEN.
+Each file is read and drawn in a process of its own, with limits for memory and time; a file that takes more is one that
+could not be read, and the server goes on. Reading may take five minutes a page and half an hour in all, drawing a page
+one minute. What is not read within 20 seconds is put behind the other files and read beside them, one at a time in the
+whole server, so that it holds up nobody else.
+
+**Give the server 4 GiB of memory, at least 2 GiB** – PostgreSQL not counted. The processes share three quarters of the
+memory of the machine, or of the container or systemd service (`MemoryMax=`) on Linux with control groups of version 2;
+the last quarter is the server's. As many read and as many draw at once as there is 1 GiB for each, at most half the
+number of processor cores and at most four; one more reads what takes long. Each may take up to 2 GiB:
+
+| Memory | Processor cores | Processes at once | Memory for each |
+|---|---|---|---|
+| 2 GiB | any | 1 reads, 1 draws, 1 reads what takes long | 512 MiB |
+| 4 GiB | any | the same | 1 GiB |
+| 8 GiB | 4 or more | 2, 2 and 1 | 1.2 GiB |
+| 24 GiB | 8 or more | 4, 4 and 1 | 2 GiB |
+
+So all of them together do not use up a container, which matters where it would be ended as a whole: Kubernetes does
+that by default with control groups of version 2. With less than 2 GiB each still gets 512 MiB, since ordinary scans
+need it; the server then says at its start that there is too little, and a file made for it can end the container. That
+is also so if other programs share the container's memory, and with control groups of version 1, whose limits aktujo
+does not see. A large sheet needs more: A0 at 600 dpi some 600 MB, so 4 GiB for the server.
+
+The program starts itself again for each file (`/proc/self/exe`), and needs nothing else for it: no shell, no folder to
+write to, no rights. Tested on Linux (ARM64) in a container with nothing but the program and its libraries, as a user
+without rights, on a file system that can only be read, with 2 and 4 GiB and `memory.oom.group`; not on Kubernetes
+itself (OPEN).
 
 ## Backups
 

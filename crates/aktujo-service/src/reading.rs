@@ -11,7 +11,11 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    sync::{Arc, Mutex, MutexGuard, mpsc},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
 };
 
@@ -22,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AppError, DocumentId, Sha256Hash, SpaceId, StreamId, Workspace,
-    apart::{Failed, Request, ask, works_apart},
+    apart::{Failed, Request, ask_until, works_apart},
     courier, fetching,
 };
 
@@ -144,9 +148,19 @@ impl Reader {
     }
 
     /// The reader of this build: the backend `pure` with the models built in, if the build has OCR, and the rules
-    /// of the kinds of each space. It reads in a process of its own for each file if the program called
-    /// [`work_apart`](crate::work_apart) before.
+    /// of the kinds of each space. It reads in a process of its own for each file, so the program has to call
+    /// [`work_apart`](crate::work_apart) before; it is an error if it did not.
     pub fn builtin() -> Result<Self, AppError> {
+        if !works_apart() {
+            return Err(AppError::Reading("the program has to call aktujo_service::work_apart() first in main".into()));
+        }
+        Reader::in_process()
+    }
+
+    /// The same for a program that cannot start itself again, as in tests or on iOS: without
+    /// [`work_apart`](crate::work_apart) it reads where the program runs, and **a file made for it can take the
+    /// program down**.
+    pub fn in_process() -> Result<Self, AppError> {
         Reader::of(cfg!(feature = "ocr")).map_err(AppError::Reading)
     }
 
@@ -180,24 +194,31 @@ impl Reader {
 
     /// Reads a job – the slow part, outside the workspace.
     pub fn read(&self, job: &Job) -> Result<Extraction, String> {
-        self.try_read(job).unwrap_or_else(|e| Err(e.to_string()))
+        let going = AtomicBool::new(false);
+        let read = match self.try_read(job, false, &going) {
+            Err(Failed::Slow) => self.try_read(job, true, &going),
+            read => read,
+        };
+        read.map_err(|failed| match failed {
+            Failed::File(why) => why,
+            failed => AppError::from(failed).to_string(),
+        })
     }
 
-    /// As [`read`](Self::read); an error where it could not be tried and is worth trying again.
-    fn try_read(&self, job: &Job) -> Result<Result<Extraction, String>, AppError> {
+    /// As [`read`](Self::read), only what is done soon or all of it (`patient`), and given up when `stop` is set.
+    fn try_read(&self, job: &Job, patient: bool, stop: &AtomicBool) -> Result<Extraction, Failed> {
         match &self.reads {
             Reads::Here(extractor) => {
                 let read = || extractor.extract(&job.bytes, &job.media_type, &self.options);
                 let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read));
-                Ok(read.map_or_else(|_| Err("the file cannot be read".into()), |read| read.map_err(|e| e.to_string())))
+                let read =
+                    read.map_or_else(|_| Err("the file cannot be read".into()), |r| r.map_err(|e| e.to_string()));
+                read.map_err(Failed::File)
             }
             Reads::Apart { ocr } => {
-                let request = Request::Read { media_type: job.media_type.clone(), ocr: *ocr };
-                match ask(&request, &[&job.bytes]) {
-                    Ok(answer) => Ok(serde_json::from_slice(&answer).map_err(|e| e.to_string())),
-                    Err(Failed::File(why)) => Ok(Err(why)),
-                    Err(failed) => Err(failed.into()),
-                }
+                let request = Request::Read { media_type: job.media_type.clone(), ocr: *ocr, patient };
+                let answer = ask_until(&request, &[&job.bytes], stop)?;
+                serde_json::from_slice(&answer).map_err(|e| Failed::File(e.to_string()))
             }
         }
     }
@@ -231,7 +252,7 @@ impl Workspace {
     /// Where a document is in reading, as a reader of this build sees it.
     pub fn read_state(&self, space: &SpaceId, id: &DocumentId) -> Result<ReadState, AppError> {
         let document = self.document(space, id)?;
-        if self.reading.as_ref().is_some_and(|(s, d)| s == space && d == id) {
+        if self.reading.contains(&(space.clone(), id.clone())) {
             return Ok(ReadState::Reading);
         }
         Ok(match &document.current().read {
@@ -293,7 +314,7 @@ impl Workspace {
             }
             self.streams.store().set_setting(None, ATTEMPT, &format!("{} {}", job.version, before + 1))?;
         }
-        self.reading = Some((job.space.clone(), job.document.clone()));
+        self.reading.insert((job.space.clone(), job.document.clone()));
         Ok(Some(job))
     }
 
@@ -305,7 +326,7 @@ impl Workspace {
         result: Result<Extraction, String>,
         reader: &Reader,
     ) -> Result<(), AppError> {
-        self.reading = None;
+        self.reading.remove(&(job.space.clone(), job.document.clone()));
         let Some(stream) = self.stream_of_reading(&job)? else { return Ok(()) };
         let text = match &result {
             Ok(extraction) => Some(self.keep_original(&job.space, &stream, &text_bytes(extraction))?),
@@ -441,9 +462,23 @@ fn text_bytes(extraction: &Extraction) -> Vec<u8> {
     serde_json::to_vec(&stored).expect("text as JSON")
 }
 
-/// Reads every version that waits, one after the other. The workspace is locked only between them, and not while a file
-/// is fetched from the relay of a server or a text brought there. Returns how many were read.
+/// Reads every version that waits, one after the other – those that take long after the others. The workspace is locked
+/// only between them, and not while a file is fetched from the relay of a server or a text brought there. Returns how
+/// many were read.
 pub fn read_all(workspace: &Mutex<Workspace>, reader: &Reader) -> Result<usize, AppError> {
+    let going = AtomicBool::new(false);
+    Ok(read_waiting(workspace, reader, false, &going, || {})? + read_waiting(workspace, reader, true, &going, || {})?)
+}
+
+/// Reads every version that waits: those that are done soon – of one that is not, `found_long` hears –, or those that
+/// were not (`long`).
+fn read_waiting(
+    workspace: &Mutex<Workspace>,
+    reader: &Reader,
+    long: bool,
+    stop: &AtomicBool,
+    found_long: impl Fn(),
+) -> Result<usize, AppError> {
     let lock = || workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let ocr = reader.ocr();
     let apart = matches!(reader.reads, Reads::Apart { .. });
@@ -451,10 +486,15 @@ pub fn read_all(workspace: &Mutex<Workspace>, reader: &Reader) -> Result<usize, 
     // Not here and the relay out of reach: another time.
     let mut missing = BTreeSet::new();
     loop {
-        let waiting = lock().waiting_to_read(ocr);
-        let Some((space, id, original)) = waiting.into_iter().find(|(_, _, o)| !missing.contains(&o.hash)) else {
+        if stop.load(Ordering::Relaxed) {
             return Ok(count);
+        }
+        let next = {
+            let workspace = lock();
+            let mut waiting = workspace.waiting_to_read(ocr).into_iter();
+            waiting.find(|(_, _, o)| !missing.contains(&o.hash) && workspace.long.contains(&o.hash) == long)
         };
+        let Some((space, id, original)) = next else { return Ok(count) };
         let hash = original.hash;
         let Some(bytes) = fetching(lock, |w| w.original_bytes(&hash)).ok().flatten() else {
             missing.insert(hash);
@@ -462,13 +502,22 @@ pub fn read_all(workspace: &Mutex<Workspace>, reader: &Reader) -> Result<usize, 
         };
         let job = lock().begin_reading(space, id, original, bytes, ocr, apart)?;
         let Some(job) = job else { continue };
-        let result = reader.try_read(&job);
+        let result = reader.try_read(&job, long, stop);
         let stream = {
             let mut workspace = lock();
-            workspace.reading = None;
+            workspace.reading.remove(&(job.space.clone(), job.document.clone()));
+            if matches!(result, Err(Failed::Slow)) {
+                workspace.long.insert(job.version);
+                found_long();
+                continue;
+            }
             workspace.stream_of_reading(&job)?
         };
-        let result = result?;
+        let result = match result {
+            Ok(extraction) => Ok(extraction),
+            Err(Failed::File(why)) => Err(why),
+            Err(failed) => return Err(failed.into()),
+        };
         let Some(stream) = stream else { continue };
         let sealed = match &result {
             Ok(extraction) => {
@@ -529,12 +578,14 @@ fn fetch_texts(workspace: &Mutex<Workspace>, missing: &mut BTreeSet<Sha256Hash>)
 }
 
 /// Reading on a thread of its own: it reads what waits when it starts and whenever it is woken – after adding, after
-/// a sync. It stops when dropped, after the document it is reading.
+/// a sync. What takes long is read on another, so that the others need not wait for it. It stops when dropped, where
+/// files are read apart in the middle of one, otherwise after it.
 #[derive(Debug)]
 pub struct Worker {
     wake: Option<mpsc::Sender<()>>,
-    thread: Option<thread::JoinHandle<()>>,
+    threads: Vec<thread::JoinHandle<()>>,
     problem: Arc<Mutex<Option<String>>>,
+    stop: Arc<AtomicBool>,
 }
 
 impl Worker {
@@ -542,15 +593,33 @@ impl Worker {
     pub fn start(workspace: Arc<Mutex<Workspace>>, reader: impl Into<Arc<Reader>>) -> Self {
         let reader = reader.into();
         let (wake, woken) = mpsc::channel::<()>();
+        let (wake_long, woken_long) = mpsc::channel::<()>();
         let problem = Arc::new(Mutex::new(None));
-        let seen = problem.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let long = {
+            let (workspace, reader, stop) = (workspace.clone(), reader.clone(), stop.clone());
+            move || {
+                while woken_long.recv().is_ok() {
+                    while woken_long.try_recv().is_ok() {}
+                    // What stops it – no process to be had, the storage away – stops the other, too, which says so; and
+                    // it is woken again with it.
+                    let _ = read_waiting(&workspace, &reader, true, &stop, || {});
+                }
+            }
+        };
+        let long = thread::Builder::new().name("aktujo-reading-long".into()).spawn(long).expect("a thread starts");
+        let (seen, stopped) = (problem.clone(), stop.clone());
         let thread = thread::Builder::new()
             .name("aktujo-reading".into())
             .spawn(move || {
                 let mut missing = BTreeSet::new();
+                let read_long = || {
+                    let _ = wake_long.send(());
+                };
                 loop {
                     fetch_texts(&workspace, &mut missing);
-                    let result = read_all(&workspace, &reader);
+                    read_long();
+                    let result = read_waiting(&workspace, &reader, false, &stopped, read_long);
                     *seen.lock().expect("not poisoned") = result.err().map(|e| e.to_string());
                     if woken.recv().is_err() {
                         return;
@@ -559,7 +628,7 @@ impl Worker {
                 }
             })
             .expect("a thread starts");
-        Worker { wake: Some(wake), thread: Some(thread), problem }
+        Worker { wake: Some(wake), threads: vec![thread, long], problem, stop }
     }
 
     /// Reads what waits now.
@@ -577,8 +646,9 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
         self.wake = None;
-        if let Some(thread) = self.thread.take() {
+        for thread in self.threads.drain(..) {
             let _ = thread.join();
         }
     }
@@ -736,7 +806,8 @@ mod tests {
         // A reader with OCR reads both again: the page without text and the one that failed.
         #[cfg(feature = "ocr")]
         {
-            let reader = Reader::builtin().unwrap();
+            assert!(matches!(Reader::builtin(), Err(AppError::Reading(_))), "nobody called work_apart");
+            let reader = Reader::in_process().unwrap();
             assert!(reader.ocr());
             assert_eq!(read_all(&workspace, &reader).unwrap(), 2);
             assert_eq!(read_all(&workspace, &reader).unwrap(), 0);
@@ -811,6 +882,26 @@ mod tests {
         assert_eq!(error(&good), None);
         drop(w);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn what_takes_long_is_read_after_the_others() {
+        let mut workspace = Workspace::in_memory("laptop").unwrap();
+        let space = workspace.found_space("Home").unwrap();
+        let long = workspace.add_document(&space, file("long.pdf", &pdf(&["Many pages"]))).unwrap().document;
+        let other = workspace.add_document(&space, file("other.pdf", &pdf(&["One page"]))).unwrap().document;
+        // It was not done soon.
+        let version = workspace.document(&space, &long).unwrap().current().original.hash;
+        workspace.long.insert(version);
+        let workspace = Mutex::new(workspace);
+        let (reader, going) = (Reader::text_layer(), AtomicBool::new(false));
+
+        assert_eq!(read_waiting(&workspace, &reader, false, &AtomicBool::new(true), || {}).unwrap(), 0, "it stops");
+        assert_eq!(read_waiting(&workspace, &reader, false, &going, || {}).unwrap(), 1);
+        let state = |document| workspace.lock().unwrap().read_state(&space, document).unwrap();
+        assert_eq!((state(&long), state(&other)), (ReadState::Waiting, ReadState::Done));
+        assert_eq!(read_waiting(&workspace, &reader, true, &going, || {}).unwrap(), 1);
+        assert_eq!(state(&long), ReadState::Done);
     }
 
     #[test]

@@ -139,7 +139,7 @@ impl Organisations {
         let key = key(settings, known)?;
         let reader = match reader {
             Some(reader) => reader,
-            None => Arc::new(tokio::task::spawn_blocking(Reader::builtin).await??),
+            None => Arc::new(tokio::task::spawn_blocking(Reader::in_process).await??),
         };
         Ok(Self {
             db,

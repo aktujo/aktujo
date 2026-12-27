@@ -79,7 +79,7 @@ pub use aktujo_core::{
     Role, SERVER, Scope, Shows, Since, SpaceSettings, To, USER, kind_id,
 };
 pub use aktujo_extract::{Extraction, Line, Method, Page};
-pub use apart::{work_apart, works_apart};
+pub use apart::{short_of_memory, work_apart, works_apart};
 pub use catalog::{
     Catalog, Choice, DEFAULT_SOURCE, Entry, ListedKind, OFFICIAL_AUTHOR, Origin as TemplateOrigin, Plan, Planned,
     Source, SourceInfo, Standing, Step, Template, fetch_catalog, fetch_template, source_url, template_of_file,
@@ -453,8 +453,10 @@ pub struct Workspace {
     /// The device name events are written under.
     device: DeviceId,
     views: BTreeMap<SpaceId, View>,
-    /// The document being read now, if any.
-    reading: Option<(SpaceId, DocumentId)>,
+    /// The documents being read now: one, and one that takes long.
+    reading: BTreeSet<(SpaceId, DocumentId)>,
+    /// Versions that were not read soon: they are read after the others.
+    long: BTreeSet<Sha256Hash>,
     /// How the last synchronisation of each space went.
     synced: BTreeMap<SpaceId, Synced>,
     /// How the last look at each watched folder went.
@@ -587,7 +589,8 @@ impl Workspace {
             blobs,
             device,
             views: BTreeMap::new(),
-            reading: None,
+            reading: BTreeSet::new(),
+            long: BTreeSet::new(),
             synced: BTreeMap::new(),
             watched: BTreeMap::new(),
             acting: None,

@@ -358,6 +358,10 @@ fn main() -> Result<()> {
             server::set_up(&config, organisation, administrator, name)?
         }
         Command::Serve { config: None, port, guests, data } => {
+            if let Some((memory, needs)) = aktujo_service::short_of_memory() {
+                let [memory, needs] = [memory, needs].map(|bytes| bytes >> 20);
+                eprintln!("aktujo: {memory} MiB of memory are little to read files with; there should be {needs} MiB");
+            }
             let (workspace, background) = data.open()?;
             let ready = |address: std::net::SocketAddr| println!("aktujo at http://{address} – Ctrl-C ends");
             let guest_pages = aktujo_api::guest_routes(workspace.clone());

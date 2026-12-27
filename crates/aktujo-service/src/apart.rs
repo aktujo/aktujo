@@ -2,8 +2,8 @@
 //! Files are read and drawn in a process of their own, with limits. Whoever may add a document can bring one that was
 //! made to take all memory or to be drawn without end; neither can be stopped from within. So a program that calls
 //! [`work_apart`] first in its `main` starts itself once more for each file: that process has nothing but the file,
-//! may take [`MEMORY`] and only so long for a page ([`Limits`]) – if it takes more, it ends, and the document is one that
-//! could not be read.
+//! may take only so much memory ([`Share`]) and only so long for a page ([`Limits`]) – if it takes more, it ends, and the
+//! document is one that could not be read.
 //!
 //! What is asked goes through its standard input – the request as JSON and the files, each after its length – and the
 //! answer through its standard output: a byte [`PAGE`] after each page, then [`DONE`] or [`REFUSED`] with the answer or
@@ -14,7 +14,11 @@ use std::{
     env, io,
     io::{Read, Write},
     process::{Child, Command, Stdio},
-    sync::{Condvar, Mutex, MutexGuard, OnceLock, mpsc},
+    sync::{
+        Condvar, Mutex, MutexGuard, OnceLock,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -26,9 +30,12 @@ use crate::AppError;
 
 /// The argument that makes the program one that works on a file for itself.
 const ARGUMENT: &str = "--work-apart";
-/// The memory such a process may take. A sheet of A0 scanned at 600 dpi takes about 600 MB.
-#[cfg(unix)]
-const MEMORY: u64 = 2 << 30;
+/// The most memory such a process may take. A sheet of A0 scanned at 600 dpi takes about 600 MB.
+const MOST: u64 = 2 << 30;
+/// Rather fewer processes at once than less memory for each than this.
+const PLENTY: u64 = 1 << 30;
+/// What each may take however little there is: less, and ordinary scans could not be read.
+const LEAST: u64 = 512 << 20;
 /// How long a file may take.
 #[derive(Clone, Copy)]
 struct Limits {
@@ -36,11 +43,15 @@ struct Limits {
     in_all: Duration,
 }
 
-/// To read: a large sheet or a scan of many pages takes its time on a slow machine that is busy.
-const READING: Limits = Limits { page: Duration::from_secs(300), in_all: Duration::from_secs(3600) };
+/// To read at first: most files need less, and those that need more do not hold up the others.
+const FIRST: Limits = Limits { page: Duration::from_secs(20), in_all: Duration::from_secs(20) };
+/// To read in the end: a large sheet or a scan of many pages takes its time on a slow machine that is busy.
+const READING: Limits = Limits { page: Duration::from_secs(300), in_all: Duration::from_secs(1800) };
 /// To draw: somebody waits for it.
 #[cfg(feature = "scan")]
 const DRAWING: Limits = Limits { page: Duration::from_secs(60), in_all: Duration::from_secs(600) };
+/// How often whoever waits looks whether it still has to.
+const LOOK: Duration = Duration::from_millis(500);
 /// The longest answer: a document of pictures.
 const ANSWER: u64 = 1 << 30;
 /// How long a request that was not finished is refused at once.
@@ -82,8 +93,8 @@ pub fn works_apart() -> bool {
 /// What is asked for.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum Request {
-    /// The text of a file, with OCR or without.
-    Read { media_type: String, ocr: bool },
+    /// The text of a file, with OCR or without – as long as it takes (`patient`), or only what is done soon.
+    Read { media_type: String, ocr: bool, patient: bool },
     /// Something of `improving`.
     #[cfg(feature = "scan")]
     Scan(crate::improving::Asked),
@@ -92,21 +103,32 @@ pub(crate) enum Request {
 impl Request {
     fn answer(self, files: &[Vec<u8>], page: impl FnMut()) -> Result<Vec<u8>, String> {
         match self {
-            Request::Read { media_type, ocr } => crate::reading::answer(&files[0], &media_type, ocr, page),
+            Request::Read { media_type, ocr, .. } => crate::reading::answer(&files[0], &media_type, ocr, page),
             #[cfg(feature = "scan")]
             Request::Scan(asked) => asked.answer(files, page).map_err(|e| e.to_string()),
         }
     }
 
-    /// Where it has to wait for its turn, how long it does, and what the work may take.
+    /// Where it has to wait for its turn, how long it does, and what the work may take. What takes long has a place of
+    /// its own, so that it holds up neither the other files nor whoever looks at a page.
     fn terms(&self) -> (&'static Slots, Option<Duration>, Limits) {
         static READ: Slots = Slots::new();
+        static LONG: Slots = Slots::new();
         #[cfg(feature = "scan")]
         static DRAWN: Slots = Slots::new();
         match self {
-            Request::Read { .. } => (&READ, None, READING),
+            Request::Read { patient: false, .. } => (&READ, None, FIRST),
+            Request::Read { patient: true, .. } => (&LONG, None, READING),
             #[cfg(feature = "scan")]
             Request::Scan(_) => (&DRAWN, Some(DRAWING.page), DRAWING),
+        }
+    }
+
+    /// How many of its kind run at once.
+    fn at_once(&self) -> usize {
+        match self {
+            Request::Read { patient: true, .. } => 1,
+            _ => share().at_once,
         }
     }
 }
@@ -116,6 +138,8 @@ impl Request {
 pub(crate) enum Failed {
     /// The file cannot be read, or was not finished within the limits. Asked again, the answer is the same.
     File(String),
+    /// It was not finished soon; it is to be read with patience, after the others.
+    Slow,
     /// This time no process could be started, or too many run already.
     Now(String),
 }
@@ -124,9 +148,75 @@ impl From<Failed> for AppError {
     fn from(failed: Failed) -> Self {
         match failed {
             Failed::File(why) => AppError::Scan(why),
+            Failed::Slow => AppError::Busy("it takes longer".into()),
             Failed::Now(why) => AppError::Busy(why),
         }
     }
+}
+
+/// What the processes may take of the memory of the machine or the container, all of them together three quarters: where
+/// a container is told to end as a whole if its memory is used up (Kubernetes does so), it must not come to that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Share {
+    /// How many read and how many draw at once; one more reads what takes long.
+    at_once: usize,
+    /// The memory of each.
+    memory: u64,
+}
+
+impl Share {
+    fn of(memory: Option<u64>, cores: usize) -> Self {
+        let mut at_once = (cores / 2).clamp(1, 4);
+        let Some(memory) = memory else { return Share { at_once, memory: MOST } };
+        let each = |at_once: usize| memory / 4 * 3 / (2 * at_once as u64 + 1);
+        while at_once > 1 && each(at_once) < PLENTY {
+            at_once -= 1;
+        }
+        Share { at_once, memory: each(at_once).clamp(LEAST, MOST) }
+    }
+
+    /// The memory there has to be for this share to hold.
+    fn needs(self) -> u64 {
+        self.memory * (2 * self.at_once as u64 + 1) / 3 * 4
+    }
+}
+
+fn share() -> Share {
+    static SHARE: OnceLock<Share> = OnceLock::new();
+    *SHARE.get_or_init(|| Share::of(memory(), thread::available_parallelism().map_or(1, |n| n.get())))
+}
+
+/// If the memory of this machine or container is less than files need: how much there is and how much there should be,
+/// in bytes. A file made for it can then use it up, and what happens is up to the system.
+pub fn short_of_memory() -> Option<(u64, u64)> {
+    let (memory, needs) = (memory()?, share().needs());
+    // Not for rounding.
+    (memory < needs / 100 * 99).then_some((memory, needs))
+}
+
+/// The memory of the machine, or of the container or service this runs in (control groups, version 2), if that is less.
+#[cfg(target_os = "linux")]
+fn memory() -> Option<u64> {
+    let machine = std::fs::read_to_string("/proc/meminfo").ok().and_then(|info| {
+        let line = info.lines().find_map(|line| line.strip_prefix("MemTotal:"))?;
+        Some(line.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()? * 1024)
+    });
+    let groups = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let group = groups.lines().find_map(|line| line.strip_prefix("0::/")).unwrap_or_default();
+    // The limit of each group around it counts, too. In a container the path is empty, or one of outside, not seen here.
+    let root = std::path::Path::new("/sys/fs/cgroup");
+    let group = root.join(group);
+    let limits = group.ancestors().take_while(|path| path.starts_with(root)).filter_map(|path| {
+        // `max` where there is none.
+        std::fs::read_to_string(path.join("memory.max")).ok()?.trim().parse::<u64>().ok()
+    });
+    limits.chain(machine).min()
+}
+
+/// Elsewhere there are no such containers, and a machine that runs out of memory writes some of it to its disk.
+#[cfg(not(target_os = "linux"))]
+fn memory() -> Option<u64> {
+    None
 }
 
 /// How many processes run at once, so that their memory together has a limit too.
@@ -142,21 +232,12 @@ impl Slots {
         Slots { taken: Mutex::new(0), free: Condvar::new() }
     }
 
-    fn take(&self, patience: Option<Duration>) -> Option<Slot<'_>> {
-        let most = thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 4);
-        let full = |taken: &mut usize| *taken >= most;
-        let taken = locked(&self.taken);
-        let mut taken = match patience {
-            None => self.free.wait_while(taken, full).unwrap_or_else(|poisoned| poisoned.into_inner()),
-            Some(patience) => {
-                let waited = self.free.wait_timeout_while(taken, patience, full);
-                let (taken, waited) = waited.unwrap_or_else(|poisoned| poisoned.into_inner());
-                if waited.timed_out() {
-                    return None;
-                }
-                taken
-            }
-        };
+    fn take(&self, most: usize, patience: Duration) -> Option<Slot<'_>> {
+        let waited = self.free.wait_timeout_while(locked(&self.taken), patience, |taken| *taken >= most);
+        let (mut taken, waited) = waited.unwrap_or_else(|poisoned| poisoned.into_inner());
+        if waited.timed_out() {
+            return None;
+        }
         *taken += 1;
         Some(Slot(self))
     }
@@ -191,27 +272,46 @@ fn name(asked: &[u8], files: &[&[u8]]) -> Sha256Hash {
 }
 
 /// Asks a process of its own.
+#[cfg(feature = "scan")]
 pub(crate) fn ask(request: &Request, files: &[&[u8]]) -> Result<Vec<u8>, Failed> {
+    ask_until(request, files, &AtomicBool::new(false))
+}
+
+/// The same, given up soon after `stop` is set.
+pub(crate) fn ask_until(request: &Request, files: &[&[u8]], stop: &AtomicBool) -> Result<Vec<u8>, Failed> {
     const STOPPED: &str = "it needs too much time or memory";
+    const STOPPING: &str = "the program is stopping";
     let asked = serde_json::to_vec(request).expect("a request as JSON");
     if !unfinished().is_empty() && unfinished().iter().any(|(known, _)| *known == name(&asked, files)) {
         return Err(Failed::File(STOPPED.into()));
     }
     let (slots, patience, limits) = request.terms();
-    let Some(_slot) = slots.take(patience) else {
-        return Err(Failed::Now("too many files are being worked on; try again later".into()));
+    let since = Instant::now();
+    let _slot = loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err(Failed::Now(STOPPING.into()));
+        }
+        match slots.take(request.at_once(), LOOK) {
+            Some(slot) => break slot,
+            None if patience.is_some_and(|patience| since.elapsed() >= patience) => {
+                return Err(Failed::Now("too many files are being worked on; try again later".into()));
+            }
+            None => {}
+        }
     };
-    let answer = run(program().map_err(away)?, &asked, files, limits).map_err(away)?;
-    answer
-        .unwrap_or_else(|| {
+    match run(program().map_err(away)?, &asked, files, limits, stop).map_err(away)? {
+        Ended::Stopped => Err(Failed::Now(STOPPING.into())),
+        Ended::Answered(answer) => answer.map_err(Failed::File),
+        Ended::Late if matches!(request, Request::Read { patient: false, .. }) => Err(Failed::Slow),
+        Ended::Late | Ended::Died => {
             let mut unfinished = unfinished();
             if unfinished.len() == FAILURES {
                 unfinished.pop_front();
             }
             unfinished.push_back((name(&asked, files), Instant::now()));
-            Err(STOPPED.into())
-        })
-        .map_err(Failed::File)
+            Err(Failed::File(STOPPED.into()))
+        }
+    }
 }
 
 fn away(error: io::Error) -> Failed {
@@ -224,21 +324,31 @@ fn program() -> io::Result<Command> {
     let mut command = Command::new(path);
     // Nothing of the environment: a server's holds keys.
     command.arg(ARGUMENT).env_clear();
+    // With glibc each thread would set memory aside, which counts against the limit though nothing is in it.
+    #[cfg(target_os = "linux")]
+    command.env("MALLOC_ARENA_MAX", "2");
     #[cfg(windows)]
     command.envs(env::var_os("SystemRoot").map(|root| ("SystemRoot", root)));
     Ok(command)
 }
 
-/// Starts `command` with a request; its answer, or none if it did not finish.
-fn run(
-    mut command: Command,
-    asked: &[u8],
-    files: &[&[u8]],
-    limits: Limits,
-) -> io::Result<Option<Result<Vec<u8>, String>>> {
+/// How a process ended.
+#[derive(Debug, PartialEq, Eq)]
+enum Ended {
+    Answered(Result<Vec<u8>, String>),
+    /// It took too long.
+    Late,
+    /// Nobody waits for it any more.
+    Stopped,
+    /// By itself, without a whole answer.
+    Died,
+}
+
+/// Starts `command` with a request, and waits for its answer.
+fn run(mut command: Command, asked: &[u8], files: &[&[u8]], limits: Limits, stop: &AtomicBool) -> io::Result<Ended> {
     let child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
     // Ended whatever happens here.
-    let mut child = Ended(child);
+    let mut child = Running(child);
     let (mut input, mut output) = (child.0.stdin.take().expect("piped"), child.0.stdout.take().expect("piped"));
     let until = Instant::now() + limits.in_all;
     let answer = thread::scope(|scope| {
@@ -262,33 +372,41 @@ fn run(
                 }
             }
         });
+        let mut page = Instant::now() + limits.page;
         let answer = loop {
-            match heard.recv_timeout(limits.page.min(until.saturating_duration_since(Instant::now()))) {
-                Ok((PAGE, _)) => {}
-                Ok((tag, answer)) => break Some((tag, answer)),
-                Err(_) => break None,
+            let left = page.min(until).saturating_duration_since(Instant::now());
+            match heard.recv_timeout(left.min(LOOK)) {
+                Ok((PAGE, _)) => page = Instant::now() + limits.page,
+                Ok((tag, answer)) => break Ok((tag, answer)),
+                Err(mpsc::RecvTimeoutError::Timeout) if stop.load(Ordering::Relaxed) => break Err(Ended::Stopped),
+                Err(mpsc::RecvTimeoutError::Timeout) if left > LOOK => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => break Err(Ended::Late),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break Err(Ended::Died),
             }
         };
-        if answer.is_none() {
+        if answer.is_err() {
             // So that the threads end, too.
             let _ = child.0.kill();
         }
         answer
     });
     // An answer cut short is none. It has nothing to do any more once its output has ended.
-    let Some((tag, answer)) = answer else { return Ok(None) };
+    let (tag, answer) = match answer {
+        Ok(answer) => answer,
+        Err(ended) => return Ok(ended),
+    };
     if answer.len() as u64 == ANSWER || !child.0.wait()?.success() {
-        return Ok(None);
+        return Ok(Ended::Died);
     }
-    Ok(Some(match tag {
+    Ok(Ended::Answered(match tag {
         DONE => Ok(answer),
         _ => Err(String::from_utf8_lossy(&answer).into_owned()),
     }))
 }
 
-struct Ended(Child);
+struct Running(Child);
 
-impl Drop for Ended {
+impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
@@ -367,7 +485,7 @@ fn limit() {
         }
         used = above;
     }
-    let _ = set(Resource::As, used + MEMORY);
+    let _ = set(Resource::As, used + share().memory);
 }
 
 /// Windows holds a process to its memory only through a job, which needs code that is not safe (OPEN): there the time
@@ -380,37 +498,66 @@ mod tests {
     use super::*;
 
     /// A process that behaves as `script` says.
-    fn sh(script: &str, page: u64, in_all: u64) -> Option<Result<Vec<u8>, String>> {
+    fn sh(script: &str, page: u64, in_all: u64) -> Ended {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", script]);
         let limits = Limits { page: Duration::from_millis(page), in_all: Duration::from_millis(in_all) };
-        run(command, b"{}", &[b"file"], limits).unwrap()
+        run(command, b"{}", &[b"file"], limits, &AtomicBool::new(false)).unwrap()
     }
 
     #[test]
     fn an_answer_counts_only_if_it_is_whole_and_in_time() {
-        assert_eq!(sh(r"printf '\000\000\001text'", 5000, 5000), Some(Ok(b"text".to_vec())));
-        assert_eq!(sh(r"printf '\002not a PDF'", 5000, 5000), Some(Err("not a PDF".into())));
-        assert_eq!(sh(r"printf '\001half'; exit 3", 5000, 5000), None);
-        assert_eq!(sh(r"printf '\000'", 5000, 5000), None);
-        assert_eq!(sh("kill -9 $$", 5000, 5000), None);
+        assert_eq!(sh(r"printf '\000\000\001text'", 5000, 5000), Ended::Answered(Ok(b"text".to_vec())));
+        assert_eq!(sh(r"printf '\002not a PDF'", 5000, 5000), Ended::Answered(Err("not a PDF".into())));
+        assert_eq!(sh(r"printf '\001half'; exit 3", 5000, 5000), Ended::Died);
+        assert_eq!(sh(r"printf '\000'", 5000, 5000), Ended::Died);
+        assert_eq!(sh("kill -9 $$", 5000, 5000), Ended::Died);
 
         let start = Instant::now();
-        assert_eq!(sh("exec sleep 60", 200, 60_000), None);
+        assert_eq!(sh("exec sleep 60", 200, 60_000), Ended::Late);
         // One that says something all the time has an end, too.
-        assert_eq!(sh(r"while printf '\000'; do sleep 0.05; done", 10_000, 500), None);
+        assert_eq!(sh(r"while printf '\000'; do sleep 0.05; done", 10_000, 500), Ended::Late);
+        assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn nobody_waits_for_one_when_the_program_stops() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "exec sleep 60"]);
+        let start = Instant::now();
+        assert_eq!(run(command, b"{}", &[b"file"], READING, &AtomicBool::new(true)).unwrap(), Ended::Stopped);
         assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
     }
 
     #[test]
     fn only_so_many_at_once() {
         let slots = Slots::new();
+        let soon = Duration::from_millis(1);
         let mut held = Vec::new();
-        while let Some(slot) = slots.take(Some(Duration::from_millis(1))) {
+        while let Some(slot) = slots.take(3, soon) {
             held.push(slot);
         }
-        assert!((1..=4).contains(&held.len()));
+        assert_eq!(held.len(), 3);
         held.pop();
-        assert!(slots.take(Some(Duration::from_millis(1))).is_some());
+        assert!(slots.take(3, soon).is_some());
+    }
+
+    #[test]
+    fn together_they_leave_a_quarter_of_the_memory() {
+        const GIB: u64 = 1 << 30;
+        assert_eq!(Share::of(None, 16), Share { at_once: 4, memory: MOST });
+        assert_eq!(Share::of(Some(64 * GIB), 16), Share { at_once: 4, memory: MOST });
+        assert_eq!(Share::of(Some(64 * GIB), 1).at_once, 1);
+        for gib in 2..64 {
+            for cores in [1, 2, 4, 8, 64] {
+                let share = Share::of(Some(gib * GIB), cores);
+                let all = share.memory * (2 * share.at_once as u64 + 1);
+                assert!(all <= gib * GIB / 4 * 3, "{gib} GiB, {cores} cores: {share:?}");
+                assert!(share.at_once == 1 || share.memory >= PLENTY, "{gib} GiB, {cores} cores: {share:?}");
+            }
+        }
+        // Less than that is too little for ordinary files.
+        let little = Share::of(Some(GIB), 4);
+        assert_eq!((little.memory, little.needs()), (LEAST, 2 * GIB));
     }
 }

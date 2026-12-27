@@ -104,7 +104,7 @@ impl Place {
     }
 
     pub async fn start_with(&self, program: Program) -> Running {
-        let server = Server::start_with(self.settings(), program, CancellationToken::new()).await.unwrap();
+        let server = Server::start_with(self.settings(), program.in_process(), CancellationToken::new()).await.unwrap();
         Running { app: server.router(), server }
     }
 

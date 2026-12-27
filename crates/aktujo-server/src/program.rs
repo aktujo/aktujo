@@ -31,6 +31,9 @@ type Made<T> = Box<dyn FnOnce(&Arc<Organisations>) -> T + Send>;
 ///     Ok(Json(titles.await?))
 /// }
 ///
+/// // First in `main`, before anything else: files are read and drawn in a process of their own.
+/// aktujo_service::work_apart();
+///
 /// let program = Program::new().web_app("/music/");
 /// run_with(settings, program, |_server| {
 ///     let quick = Router::new()
@@ -49,6 +52,7 @@ pub struct Program {
     pub(crate) holders: Vec<Made<Arc<dyn Holder>>>,
     pub(crate) reader: Option<Arc<Reader>>,
     pub(crate) home: Option<String>,
+    pub(crate) in_process: bool,
 }
 
 impl std::fmt::Debug for Program {
@@ -59,6 +63,7 @@ impl std::fmt::Debug for Program {
             .field("holders", &self.holders.len())
             .field("reader", &self.reader)
             .field("home", &self.home)
+            .field("in_process", &self.in_process)
             .finish()
     }
 }
@@ -106,9 +111,20 @@ impl Program {
         self
     }
 
+    /// Files are read and drawn in the server's own process, where **a file made for it can take the server down** – for
+    /// tests, whose `main` is not theirs. Without this the server only starts if the program called
+    /// [`aktujo_service::work_apart`] first in its `main`.
+    pub fn in_process(mut self) -> Self {
+        self.in_process = true;
+        self
+    }
+
     /// Whether a server of these settings can do what the program needs.
     pub(crate) fn check(&self, settings: &Settings) -> Result<()> {
         let refused = |why: &str| Err(ServerError::Program(why.into()));
+        if !self.in_process && !aktujo_service::works_apart() {
+            return refused("it has to call aktujo_service::work_apart() first in main");
+        }
         if matches!(settings.accounts, Accounts::Provider(_)) && !(self.jobs.is_empty() && self.holders.is_empty()) {
             return refused("its jobs and holders need accounts of the server's own, [kernoid]");
         }
