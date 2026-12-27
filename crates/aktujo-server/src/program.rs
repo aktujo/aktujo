@@ -53,6 +53,7 @@ pub struct Program {
     pub(crate) reader: Option<Arc<Reader>>,
     pub(crate) home: Option<String>,
     pub(crate) in_process: bool,
+    pub(crate) without_own_spaces: bool,
 }
 
 impl std::fmt::Debug for Program {
@@ -64,6 +65,7 @@ impl std::fmt::Debug for Program {
             .field("reader", &self.reader)
             .field("home", &self.home)
             .field("in_process", &self.in_process)
+            .field("without_own_spaces", &self.without_own_spaces)
             .finish()
     }
 }
@@ -108,6 +110,17 @@ impl Program {
     /// to `/` or has signed in is sent there. aktujo's API and the pages of guest links stay.
     pub fn web_app(mut self, home: impl Into<String>) -> Self {
         self.home = Some(home.into());
+        self
+    }
+
+    /// People found no spaces of their own: aktujo's API refuses it with `403`, and says so in `/status`, for all but
+    /// administrators of the organisation – whoever may manage it (`tenant.manage`) with accounts of the server's own;
+    /// with `[provider]` aktujo knows of none, and only the program founds spaces. The program still does wherever it
+    /// calls [`Organisation::found_for`](crate::Organisation::found_for) or
+    /// [`Organisation::found_space`](crate::Organisation::found_space): whom it lets do so is for it to decide. Spaces
+    /// that are there stay as they are. Without this everyone who is signed in may found spaces.
+    pub fn without_own_spaces(mut self) -> Self {
+        self.without_own_spaces = true;
         self
     }
 

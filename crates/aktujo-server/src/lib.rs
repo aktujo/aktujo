@@ -129,6 +129,8 @@ pub struct Server {
     organisations: Arc<Organisations>,
     /// Where the web app of the program built on this server is; none: aktujo's is served.
     home: Option<Arc<str>>,
+    /// Whether everyone who is signed in may found spaces, or administrators only.
+    own_spaces: bool,
     lease: Arc<lease::Lease>,
     shutdown: CancellationToken,
 }
@@ -144,7 +146,7 @@ impl Server {
     /// As [`start`](Self::start), with what the `program` built on this server gives.
     pub async fn start_with(settings: Settings, program: Program, shutdown: CancellationToken) -> Result<Self> {
         program.check(&settings)?;
-        let Program { tables, jobs, holders, reader, home, in_process: _ } = program;
+        let Program { tables, jobs, holders, reader, home, in_process: _, without_own_spaces } = program;
         let ground = match &settings.accounts {
             Accounts::Kernoid(config) => Ground::kernoid(prepare(config, &tables).await?),
             Accounts::Provider(provided) => {
@@ -189,7 +191,8 @@ impl Server {
         };
         match started.await {
             Ok((front, organisations)) => {
-                Ok(Self { front, organisations, home: home.map(Into::into), lease, shutdown })
+                let (home, own_spaces) = (home.map(Into::into), !without_own_spaces);
+                Ok(Self { front, organisations, home, own_spaces, lease, shutdown })
             }
             Err(error) => {
                 shutdown.cancel();
@@ -226,7 +229,7 @@ impl Server {
             Front::Kernoid(kernoid) => SigningIn::Kernoid(Box::new(kernoid.state().clone())),
             Front::Provider(front) => SigningIn::Provider(Box::new(front.signing_in())),
         };
-        let asking = Asking { signing_in, organisations: self.organisations.clone() };
+        let asking = Asking { signing_in, organisations: self.organisations.clone(), own_spaces: self.own_spaces };
         let home = self.home.as_deref();
         let (api_quick, api_transfers) = api::routes(&asking, home);
         let quick = quick.layer(Extension(asking.clone())).merge(api_quick);

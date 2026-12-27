@@ -33,6 +33,8 @@ pub struct StatusView {
     pub reading_problem: Option<String>,
     /// The name people read for this device, if it was given one.
     pub device_name: Option<String>,
+    /// Whether who asks may found spaces: not everyone may at a server whose program leaves it to administrators.
+    pub may_found: bool,
     /// Who is signed in – at a server for many people; none where the program is one person's.
     pub account: Option<AccountView>,
 }

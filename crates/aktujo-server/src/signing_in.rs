@@ -7,7 +7,7 @@ use axum::{
     http::{StatusCode, request::Parts},
     response::{IntoResponse, Response},
 };
-use kernoid_accounts::{Address, Identity, account::AccountInfo};
+use kernoid_accounts::{Address, Identity, account::AccountInfo, role::Permission};
 use kernoid_auth::{relying::Principal, web::Auth};
 use kernoid_db::{Changes, Db, Object, op::is};
 use kernoid_server::{AppState, embedded::Session};
@@ -85,6 +85,20 @@ impl SigningIn {
     /// Where people manage their accounts, if that is here.
     pub(crate) fn managed_at(&self) -> Option<String> {
         matches!(self, SigningIn::Kernoid(_)).then(|| "/app/".to_owned())
+    }
+
+    /// Whether an account administers its organisation, as of now. Of those at a provider nothing is known but whether
+    /// they may come in: none does.
+    pub(crate) async fn administers(&self, organisation: &str, account: &Account) -> Result<bool> {
+        match self {
+            SigningIn::Kernoid(state) => {
+                let (Ok(tenant), Ok(account)) = (organisation.parse::<Uuid>(), account.id.parse::<Uuid>()) else {
+                    return Ok(false);
+                };
+                Ok(state.identity.permissions(tenant, account).await?.contains(&Permission::TenantManage))
+            }
+            SigningIn::Provider(_) => Ok(false),
+        }
     }
 
     /// The account of an organisation with an address.

@@ -18,6 +18,8 @@ use crate::{Account, Organisation, Organisations, Result, ServerError, api::refu
 pub(crate) struct Asking {
     pub(crate) signing_in: SigningIn,
     pub(crate) organisations: Arc<Organisations>,
+    /// Whether everyone may found spaces ([`Program::without_own_spaces`](crate::Program::without_own_spaces)).
+    pub(crate) own_spaces: bool,
 }
 
 impl Asking {
@@ -26,7 +28,7 @@ impl Asking {
     pub(crate) async fn caller(self, parts: &mut Parts) -> std::result::Result<Caller, Response> {
         let who = self.signing_in.who(parts).await?;
         let organisation = self.organisations.get(&who.organisation).await.map_err(IntoResponse::into_response)?;
-        Ok(Caller { organisation, account: who.account, signing_in: self.signing_in })
+        Ok(Caller { organisation, account: who.account, signing_in: self.signing_in, own_spaces: self.own_spaces })
     }
 }
 
@@ -37,6 +39,7 @@ pub struct Caller {
     pub organisation: Arc<Organisation>,
     pub account: Account,
     pub(crate) signing_in: SigningIn,
+    own_spaces: bool,
 }
 
 impl std::fmt::Debug for Caller {
@@ -50,6 +53,11 @@ impl std::fmt::Debug for Caller {
 }
 
 impl Caller {
+    /// Whether the account may found spaces through aktujo's API: everyone, or administrators only.
+    pub(crate) async fn may_found(&self) -> Result<bool> {
+        Ok(self.own_spaces || self.signing_in.administers(self.organisation.name(), &self.account).await?)
+    }
+
     /// Does `work` in the workspace as the account sees it, writing as its persons, on a thread that may block. Nobody
     /// else in the organisation has the workspace meanwhile: what takes long and does not need it goes elsewhere. After
     /// writing, wake [`Organisation::syncer`]; after adding a file, [`Organisation::worker`] too.

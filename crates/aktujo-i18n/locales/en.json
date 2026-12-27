@@ -386,6 +386,7 @@
   "account.open": "Open it",
   "account.signOut": "Sign out",
   "account.askToBeAdded": "Or ask an admin of a space to add you.",
+  "account.noSpaces": "You are in no space yet. Ask an admin of a space to add you.",
   "account.sharing": "People and rights",
   "account.readOnly": "You may only read in this space.",
   "account.you": "you",

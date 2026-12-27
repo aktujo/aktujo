@@ -98,8 +98,12 @@ async fn ask(State(asking): State<Asking>, request: Request, next: Next) -> Resp
     let Ok(body) = axum::body::to_bytes(body, UPLOAD_MAX).await else {
         return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "the request is too large").into_response();
     };
+    let may_found = match caller.may_found().await {
+        Ok(may_found) => may_found,
+        Err(error) => return refusal(error).into_response(),
+    };
     let answer = tokio::task::spawn_blocking(move || {
-        let shared = match shared(&caller) {
+        let shared = match shared(&caller, may_found) {
             Ok(shared) => shared,
             Err(error) => return refusal(error).into_response(),
         };
@@ -111,14 +115,14 @@ async fn ask(State(asking): State<Asking>, request: Request, next: Next) -> Resp
 }
 
 /// The workspace of the organisation, answering for the account.
-fn shared(caller: &Caller) -> crate::Result<Shared> {
+fn shared(caller: &Caller, may_found: bool) -> crate::Result<Shared> {
     let persons = caller.organisation.seen_by(&caller.account)?;
     let view = AccountView {
         name: caller.account.name.clone(),
         address: caller.account.address.clone(),
         managed_at: caller.signing_in.managed_at(),
     };
-    Ok(caller.organisation.api().of(view, persons))
+    Ok(caller.organisation.api().of(view, persons).founding(may_found))
 }
 
 /// What is said of an error: what whoever asked can do something about; the rest is for who runs the server.
@@ -149,13 +153,19 @@ pub struct AddedPerson {
     pub person: String,
 }
 
-/// Founds a space in the organisation; whoever asks becomes its first admin.
+/// Founds a space in the organisation; whoever asks becomes its first admin. Where people found no spaces of their own
+/// – `/status` says so in `may_found` –, it is refused.
 #[utoipa::path(post, path = "/api/v1/spaces", request_body = SpaceName,
-    responses((status = 201, body = SpaceView), (status = 422, body = Problem)))]
+    responses((status = 201, body = SpaceView), (status = 403, body = Problem), (status = 422, body = Problem)))]
 async fn found_space(
     Extension(caller): Extension<Caller>,
+    shared: Shared,
     Json(new): Json<SpaceName>,
 ) -> Result<(StatusCode, Json<SpaceView>), ApiError> {
+    if !shared.may_found() {
+        let refused = "people found no spaces of their own here: ask an administrator";
+        return Err(ApiError::new(StatusCode::FORBIDDEN, refused));
+    }
     let id = caller.organisation.found_for(&caller.account, &new.name).map_err(refusal)?;
     let workspace = caller.organisation.act_as(&caller.account).map_err(refusal)?;
     let founded = workspace.spaces()?.into_iter().find(|space| space.id == id);

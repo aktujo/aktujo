@@ -31,10 +31,14 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   does not copy a PDF handed over as a `Vec`.
 - A document that could not be read is read once more when somebody asks for it: “Read again” in the web app, `r` in
   the terminal, `POST …/documents/{document}/read`, `Workspace::read_again`.
+- `Program::without_own_spaces` (`aktujo-server`): in a program built on the server, only administrators of the organisation
+  and the program itself found spaces. `POST /spaces` answers `403` to everyone else, and the web app does not offer it.
+  aktujo itself stays as it is: everyone may.
+- `GET /status` says in `may_found` whether whoever asks may found spaces.
 
 ### Changed
 
-- `aktujo_server::ServerError` has `NotAdded`.
+- `aktujo_server::ServerError` has `NotAdded`, and `aktujo_api::StatusView` has `may_found`.
 - A server checks a new record of a space's roster once and goes on from there, instead of reading and checking all of the
   roster again after every person added or removed.
 - `serde` 1.0.230, as 1.0.229 was yanked.

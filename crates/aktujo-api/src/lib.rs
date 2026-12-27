@@ -220,6 +220,8 @@ pub struct Shared {
     titles: Arc<Reader>,
     /// Who asks a server, and which person that is in each space; none: the person of this device.
     asker: Option<(AccountView, Persons)>,
+    /// Whether who asks may found spaces.
+    may_found: bool,
     /// The path before those of guest links.
     links: Arc<str>,
 }
@@ -243,7 +245,8 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Shared {
 impl Shared {
     /// A workspace, answering for the person of its device.
     pub fn new(workspace: Arc<Mutex<Workspace>>, background: Background) -> Self {
-        Shared { workspace, background, titles: Arc::new(Reader::text_layer()), asker: None, links: "".into() }
+        let titles = Arc::new(Reader::text_layer());
+        Shared { workspace, background, titles, asker: None, may_found: true, links: "".into() }
     }
 
     /// The same, offering titles by what `reader` recognises.
@@ -260,6 +263,17 @@ impl Shared {
     /// it.
     pub fn of(&self, account: AccountView, persons: Persons) -> Self {
         Shared { asker: Some((account, persons)), ..self.clone() }
+    }
+
+    /// The same, saying in the status whether who asks may found spaces. Refusing it is for whoever has the route: it is
+    /// not among the [`server_routes`].
+    pub fn founding(self, may_found: bool) -> Self {
+        Shared { may_found, ..self }
+    }
+
+    /// Whether who asks may found spaces: at a device always.
+    pub fn may_found(&self) -> bool {
+        self.may_found
     }
 
     /// The workspace, answering for who asks – also after a thread panicked while holding it: every command leaves it
@@ -387,6 +401,7 @@ async fn status(shared: Shared) -> Json<StatusView> {
             None => shared.background.worker.as_ref().and_then(|w| w.problem()),
         },
         device_name,
+        may_found: shared.may_found,
         account: shared.asker.map(|(account, _)| account),
     })
 }

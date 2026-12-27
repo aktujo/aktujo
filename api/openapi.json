@@ -7838,7 +7838,8 @@
           "version",
           "device",
           "ocr",
-          "improve"
+          "improve",
+          "may_found"
         ],
         "properties": {
           "account": {
@@ -7866,6 +7867,10 @@
           "improve": {
             "type": "boolean",
             "description": "Whether this build improves scans and shows pages; `false` in `aktujo-minimal`."
+          },
+          "may_found": {
+            "type": "boolean",
+            "description": "Whether who asks may found spaces: not everyone may at a server whose program leaves it to administrators."
           },
           "ocr": {
             "type": "boolean",

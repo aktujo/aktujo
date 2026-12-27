@@ -22,7 +22,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/status` | the version, the device, whether this build reads with OCR |
+| GET | `/status` | the version, the device, whether this build reads with OCR, whether you may found spaces (`may_found`) |
 | GET | `/spaces` | every space on this device |
 | POST | `/spaces` | founds a space: `{"name": "…"}` |
 | PUT | `/spaces/{space}` | renames a space: `{"name": "…"}` |
@@ -104,7 +104,8 @@ leads to the page to sign in. Everything is answered for the person who asks: wh
 what they may not do is `403`.
 
 - `GET /status` says who is signed in (`account`), and where the account is managed (`managed_at`), if that is here.
-- `POST /spaces` founds a space, and whoever asks is its admin.
+- `POST /spaces` founds a space, and whoever asks is its admin. A program built on the server may leave this to
+  administrators ([Build it in](embedding.md#on-aktujos-server)): then it is `403` for others, and `may_found` in `/status` is `false`.
 - `POST /spaces/{space}/accounts` adds an account of the organisation: `{"address": "…", "role": "admin" | "user" |
   "guest"}`, or a role of the space.
 - `DELETE /spaces/{space}/members/{person}?leaving=…` removes a person, as above.

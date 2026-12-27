@@ -290,6 +290,13 @@ run_with(Path::new("server.toml"), program, |server| {
   account is in the spaces. They may be asked again for what they have erased already.
 - **A web app of your own** takes the place of aktujo's: `/` and signing in lead to it. The API below `/aktujo/api/v1`
   and the pages of guest links stay; without `web_app`, aktujo's web app stays beside your routes.
+- **Spaces of their own.** Everyone who is signed in may found spaces through aktujo's API. Where your program decides
+  which spaces there are – one for each choir, say –, `Program::without_own_spaces()` leaves it to administrators:
+  `POST /aktujo/api/v1/spaces` answers `403` to everyone else, `may_found` in `/status` says so beforehand, and aktujo's
+  web app does not offer it. Administrators are the accounts that may manage the organisation (kernoid's
+  `tenant.manage`, in the role `tenant_admin`), as of now; with `[provider]` aktujo knows of none, and only your program
+  founds spaces. It does with `Organisation::found_for`, which asks nobody: check in your route who may. Spaces that are
+  there stay, with everything people may do in them. Devices cannot bring a space to a server in either case.
 - With `[provider]` there are neither jobs nor holders – no worker runs, and a provider does not say when an account
   goes –, and the server refuses to start with them.
 

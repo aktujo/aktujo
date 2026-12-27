@@ -9,6 +9,7 @@ use std::{
 };
 
 use aktujo_server::{Caller, First, Program, Server, ServerError, Settings};
+use aktujo_service::Workspace;
 use axum::{
     Form, Json, Router,
     body::Body,
@@ -395,6 +396,91 @@ async fn a_program_built_on_it() {
     assert_eq!(ada.send("GET", SPACES, Value::Null).await.0, StatusCode::OK, "aktujo's API stays");
     running.server.stop().await.unwrap();
     drop((ada, stranger));
+    drop(running);
+    remove(&folder).await;
+}
+
+/// Founds a space on a device – any program at all – and tries to bring it to the server, however it may say it.
+async fn bring_from_a_device(running: &Running) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let app = running.app.clone();
+    let serving = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let brought = tokio::task::spawn_blocking(move || {
+        let mut device = Workspace::in_memory("laptop").unwrap();
+        let space = device.found_space("From a device").unwrap();
+        for relay in [format!("{origin}/relay/aktujo"), format!("{origin}/aktujo/relay/aktujo"), origin] {
+            for key in [None, Some("a key")] {
+                assert!(device.start_sync(&space, &relay, key).is_err(), "{relay} {key:?}");
+            }
+        }
+        assert!(device.spaces().unwrap()[0].relay.is_none());
+    });
+    brought.await.unwrap();
+    serving.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_may_leave_no_spaces_of_their_own_to_people() {
+    let (folder, provider) = (folder(), Provider::start().await);
+    let start = async |program: Program| {
+        let settings = settings(&folder, &provider, r#"role = "archivist""#);
+        let server = Server::start_with(settings, program.in_process(), CancellationToken::new()).await.unwrap();
+        // The program decides itself for whom it founds one.
+        let found = async |caller: Caller| {
+            let (organisation, account) = (caller.organisation.clone(), caller.account.clone());
+            let founded = tokio::task::spawn_blocking(move || organisation.found_for(&account, "The choir"));
+            founded.await.unwrap().map(|space| space.to_string())
+        };
+        // Whoever gets at the workspace as an account founds none past it.
+        let past = async |caller: Caller| caller.act(|w| Ok(w.found_space("Mine")?.to_string())).await;
+        let quick = Router::new().route("/music/choir", post(found)).route("/music/mine", post(past));
+        let app = server.router_with(quick, Router::new());
+        Running { app, server, provider: provider.clone(), home: "/aktujo/" }
+    };
+    let status = async |browser: &Browser| browser.send("GET", "/aktujo/api/v1/status", Value::Null).await.1;
+    let count = async |browser: &Browser| {
+        browser.send("GET", SPACES, Value::Null).await.1.as_array().map(|spaces| spaces.len()).unwrap()
+    };
+
+    // Unless the program says so, everyone may.
+    let running = start(Program::new()).await;
+    let ada = running.sign_in(&someone("a", "Ada")).await;
+    assert_eq!(status(&ada).await["may_found"], true);
+    let (documents, _) = ada.library().await;
+    assert_eq!(ada.send("POST", "/music/mine", Value::Null).await.0, StatusCode::FORBIDDEN);
+    bring_from_a_device(&running).await;
+    assert_eq!(count(&ada).await, 1);
+    running.server.stop().await.unwrap();
+    drop(ada);
+    drop(running);
+
+    // Then nobody does, over any way – and what is there goes on.
+    let running = start(Program::new().without_own_spaces()).await;
+    let ada = running.sign_in(&someone("a", "Ada")).await;
+    assert_eq!(status(&ada).await["may_found"], false);
+    let (code, refused) = ada.send("POST", SPACES, json!({"name": "Mine"})).await;
+    assert_eq!(code, StatusCode::FORBIDDEN, "{refused}");
+    assert!(refused["error"].as_str().unwrap().contains("ask an administrator"), "{refused}");
+    // As a browser, an app with a token.
+    let token = format!("Bearer {}", provider.sign("at+jwt", &someone("a", "Ada"), json!({})));
+    let asked =
+        Request::post(SPACES).header(header::AUTHORIZATION, token).header(header::CONTENT_TYPE, "application/json");
+    assert_eq!(running.ask(asked.body(Body::from(r#"{"name":"Mine"}"#)).unwrap()).await.0, StatusCode::FORBIDDEN);
+    // What a device has beside it is not there at a server.
+    for path in ["space-import?name=Mine", "join", "recover"] {
+        let (code, _) = ada.send_bytes("POST", &format!("/aktujo/api/v1/{path}"), "application/zip", vec![]).await;
+        assert!([StatusCode::NOT_FOUND, StatusCode::METHOD_NOT_ALLOWED].contains(&code), "{path}: {code}");
+    }
+    assert_eq!(ada.send("POST", "/music/mine", Value::Null).await.0, StatusCode::FORBIDDEN);
+    bring_from_a_device(&running).await;
+    assert_eq!((count(&ada).await, ada.count(&documents).await), (1, 1));
+    let (code, _) = ada.send_bytes("POST", &format!("{documents}?name=b.txt"), "text/plain", b"new".into()).await;
+    assert!(code.is_success(), "{code}");
+    assert_eq!(ada.send("POST", "/music/choir", Value::Null).await.0, StatusCode::OK);
+    assert_eq!((count(&ada).await, ada.count(&documents).await), (2, 2));
+    running.server.stop().await.unwrap();
+    drop(ada);
     drop(running);
     remove(&folder).await;
 }

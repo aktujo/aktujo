@@ -319,3 +319,35 @@ fn key(settings: &Settings, known: bool) -> Result<Key> {
     tracing::info!("made the server's key in {file}: keep a copy apart from the database");
     Ok(secret)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Today the server does not show its relay to devices. Where it will, they take part in its spaces and bring none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn no_device_founds_a_space_at_the_servers_relay() {
+        let folder = std::env::temp_dir().join(format!("aktujo-relay-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let db = Db::from(kernoid_db::sqlite::SqliteDb::in_memory().await.unwrap());
+        kernoid_relay::migrate(&db).await.unwrap();
+        let founder = Founder { tenant: Uuid::new_v4(), account: Uuid::new_v4() };
+        let relay = Ground::Folder(db, Arc::new(FolderObjects::open(&folder).unwrap())).relay(founder);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/relay/{SCHEME}", listener.local_addr().unwrap());
+        let app = kernoid_relay::router(relay.clone());
+        let serving = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let device = tokio::task::spawn_blocking(move || {
+            let mut device = Workspace::in_memory("laptop").unwrap();
+            let space = device.found_space("From a device").unwrap();
+            for key in [None, Some("a key")] {
+                let refused = device.start_sync(&space, &url, key).unwrap_err().to_string();
+                assert!(refused.contains("founded by its own server"), "{refused}");
+            }
+        });
+        device.await.unwrap();
+        assert!(relay.spaces(founder.tenant).await.unwrap().is_empty());
+        serving.abort();
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}

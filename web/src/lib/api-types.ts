@@ -2289,6 +2289,8 @@ export interface components {
             device_name?: string | null;
             /** @description Whether this build improves scans and shows pages; `false` in `aktujo-minimal`. */
             improve: boolean;
+            /** @description Whether who asks may found spaces: not everyone may at a server whose program leaves it to administrators. */
+            may_found: boolean;
             /** @description Whether this build reads pages without a text layer (OCR); `false` in `aktujo-minimal`. */
             ocr: boolean;
             /** @description Why reading in the background stopped, if it did. */

@@ -39,6 +39,8 @@
   let picker = $state<HTMLInputElement>();
   let settings = $state(false);
   let account = $state<Schemas["AccountView"] | null>(null);
+  // Not before it is known: a server may leave it to its administrators.
+  let mayFound = $state(false);
   let sharing = $state(false);
   let editingKinds = $state(false);
 
@@ -165,6 +167,7 @@
     canImprove = data?.improve ?? false;
     readingProblem = data?.reading_problem ?? null;
     account = data?.account ?? null;
+    mayFound = data?.may_found ?? false;
   }
 
   // The first loading, and again while documents wait to be read.
@@ -292,13 +295,16 @@
   </main>
 {:else if loaded && spaces.length === 0}
   <main class="first">
-    <p>{t("space.first")}</p>
-    <form onsubmit={foundSpace}>
-      <input bind:value={newSpace} placeholder={t("space.name")} aria-label={t("space.name")} required />
-      <button type="submit">{t("space.found")}</button>
-    </form>
+    {#if mayFound}
+      <p>{t("space.first")}</p>
+      <form onsubmit={foundSpace}>
+        <input bind:value={newSpace} placeholder={t("space.name")} aria-label={t("space.name")} required />
+        <button type="submit">{t("space.found")}</button>
+      </form>
+    {/if}
     {#if error}<p class="error">{error}</p>{/if}
-    {#if atServer}<p class="note">{t("account.askToBeAdded")}</p>
+    {#if atServer && account && !mayFound}<p>{t("account.noSpaces")}</p>
+    {:else if atServer}<p class="note">{t("account.askToBeAdded")}</p>
     {:else}<p><button class="link" onclick={() => (settings = true)}>{t("settings.join")}</button></p>{/if}
   </main>
 {:else if loaded}
@@ -345,10 +351,12 @@
           title={t("space.exportHint")}>{t("space.export")}</a
         >
       {/if}
-      <form class="new-space" onsubmit={foundSpace}>
-        <input bind:value={newSpace} placeholder={t("space.new")} aria-label={t("space.new")} />
-        <button type="submit" disabled={!newSpace.trim()}>+</button>
-      </form>
+      {#if mayFound}
+        <form class="new-space" onsubmit={foundSpace}>
+          <input bind:value={newSpace} placeholder={t("space.new")} aria-label={t("space.new")} />
+          <button type="submit" disabled={!newSpace.trim()}>+</button>
+        </form>
+      {/if}
 
       <div class="bin" role="group">
         {#each ["outside", "inside", "both"] as const as which (which)}

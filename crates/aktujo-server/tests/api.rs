@@ -4,8 +4,10 @@
 
 mod common;
 
+use aktujo_server::Program;
 use axum::http::StatusCode;
 use common::Place;
+use kernoid_accounts::role::{Principal, Role};
 use serde_json::{Value, json};
 
 const API: &str = "/aktujo/api/v1";
@@ -34,6 +36,11 @@ async fn two_accounts_in_one_space() {
     }
     let (_, status) = ask("GET", "/status", &ada, Value::Null).await;
     assert_eq!(status["account"], json!({"managed_at": "/app/", "name": "Ada", "address": "ada@one.example"}));
+    assert_eq!(
+        ask("GET", "/status", &bob, Value::Null).await.1["may_found"],
+        true,
+        "everyone, unless a program says no"
+    );
 
     let (status, library) = ask("POST", "/spaces", &ada, json!({"name": "Library"})).await;
     assert_eq!(status, StatusCode::CREATED, "{library}");
@@ -170,6 +177,54 @@ async fn the_web_app_is_there_before_anyone_signs_in() {
     }
     let (status, answer) = running.send("GET", "/aktujo/api/v2/nothing", "", Value::Null).await;
     assert!(status == StatusCode::NOT_FOUND && answer["error"].is_string(), "{status} {answer}");
+    running.server.stop().await.unwrap();
+    place.remove().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn administrators_found_spaces_where_people_do_not() {
+    let Some(place) = Place::new().await else { return };
+    let running = place.server_with(Program::new().without_own_spaces()).await;
+    let first = running.first().await;
+    let bob_id = running.account(first, "bob@one.example", "Bob").await;
+    let two = running.organisation("Two", "two.example").await;
+    running.account(two, "cleo@two.example", "Cleo").await;
+    let ada = running.sign_in("ada@one.example").await;
+    let bob = running.sign_in("bob@one.example").await;
+    let cleo = running.sign_in("cleo@two.example").await;
+    let ask = async |method: &str, path: &str, token: &str, body: Value| {
+        running.send(method, &format!("{API}{path}"), token, body).await
+    };
+    let may = async |token: &str| ask("GET", "/status", token, Value::Null).await.1["may_found"].clone();
+    let found = async |token: &str| ask("POST", "/spaces", token, json!({"name": "Library"})).await;
+
+    assert_eq!(may(&ada).await, true);
+    let (status, library) = found(&ada).await;
+    assert_eq!(status, StatusCode::CREATED, "{library}");
+    for token in [&bob, &cleo] {
+        assert_eq!(may(token).await, false);
+        let (status, refused) = found(token).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert!(refused["error"].as_str().unwrap().contains("ask an administrator"), "{refused}");
+        assert_eq!(ask("GET", "/spaces", token, Value::Null).await.1, json!([]));
+    }
+    // An admin of a space, with every right in it, founds no other.
+    let accounts = format!("/spaces/{}/accounts", library["id"].as_str().unwrap());
+    let as_admin = json!({"address": "bob@one.example", "role": "admin"});
+    assert_eq!(ask("POST", &accounts, &ada, as_admin).await.0, StatusCode::CREATED);
+    assert_eq!(found(&bob).await.0, StatusCode::FORBIDDEN);
+
+    // Only who administers the organisation counts, and as of now: not who manages its accounts, nor who did once.
+    let identity = &running.server.kernoid().unwrap().state().identity;
+    let bob_is = Principal::Account(bob_id);
+    let manager = Role::parse("user_manager").unwrap();
+    identity.grant_role(first, bob_is, &manager, "test").await.unwrap();
+    assert_eq!(found(&bob).await.0, StatusCode::FORBIDDEN);
+    identity.grant_role(first, bob_is, &Role::tenant_admin(), "test").await.unwrap();
+    assert_eq!((may(&bob).await, found(&bob).await.0), (json!(true), StatusCode::CREATED));
+    identity.revoke_role(first, bob_is, &Role::tenant_admin(), "test").await.unwrap();
+    assert_eq!((may(&bob).await, found(&bob).await.0), (json!(false), StatusCode::FORBIDDEN));
+    assert_eq!(ask("GET", "/spaces", &bob, Value::Null).await.1.as_array().unwrap().len(), 2, "those he is in stay");
     running.server.stop().await.unwrap();
     place.remove().await;
 }
