@@ -93,7 +93,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Every commit is signed off under the
 The program – its API, web app, terminal interface and command line – is under
 [AGPL-3.0-or-later](LICENSES/AGPL-3.0-or-later.txt); the libraries others build in – the core, the document crates,
 `aktujo-core` and the workspace `aktujo-service`, which the apps are built on – are under [MIT](LICENSES/MIT.txt), marked in each
-crate's `Cargo.toml` ([RFC 0006](docs/rfc/0006-apps-and-sdk.md)). An SPDX header in every source file ([REUSE](https://reuse.software)). The
+crate's `Cargo.toml` ([RFC 0006](docs/rfc/0006-apps-and-sdk.md)). The API's
+description (`api/openapi.json`) is under MIT too, so that every client may generate code from it; the documentation's
+text is under [CC BY 4.0](LICENSES/CC-BY-4.0.txt). An SPDX header in every source file ([REUSE](https://reuse.software)). The
 copies of the brand's artwork are under [CC BY-ND 4.0](LICENSES/CC-BY-ND-4.0.txt); the brand (name, logo, marks)
 itself is not covered by any licence.
 

@@ -59,7 +59,12 @@ pub const CHANGES_MAX: usize = 200;
 /// The description of the API in OpenAPI.
 #[derive(Debug, OpenApi)]
 #[openapi(
-    info(title = "aktujo", description = "The open API of aktujo: your documents, kept safe – end to end."),
+    info(
+        title = "aktujo",
+        description = "The open API of aktujo: your documents, kept safe – end to end.",
+        // The description's own, not the crate's: every client may generate code from it.
+        license(name = "MIT", identifier = "MIT")
+    ),
     paths(
         status,
         spaces,

@@ -4,8 +4,8 @@
     "title": "aktujo",
     "description": "The open API of aktujo: your documents, kept safe – end to end.",
     "license": {
-      "name": "AGPL-3.0-or-later",
-      "identifier": "AGPL-3.0-or-later"
+      "name": "MIT",
+      "identifier": "MIT"
     },
     "version": "0.8.0"
   },
