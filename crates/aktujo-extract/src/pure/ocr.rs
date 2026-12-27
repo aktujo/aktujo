@@ -3,9 +3,8 @@
 //! a recognition model (SVTR, CTC) reads each. Pre- and post-processing follow PaddleOCR's; boxes are axis-parallel,
 //! so the page is straightened first.
 
-use std::collections::HashMap;
 use std::io::Cursor;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use image::GrayImage;
 use image::imageops::FilterType;
@@ -25,16 +24,23 @@ const UNCLIP_RATIO: f32 = 1.5;
 const LINE_HEIGHT: u32 = 48;
 /// At most this many regions per page.
 const MAX_REGIONS: usize = 1000;
+/// So many plans of a model are kept. Each holds the weights as the shape needs them, some 10 MB, and nearly every line
+/// has a width of its own: kept for all of them, a scan of 50 pages took gigabytes. Pages come in few sizes.
+const PLANS: usize = 4;
 
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const STD: [f32; 3] = [0.229, 0.224, 0.225];
 
 type Plan = TypedRunnableModel<TypedModel>;
 
-/// An ONNX model with one image input; a runnable plan is made per input shape and kept.
+/// An ONNX model with one image input; a runnable plan is made per input shape, and the ones used last are kept.
 struct Model {
     model: InferenceModel,
-    plans: Mutex<HashMap<[usize; 4], Arc<Plan>>>,
+    /// The same with the width left open, simplified once, so that a plan takes a third of the time to make; none if the
+    /// model does not allow it, as detection does not.
+    any_width: OnceLock<Option<(TypedModel, Symbol)>>,
+    /// The one used last at the end.
+    plans: Mutex<Vec<([usize; 4], Arc<Plan>)>>,
 }
 
 fn model_error(e: impl std::fmt::Display) -> ExtractError {
@@ -44,30 +50,65 @@ fn model_error(e: impl std::fmt::Display) -> ExtractError {
 impl Model {
     fn load(bytes: &[u8]) -> Result<Self, ExtractError> {
         let model = tract_onnx::onnx().model_for_read(&mut Cursor::new(bytes)).map_err(model_error)?;
-        Ok(Model { model, plans: Mutex::new(HashMap::new()) })
+        Ok(Model { model, any_width: OnceLock::new(), plans: Mutex::default() })
+    }
+
+    /// The plan for a shape: one kept, or a new one, and then the one not used for longest is dropped.
+    fn plan(&self, shape: [usize; 4]) -> Result<Arc<Plan>, ExtractError> {
+        let plans = || self.plans.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = {
+            let mut plans = plans();
+            plans.iter().position(|(of, _)| *of == shape).map(|at| {
+                let kept = plans.remove(at);
+                plans.push(kept.clone());
+                kept.1
+            })
+        };
+        if let Some(plan) = kept {
+            return Ok(plan);
+        }
+        // Made while others may use theirs.
+        let plan = Arc::new(self.make(shape).map_err(model_error)?);
+        let mut plans = plans();
+        plans.retain(|(of, _)| *of != shape);
+        if plans.len() == PLANS {
+            plans.remove(0);
+        }
+        plans.push((shape, plan.clone()));
+        Ok(plan)
+    }
+
+    /// Optimising is not optional: unoptimised, detection on a page takes minutes, and with the width left open a line
+    /// takes three times as long.
+    fn make(&self, shape: [usize; 4]) -> TractResult<Plan> {
+        if let Some((model, width)) = self.any_width(shape[2]) {
+            let model = model.concretize_dims(&SymbolValues::default().with(width, shape[3] as i64));
+            // It does not go for the narrowest lines, of 4 pixels.
+            if let Ok(plan) = model.and_then(|model| model.into_optimized()).and_then(|model| model.into_runnable()) {
+                return Ok(plan);
+            }
+        }
+        self.model.clone().with_input_fact(0, f32::fact(shape).into())?.into_optimized()?.into_runnable()
+    }
+
+    /// The model for lines of [`LINE_HEIGHT`] and any width.
+    fn any_width(&self, height: usize) -> Option<&(TypedModel, Symbol)> {
+        if height != LINE_HEIGHT as usize {
+            return None;
+        }
+        let simplified = || {
+            let model = self.model.clone();
+            let width = model.symbols.sym("W");
+            let shape = [1.to_dim(), 3.to_dim(), height.to_dim(), width.to_dim()];
+            let model = model.with_input_fact(0, f32::fact(shape).into())?.into_typed()?.into_decluttered()?;
+            TractResult::Ok((model, width))
+        };
+        self.any_width.get_or_init(|| simplified().ok()).as_ref()
     }
 
     /// Runs the model on `[1, 3, h, w]` and gives the first output with its shape.
     fn run(&self, shape: [usize; 4], data: Vec<f32>) -> Result<(Vec<usize>, Vec<f32>), ExtractError> {
-        let plan = {
-            let mut plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
-            match plans.get(&shape) {
-                Some(plan) => plan.clone(),
-                None => {
-                    // Optimising is not optional: unoptimised, detection on a page takes minutes.
-                    let plan = Arc::new(
-                        self.model
-                            .clone()
-                            .with_input_fact(0, f32::fact(shape).into())
-                            .and_then(|m| m.into_optimized())
-                            .and_then(|m| m.into_runnable())
-                            .map_err(model_error)?,
-                    );
-                    plans.insert(shape, plan.clone());
-                    plan
-                }
-            }
-        };
+        let plan = self.plan(shape)?;
         let input = Tensor::from_shape(&shape, &data).map_err(model_error)?;
         let output = plan.run(tvec!(input.into())).map_err(model_error)?;
         let first = output.into_iter().next().ok_or_else(|| model_error("no output"))?;
@@ -273,6 +314,37 @@ mod tests {
         assert_eq!(found.len(), 1);
         // 40 × 10: d = 400 · 1.5 / 100 = 6.
         assert_eq!(found[0], [4.0, 14.0, 56.0, 36.0]);
+    }
+
+    #[test]
+    fn few_plans_are_kept_and_the_ones_used_last() {
+        let ocr =
+            Ocr::load(aktujo_extract_det::MODEL, aktujo_extract_latin::MODEL, aktujo_extract_latin::DICT).unwrap();
+        let kept = |model: &Model| model.plans.lock().unwrap().iter().map(|(shape, _)| shape[3]).collect::<Vec<_>>();
+        ocr.detect(&GrayImage::from_pixel(64, 32, image::Luma([255]))).unwrap();
+        let line = |width| ocr.recognise(&GrayImage::from_pixel(width, LINE_HEIGHT, image::Luma([255]))).unwrap();
+        for width in [40, 44, 48, 52, 40, 56, 60] {
+            line(width);
+        }
+        assert_eq!(kept(&ocr.recognition), [52, 40, 56, 60]);
+        assert_eq!(kept(&ocr.detection), [64], "lines do not drive out the plan for pages");
+        assert!(ocr.recognition.any_width.get().unwrap().is_some(), "made once for every width");
+    }
+
+    #[test]
+    fn a_plan_made_from_the_one_for_every_width_gives_the_same() {
+        let model = Model::load(aktujo_extract_latin::MODEL).unwrap();
+        for width in [4, 332, 2000] {
+            let shape = [1, 3, LINE_HEIGHT as usize, width];
+            let data: Vec<f32> = (0..shape.iter().product()).map(|n| (n * 7919 % 256) as f32 / 127.5 - 1.0).collect();
+            let direct = model.model.clone().with_input_fact(0, f32::fact(shape).into()).unwrap();
+            let direct = direct.into_optimized().unwrap().into_runnable().unwrap();
+            let expected = direct.run(tvec!(Tensor::from_shape(&shape, &data).unwrap().into())).unwrap();
+            let (_, scores) = model.run(shape, data).unwrap();
+            let expected = expected[0].as_slice::<f32>().unwrap();
+            assert_eq!(scores.len(), expected.len());
+            assert!(scores.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-4), "{width}");
+        }
     }
 
     #[test]
