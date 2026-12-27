@@ -256,7 +256,7 @@ struct Queue {
     running: Vec<u64>,
     /// Who waits: when they came, and whose work it is.
     waiting: Vec<(u64, u64)>,
-    /// When each workspace had its last turn, as long as anybody waits.
+    /// When each workspace had its last turn, as long as anything runs or waits.
     turns: BTreeMap<u64, u64>,
 }
 
@@ -306,13 +306,11 @@ impl Slots {
             let now = queue.clock;
             queue.turns.insert(whose, now);
         }
-        if queue.waiting.is_empty() {
-            queue.turns.clear();
-        }
         drop(queue);
         // Another may be next now.
         self.changed.notify_all();
-        has_place.then_some(Slot(self, whose))
+        // Made only if it has one: dropped, a slot gives a place back.
+        has_place.then(|| Slot(self, whose))
     }
 }
 
@@ -321,6 +319,9 @@ impl Drop for Slot<'_> {
         let mut queue = locked(&self.0.queue);
         if let Some(at) = queue.running.iter().position(|whose| *whose == self.1) {
             queue.running.swap_remove(at);
+        }
+        if queue.running.is_empty() && queue.waiting.is_empty() {
+            queue.turns.clear();
         }
         drop(queue);
         self.0.changed.notify_all();
@@ -618,6 +619,7 @@ mod tests {
         assert!(take(1).is_none(), "half of them");
         let others = [take(2).unwrap(), take(3).unwrap()];
         assert!(take(4).is_none(), "all of them");
+        assert!(take(4).is_none(), "who got none gives none back");
         drop((first, others));
         assert!(PLACES.take(1, 1, Some(Duration::ZERO), &going).is_some(), "the only one");
 
@@ -635,6 +637,34 @@ mod tests {
         // Who has half of the places does not hold up the others.
         let two = queue(&[1, 1], &[(1, 1), (3, 2)], &[(2, 51)]);
         assert_eq!([1, 3].map(|came| two.is_next(came, 4)), [false, true]);
+    }
+
+    #[test]
+    fn who_floods_a_place_holds_up_the_others_by_one_turn() {
+        static PLACE: Slots = Slots::new();
+        let patience = Some(Duration::from_secs(60));
+        let waiting = || locked(&PLACE.queue).waiting.len();
+        let held = PLACE.take(1, 1, patience, &AtomicBool::new(false)).unwrap();
+        let (came, order) = mpsc::channel();
+        thread::scope(|scope| {
+            for n in 0..=WAITING {
+                let (whose, came) = (if n < WAITING { 1 } else { 2 }, came.clone());
+                scope.spawn(move || {
+                    let _place = PLACE.take(whose, 1, patience, &AtomicBool::new(false)).expect("its turn comes");
+                    came.send(whose).unwrap();
+                });
+                while waiting() <= n {
+                    thread::yield_now();
+                }
+            }
+            let start = Instant::now();
+            assert!(PLACE.take(1, 1, patience, &AtomicBool::new(false)).is_none(), "too many wait already");
+            assert!(start.elapsed() < Duration::from_secs(30), "that is said at once");
+            drop(held);
+        });
+        drop(came);
+        let order: Vec<u64> = order.iter().collect();
+        assert_eq!((order.len(), order[0]), (WAITING + 1, 2), "the other one first, though it came last");
     }
 
     #[cfg(feature = "scan")]
