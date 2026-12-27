@@ -13,7 +13,7 @@ use std::{
     collections::{BTreeMap, VecDeque},
     env, io,
     io::{Read, Write},
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::{
         Condvar, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -67,6 +67,11 @@ const WATCH: Duration = Duration::from_millis(200);
 /// Whether that is so. macOS counts only large pieces of memory against the limit, not what comes from the space its
 /// allocator has set aside; Windows has limits only through calls that are not safe.
 const WATCHED: bool = cfg!(any(target_os = "macos", windows));
+/// How long a process may take to end once it has closed its output: one that lives on is ended.
+const LEAVING: Duration = Duration::from_secs(10);
+/// How often a file is tried whose process a signal from outside ended: a service that is stopped, say, sends it to
+/// every process of the program. After that it counts as one that cannot be read, so that it is not read for ever.
+const TRIES: usize = 3;
 /// The longest text with its positions: some ten thousand pages.
 const TEXT: u64 = 128 << 20;
 /// How long a request that was not finished is refused at once.
@@ -406,7 +411,8 @@ pub(crate) fn ask_until(request: &Request, files: &[&[u8]], whose: u64, stop: &A
     if known_unfinished() {
         return Err(Failed::File(STOPPED.into()));
     }
-    match run(program().map_err(away)?, &asked, files, limits, share().memory, stop).map_err(away)? {
+    let once = || run(program()?, &asked, files, limits, share().memory, stop);
+    match unless_stopping(once, stop).map_err(away)? {
         Ended::Stopped => Err(Failed::Now(STOPPING.into())),
         Ended::Answered(answer) => answer.map_err(Failed::File),
         Ended::Late if matches!(request, Request::Read { patient: false, .. }) => Err(Failed::Slow),
@@ -420,6 +426,30 @@ pub(crate) fn ask_until(request: &Request, files: &[&[u8]], whose: u64, stop: &A
             Err(Failed::File(if ended == Ended::TooMuch { TOO_MUCH } else { STOPPED }.into()))
         }
     }
+}
+
+/// Does the work `once` – again if a signal from outside ended its process, [`TRIES`] times at most. What goes wrong
+/// while the program itself stops says nothing about the file: the program may hear of it a moment after its processes.
+fn unless_stopping(mut once: impl FnMut() -> io::Result<Ended>, stop: &AtomicBool) -> io::Result<Ended> {
+    for _ in 0..TRIES {
+        let ended = once()?;
+        if matches!(ended, Ended::Answered(_)) {
+            return Ok(ended);
+        }
+        if matches!(ended, Ended::Stopped | Ended::Died) {
+            let since = Instant::now();
+            while !stop.load(Ordering::Relaxed) && since.elapsed() < LOOK {
+                thread::sleep(LOOK / 50);
+            }
+        }
+        if stop.load(Ordering::Relaxed) {
+            return Ok(Ended::Stopped);
+        }
+        if ended != Ended::Stopped {
+            return Ok(ended);
+        }
+    }
+    Ok(Ended::Died)
 }
 
 fn away(error: io::Error) -> Failed {
@@ -437,6 +467,12 @@ fn program() -> io::Result<Command> {
     command.env("MALLOC_ARENA_MAX", "2");
     #[cfg(windows)]
     command.envs(env::var_os("SystemRoot").map(|root| ("SystemRoot", root)));
+    // Ctrl-C in a terminal is for the program, which ends its processes itself.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    // The same with a console of its own, without a window (`CREATE_NO_WINDOW`). Not tried on Windows yet (OPEN).
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     Ok(command)
 }
 
@@ -448,10 +484,28 @@ enum Ended {
     Late,
     /// It took more memory than it may, and was seen at it.
     TooMuch,
-    /// Nobody waits for it any more.
+    /// Nobody waits for it any more, or somebody else ended it ([`from_outside`]).
     Stopped,
     /// By itself, without a whole answer.
     Died,
+}
+
+/// How a process without a whole answer ended, once it has.
+fn without_answer(status: Option<ExitStatus>) -> Ended {
+    if status.is_some_and(from_outside) { Ended::Stopped } else { Ended::Died }
+}
+
+/// Whether a process was told to end, as every process of a program is when it is stopped: by SIGHUP, SIGINT or
+/// SIGTERM. Not by SIGKILL, which is also how the system ends one that takes too much memory.
+#[cfg(unix)]
+fn from_outside(status: ExitStatus) -> bool {
+    matches!(std::os::unix::process::ExitStatusExt::signal(&status), Some(1 | 2 | 15))
+}
+
+/// The same on Windows, where Ctrl-C leaves its own exit code (`STATUS_CONTROL_C_EXIT`).
+#[cfg(not(unix))]
+fn from_outside(status: ExitStatus) -> bool {
+    status.code() == Some(0xC000_013A_u32 as i32)
 }
 
 /// The memory a process holds, as a program of the system says; none if that does not work, or the process has ended.
@@ -537,7 +591,9 @@ fn run(
                 Err(mpsc::RecvTimeoutError::Timeout) if stop.load(Ordering::Relaxed) => break Err(Ended::Stopped),
                 Err(mpsc::RecvTimeoutError::Timeout) if left > pause => {}
                 Err(mpsc::RecvTimeoutError::Timeout) => break Err(Ended::Late),
-                Err(mpsc::RecvTimeoutError::Disconnected) => break Err(Ended::Died),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    break Err(without_answer(child.ended_soon()));
+                }
             }
         };
         if answer.is_err() {
@@ -551,8 +607,12 @@ fn run(
         Ok(answer) => answer,
         Err(ended) => return Ok(ended),
     };
-    if answer.len() as u64 == limits.answer || !child.0.wait()?.success() {
+    if answer.len() as u64 == limits.answer {
         return Ok(Ended::Died);
+    }
+    let status = child.ended_soon();
+    if !status.is_some_and(|status| status.success()) {
+        return Ok(without_answer(status));
     }
     Ok(Ended::Answered(match tag {
         DONE => Ok(answer),
@@ -561,6 +621,19 @@ fn run(
 }
 
 struct Running(Child);
+
+impl Running {
+    /// How the process ended, now that its output is closed; none if it lives on.
+    fn ended_soon(&mut self) -> Option<ExitStatus> {
+        let since = Instant::now();
+        loop {
+            match self.0.try_wait() {
+                Ok(None) if since.elapsed() < LEAVING => thread::sleep(Duration::from_millis(5)),
+                ended => return ended.ok().flatten(),
+            }
+        }
+    }
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
@@ -681,6 +754,59 @@ mod tests {
         // One that says something all the time has an end, too.
         assert_eq!(sh(r"while printf '\000'; do sleep 0.05; done", 10_000, 500), Ended::Late);
         assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn one_that_is_told_to_end_is_no_bad_file() {
+        for signal in ["HUP", "INT", "TERM"] {
+            // Before an answer, between pages, and in the middle of an answer.
+            for said in ["", r"printf '\000'; ", r"printf '\001half'; "] {
+                assert_eq!(sh(&format!("{said}kill -{signal} $$"), 60_000, 60_000), Ended::Stopped, "{said}{signal}");
+            }
+        }
+        // As the system does where memory is short.
+        assert_eq!(sh(r"printf '\001half'; kill -KILL $$", 60_000, 60_000), Ended::Died);
+        // One that says no more, but lives on, is not waited for.
+        let start = Instant::now();
+        for said in ["", r"printf '\001text'; "] {
+            assert_eq!(sh(&format!("{said}exec sleep 300 >&-"), 200_000, 200_000), Ended::Died, "{said}");
+        }
+        assert!(start.elapsed() < Duration::from_secs(120), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn what_goes_wrong_while_the_program_stops_is_not_the_files_fault() {
+        let ends = |ended: fn() -> Ended, stop: &AtomicBool| {
+            let mut times = 0;
+            let once = || {
+                times += 1;
+                Ok(ended())
+            };
+            (unless_stopping(once, stop).unwrap(), times)
+        };
+        let going = AtomicBool::new(false);
+        assert_eq!(ends(|| Ended::Died, &going), (Ended::Died, 1));
+        assert_eq!(ends(|| Ended::TooMuch, &going), (Ended::TooMuch, 1));
+        // Told to end again and again, though the program goes on: not for ever.
+        assert_eq!(ends(|| Ended::Stopped, &going), (Ended::Died, TRIES));
+        let mut answers = [Ended::Answered(Ok(vec![1])), Ended::Stopped].into_iter();
+        let once = || Ok(answers.next_back().expect("tried once more"));
+        assert_eq!(unless_stopping(once, &going).unwrap(), Ended::Answered(Ok(vec![1])));
+
+        for ended in [|| Ended::Died, || Ended::Stopped, || Ended::Late] {
+            assert_eq!(ends(ended, &AtomicBool::new(true)), (Ended::Stopped, 1));
+        }
+        // The program hears of it a moment after the process.
+        for ended in [|| Ended::Died, || Ended::Stopped] {
+            let stop = AtomicBool::new(false);
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    thread::sleep(LOOK / 10);
+                    stop.store(true, Ordering::Relaxed);
+                });
+                assert_eq!(ends(ended, &stop), (Ended::Stopped, 1));
+            });
+        }
     }
 
     #[test]
