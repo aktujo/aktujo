@@ -196,6 +196,33 @@ The client is synchronous: from an async handler, call it in `tokio::task::spawn
 live in PostgreSQL – kernoid's node (`kernoid-relay`, feature `node`) – is how [aktujo's own server](server.md)
 does it; `crates/aktujo-server` shows how `aktujo-service` stands on it, and acts for the people who are signed in.
 
+## Files you did not make
+
+A PDF can be made to fill all memory or to be drawn without end, and it can come from anyone who may add a document or
+share one with you. `aktujo-scan` refuses a page whose pictures would unpack to more than 600 MB, and panics while
+reading or drawing are errors there and in `aktujo-extract`. The rest cannot be stopped from within.
+So let a program of your own begin with
+
+```rust
+fn main() {
+    aktujo_service::work_apart();
+    // … the program
+}
+```
+
+`aktujo-service` then starts the program once more for each file it reads or draws. That process gets the file and
+nothing else, not even the environment. It ends when it takes more than 2 GiB, when a page takes more than five minutes to
+read or one to draw, and after an hour of reading or ten minutes of drawing in all. The document counts as one that could
+not be read, and is not tried again. At most half as many such processes run at once as there are processor cores, up to
+four that read and four that draw.
+
+Where that does not go, a file made for it can still end your program or keep one of its threads busy:
+
+- on **iOS**, which lets no app start a program, and in **apps of Flutter**, whose program is not yours to begin – there a
+  document at which the app ended three times is not read again;
+- on **Windows** the time is limited, the memory is not (OPEN);
+- with an `Extractor` of your own (`Reader::new`), and with `aktujo-extract` and `aktujo-scan` used directly.
+
 ## On aktujo's server
 
 A program for many people that wants more than the libraries – accounts, organisations, spaces with rights, reading,
@@ -221,6 +248,9 @@ run_with(Path::new("server.toml"), program, |server| {
 .await?;
 ```
 
+- **Files of others.** Call `aktujo_service::work_apart()` first in `main`: then files are read and drawn in processes
+  of their own, with limits, and one made to break the server only fails itself
+  ([below](#files-you-did-not-make)). Without it the server warns at its start.
 - **Routes.** A handler that takes a `Caller` answers whoever is signed in, over both ways of signing in; anyone else
   gets `401`. `caller.act(|workspace| …)` works in the workspace as that account sees it, and writes in its name;
   afterwards wake `caller.organisation.syncer()`, and `worker()` for a new file. A handler without a `Caller` is open to all.

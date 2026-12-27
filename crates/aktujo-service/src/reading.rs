@@ -20,7 +20,11 @@ use aktujo_extract::{Extraction, Extractor, Method, Options, Page, Pure};
 use aktujo_rules::{Recogniser, Rules};
 use serde::{Deserialize, Serialize};
 
-use crate::{AppError, DocumentId, Sha256Hash, SpaceId, StreamId, Workspace, courier, fetching};
+use crate::{
+    AppError, DocumentId, Sha256Hash, SpaceId, StreamId, Workspace,
+    apart::{Failed, Request, ask, works_apart},
+    courier, fetching,
+};
 
 /// The format of the text that was read, as it is kept.
 const TEXT_FORMAT: u32 = 1;
@@ -106,9 +110,23 @@ impl std::fmt::Debug for Job {
     }
 }
 
+/// After so many attempts at a version during which the program ended, it counts as one that cannot be read. More than
+/// one, since a phone ends programs in the background for reasons of its own.
+const ATTEMPTS: u32 = 3;
+/// The device setting that holds the version being read, and how often it was begun.
+const ATTEMPT: &str = "reading.attempt";
+
+/// How text is read.
+enum Reads {
+    /// Where the program runs.
+    Here(Box<dyn Extractor>),
+    /// In a process of its own for each file ([`work_apart`](crate::work_apart)).
+    Apart { ocr: bool },
+}
+
 /// What reads text and recognises documents.
 pub struct Reader {
-    extractor: Box<dyn Extractor>,
+    reads: Reads,
     recogniser: Box<dyn Recogniser>,
     options: Options,
 }
@@ -122,22 +140,28 @@ impl std::fmt::Debug for Reader {
 impl Reader {
     /// A reader of the given extractor and recogniser.
     pub fn new(extractor: Box<dyn Extractor>, recogniser: Box<dyn Recogniser>) -> Self {
-        Reader { extractor, recogniser, options: Options::default() }
+        Reader { reads: Reads::Here(extractor), recogniser, options: Options::default() }
     }
 
     /// The reader of this build: the backend `pure` with the models built in, if the build has OCR, and the rules
-    /// of the kinds of each space.
+    /// of the kinds of each space. It reads in a process of its own for each file if the program called
+    /// [`work_apart`](crate::work_apart) before.
     pub fn builtin() -> Result<Self, AppError> {
-        #[cfg(feature = "ocr")]
-        let pure = Pure::with_models(crate::models::MODELS).map_err(|e| AppError::Reading(e.to_string()))?;
-        #[cfg(not(feature = "ocr"))]
-        let pure = Pure::new();
-        Ok(Reader::new(Box::new(pure), Box::new(Rules::default())))
+        Reader::of(cfg!(feature = "ocr")).map_err(AppError::Reading)
+    }
+
+    fn of(ocr: bool) -> Result<Self, String> {
+        let recogniser = Box::new(Rules::default());
+        Ok(if works_apart() {
+            Reader { reads: Reads::Apart { ocr }, recogniser, options: Options::default() }
+        } else {
+            Reader::new(Box::new(pure(ocr)?), recogniser)
+        })
     }
 
     /// A reader of text layers only, with the rules of the kinds – what `aktujo-minimal` reads with.
     pub fn text_layer() -> Self {
-        Reader::new(Box::new(Pure::new()), Box::new(Rules::default()))
+        Reader::of(false).expect("no models to load")
     }
 
     /// The same, recognising documents with `recogniser` – a program's own code, after the rules of the kinds with
@@ -148,13 +172,51 @@ impl Reader {
 
     /// Whether this reader can use OCR.
     pub fn ocr(&self) -> bool {
-        self.extractor.abilities().ocr
+        match &self.reads {
+            Reads::Here(extractor) => extractor.abilities().ocr,
+            Reads::Apart { ocr } => *ocr,
+        }
     }
 
     /// Reads a job – the slow part, outside the workspace.
     pub fn read(&self, job: &Job) -> Result<Extraction, String> {
-        self.extractor.extract(&job.bytes, &job.media_type, &self.options).map_err(|e| e.to_string())
+        self.try_read(job).unwrap_or_else(|e| Err(e.to_string()))
     }
+
+    /// As [`read`](Self::read); an error where it could not be tried and is worth trying again.
+    fn try_read(&self, job: &Job) -> Result<Result<Extraction, String>, AppError> {
+        match &self.reads {
+            Reads::Here(extractor) => {
+                let read = || extractor.extract(&job.bytes, &job.media_type, &self.options);
+                let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read));
+                Ok(read.map_or_else(|_| Err("the file cannot be read".into()), |read| read.map_err(|e| e.to_string())))
+            }
+            Reads::Apart { ocr } => {
+                let request = Request::Read { media_type: job.media_type.clone(), ocr: *ocr };
+                match ask(&request, &[&job.bytes]) {
+                    Ok(answer) => Ok(serde_json::from_slice(&answer).map_err(|e| e.to_string())),
+                    Err(Failed::File(why)) => Ok(Err(why)),
+                    Err(failed) => Err(failed.into()),
+                }
+            }
+        }
+    }
+}
+
+/// What the process of its own does with a file.
+pub(crate) fn answer(bytes: &[u8], media_type: &str, ocr: bool, page: impl FnMut()) -> Result<Vec<u8>, String> {
+    let read = pure(ocr)?.extract_with(bytes, media_type, &Options::default(), page).map_err(|e| e.to_string())?;
+    Ok(serde_json::to_vec(&read).expect("text as JSON"))
+}
+
+/// The backend of this build, with the models built in if it is to use OCR.
+fn pure(ocr: bool) -> Result<Pure, String> {
+    #[cfg(feature = "ocr")]
+    if ocr {
+        return Pure::with_models(crate::models::MODELS).map_err(|e| e.to_string());
+    }
+    debug_assert!(!ocr, "no OCR in this build");
+    Ok(Pure::new())
 }
 
 /// Whether the newest version of a document waits for a reader that can (`ocr`) or cannot use OCR.
@@ -185,7 +247,7 @@ impl Workspace {
         for (space, document, original) in self.waiting_to_read(ocr) {
             // Not here and the relay out of reach: another time.
             if let Some(bytes) = self.original_bytes(&original.hash).ok().flatten()
-                && let Some(job) = self.begin_reading(space, document, original, bytes, ocr)
+                && let Some(job) = self.begin_reading(space, document, original, bytes, ocr, false)?
             {
                 return Ok(Some(job));
             }
@@ -205,7 +267,8 @@ impl Workspace {
         waiting.into_iter().map(|(s, d)| (s.clone(), d.id.clone(), d.current().original.clone())).collect()
     }
 
-    /// Hands out a version that waits, with its bytes – unless it does no more.
+    /// Hands out a version that waits, with its bytes – unless it does no more. Read `apart`, it cannot end the program;
+    /// otherwise it is noted, and one at which the program ended [`ATTEMPTS`] times is not tried again.
     fn begin_reading(
         &mut self,
         space: SpaceId,
@@ -213,13 +276,25 @@ impl Workspace {
         original: Original,
         bytes: Vec<u8>,
         ocr: bool,
-    ) -> Option<Job> {
-        let document = self.document(&space, &id).ok()?;
+        apart: bool,
+    ) -> Result<Option<Job>, AppError> {
+        let Ok(document) = self.document(&space, &id) else { return Ok(None) };
         if document.trashed || document.current().original.hash != original.hash || !waits(document, ocr) {
-            return None;
+            return Ok(None);
         }
-        self.reading = Some((space.clone(), id.clone()));
-        Some(Job { space, document: id, version: original.hash, media_type: original.media_type, bytes })
+        let job = Job { space, document: id, version: original.hash, media_type: original.media_type, bytes };
+        if !apart {
+            let noted = self.streams.store().setting(None, ATTEMPT)?.unwrap_or_default();
+            let before = noted.split_once(' ').filter(|(version, _)| *version == job.version.to_string());
+            let before = before.and_then(|(_, times)| times.parse().ok()).unwrap_or(0);
+            if before >= ATTEMPTS {
+                self.write_failure(job, ocr, "the program ended while reading it")?;
+                return Ok(None);
+            }
+            self.streams.store().set_setting(None, ATTEMPT, &format!("{} {}", job.version, before + 1))?;
+        }
+        self.reading = Some((job.space.clone(), job.document.clone()));
+        Ok(Some(job))
     }
 
     /// Writes what reading a job gave: the text as an original, the `document_read` event, and – for the newest
@@ -255,29 +330,22 @@ impl Workspace {
         text: Option<Sha256Hash>,
         reader: &Reader,
     ) -> Result<(), AppError> {
+        self.streams.store().set_setting(None, ATTEMPT, "")?;
         let ocr = reader.ocr();
-        let event = match &result {
-            Ok(extraction) => DocumentEvent::DocumentRead {
-                document: job.document.clone(),
-                version: job.version,
-                text,
-                ocr,
-                pages: extraction.pages.len() as u32,
-                unread: extraction.pages.iter().filter(|p| p.method == Method::None).count() as u32,
-                error: None,
-            },
-            Err(error) => DocumentEvent::DocumentRead {
-                document: job.document.clone(),
-                version: job.version,
-                text: None,
-                ocr,
-                pages: 0,
-                unread: 0,
-                error: Some(error.clone()),
-            },
+        let extraction = match result {
+            Ok(extraction) => extraction,
+            Err(error) => return self.write_failure(job, ocr, &error),
+        };
+        let event = DocumentEvent::DocumentRead {
+            document: job.document.clone(),
+            version: job.version,
+            text,
+            ocr,
+            pages: extraction.pages.len() as u32,
+            unread: extraction.pages.iter().filter(|p| p.method == Method::None).count() as u32,
+            error: None,
         };
         self.write_document(&job.space, &event)?;
-        let Ok(extraction) = result else { return Ok(()) };
         let document = self.document(&job.space, &job.document)?;
         if document.current().original.hash != job.version {
             return Ok(());
@@ -286,6 +354,22 @@ impl Workspace {
         for suggestion in suggestions {
             self.write_document(&job.space, &suggestion)?;
         }
+        Ok(())
+    }
+
+    /// Writes that a version could not be read.
+    fn write_failure(&mut self, job: Job, ocr: bool, error: &str) -> Result<(), AppError> {
+        let event = DocumentEvent::DocumentRead {
+            document: job.document,
+            version: job.version,
+            text: None,
+            ocr,
+            pages: 0,
+            unread: 0,
+            error: Some(error.into()),
+        };
+        self.write_document(&job.space, &event)?;
+        self.streams.store().set_setting(None, ATTEMPT, "")?;
         Ok(())
     }
 
@@ -362,6 +446,7 @@ fn text_bytes(extraction: &Extraction) -> Vec<u8> {
 pub fn read_all(workspace: &Mutex<Workspace>, reader: &Reader) -> Result<usize, AppError> {
     let lock = || workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let ocr = reader.ocr();
+    let apart = matches!(reader.reads, Reads::Apart { .. });
     let mut count = 0;
     // Not here and the relay out of reach: another time.
     let mut missing = BTreeSet::new();
@@ -375,14 +460,15 @@ pub fn read_all(workspace: &Mutex<Workspace>, reader: &Reader) -> Result<usize, 
             missing.insert(hash);
             continue;
         };
-        let job = lock().begin_reading(space, id, original, bytes, ocr);
+        let job = lock().begin_reading(space, id, original, bytes, ocr, apart)?;
         let Some(job) = job else { continue };
-        let result = reader.read(&job);
+        let result = reader.try_read(&job);
         let stream = {
             let mut workspace = lock();
             workspace.reading = None;
             workspace.stream_of_reading(&job)?
         };
+        let result = result?;
         let Some(stream) = stream else { continue };
         let sealed = match &result {
             Ok(extraction) => {
@@ -698,5 +784,51 @@ mod tests {
         }
         assert_eq!(worker.problem(), None);
         drop(worker);
+    }
+
+    #[test]
+    fn a_version_at_which_the_program_ends_again_and_again_is_given_up() {
+        let folder = std::env::temp_dir().join(format!("aktujo-attempts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let keys = crate::MemoryKeys::default();
+        let (space, bad, good) = {
+            let mut w = Workspace::open(&folder, &keys).unwrap();
+            let space = w.found_space("Home").unwrap();
+            let bad = w.add_document(&space, file("bad.pdf", &pdf(&["bad"]))).unwrap().document;
+            let good = w.add_document(&space, file("good.pdf", &pdf(&["good"]))).unwrap().document;
+            (space, bad, good)
+        };
+        for _ in 0..ATTEMPTS {
+            // The program ends while it reads: nothing is finished.
+            let job = Workspace::open(&folder, &keys).unwrap().next_to_read(false).unwrap().unwrap();
+            assert_eq!(job.document, bad);
+        }
+        let workspace = Mutex::new(Workspace::open(&folder, &keys).unwrap());
+        assert_eq!(read_all(&workspace, &Reader::text_layer()).unwrap(), 1);
+        let w = workspace.into_inner().unwrap();
+        let error = |id| w.document(&space, id).unwrap().current().read.clone().unwrap().error;
+        assert_eq!(error(&bad).as_deref(), Some("the program ended while reading it"));
+        assert_eq!(error(&good), None);
+        drop(w);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_reader_that_panics_ends_nothing() {
+        struct Panics;
+        impl Extractor for Panics {
+            fn abilities(&self) -> aktujo_extract::Abilities {
+                aktujo_extract::Abilities { text_layer: true, ocr: false }
+            }
+            fn extract(&self, _: &[u8], _: &str, _: &Options) -> Result<Extraction, aktujo_extract::ExtractError> {
+                panic!("at this file")
+            }
+        }
+        let workspace = Mutex::new(Workspace::in_memory("laptop").unwrap());
+        let space = workspace.lock().unwrap().found_space("Home").unwrap();
+        workspace.lock().unwrap().add_document(&space, file("a.pdf", &pdf(&["a"]))).unwrap();
+        let reader = Reader::new(Box::new(Panics), Box::new(Rules::default()));
+        assert_eq!(read_all(&workspace, &reader).unwrap(), 1);
+        assert_eq!(read_all(&workspace, &reader).unwrap(), 0, "it is not tried again");
     }
 }

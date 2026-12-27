@@ -47,6 +47,7 @@ use reading::Texts;
 
 mod access;
 mod acting;
+mod apart;
 mod catalog;
 mod changes;
 mod changing;
@@ -78,6 +79,7 @@ pub use aktujo_core::{
     Role, SERVER, Scope, Shows, Since, SpaceSettings, To, USER, kind_id,
 };
 pub use aktujo_extract::{Extraction, Line, Method, Page};
+pub use apart::{work_apart, works_apart};
 pub use catalog::{
     Catalog, Choice, DEFAULT_SOURCE, Entry, ListedKind, OFFICIAL_AUTHOR, Origin as TemplateOrigin, Plan, Planned,
     Source, SourceInfo, Standing, Step, Template, fetch_catalog, fetch_template, source_url, template_of_file,
@@ -184,6 +186,9 @@ pub enum AppError {
     /// Reading text: the models, or text kept in a form not known.
     #[error("reading: {0}")]
     Reading(String),
+    /// No process could be started for a file, or too many run already: another time.
+    #[error("{0}")]
+    Busy(String),
     /// The data folder is there, but its key is not in the key store.
     #[error("the key of this data folder ({0}) is not in the key store")]
     KeyMissing(String),

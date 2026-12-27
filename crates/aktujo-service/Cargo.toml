@@ -35,6 +35,9 @@ sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
 [dev-dependencies]
 kernoid-relay = { workspace = true, features = ["testing"] }
 

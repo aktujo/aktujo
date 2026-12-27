@@ -168,6 +168,7 @@ impl From<AppError> for ApiError {
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
             AppError::NotAllowed(_) => StatusCode::FORBIDDEN,
             AppError::Sync(_) | AppError::Catalog(_) => StatusCode::BAD_GATEWAY,
+            AppError::Busy(_) => StatusCode::SERVICE_UNAVAILABLE,
             AppError::Database(_)
             | AppError::Originals(_)
             | AppError::Keys(_)

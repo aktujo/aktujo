@@ -16,8 +16,28 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   read without `regex`, and neither `futures-executor` nor `@tsconfig/svelte`. What stays has its reason in
   `dependencies.toml`.
 
+### Security
+
+- A file that takes too much memory or time no longer takes the program with it, and no longer keeps other documents from
+  being read: files are read and drawn in a process of their own, with limits. Every version up to 0.8.0 is affected:
+  whoever may add documents to a space could stop a server. Update servers soon. What remains on phones, in apps
+  and on Windows is in [Build it in](docs/embedding.md#files-you-did-not-make).
+
+### Added
+
+- `aktujo_service::work_apart()`, to be called first in `main` by programs built on `aktujo-service` or `aktujo-server`
+  – without it, they read files in their own process as before.
+- `aktujo_scan::improve_files` improves long documents one page at a time; `Pure::extract_with` tells after each page.
+
+### Upgrading
+
+- `aktujo_scan::render` returns a `Result`; `ScanError` has `TooLarge`, and `AppError` has `Busy` (the API answers `503`).
+
 ### Fixed
 
+- A document at which the program ended three times while reading it is not read again at the next start.
+- A page that cannot be drawn stays unread; the other pages of the document are read.
+- Improving a long PDF holds one page in memory, not all of them.
 - Suggestions no longer stop with a crash at a text whose amounts are written with digits of other scripts (`12,٥0 €`):
   dates and amounts are read from the digits 0 to 9 only.
 

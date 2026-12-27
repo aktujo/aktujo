@@ -346,6 +346,8 @@ mod server {
 }
 
 fn main() -> Result<()> {
+    // First: files are read and drawn in processes of their own.
+    aktujo_service::work_apart();
     match kernoid_runtime::cli::parse::<Cli>("aktujo", env!("CARGO_PKG_VERSION")).command {
         Command::Tui { data } => {
             let (workspace, background) = data.open()?;

@@ -7,12 +7,16 @@
 //! functions here work on them), so that a slow page holds nothing. Only in the full build: `aktujo-minimal` has no
 //! `aktujo-scan`.
 
-use std::ops::DerefMut;
+use std::{borrow::Cow, ops::DerefMut};
 
 use aktujo_scan::{DPI, Written};
 use image::{DynamicImage, ImageFormat};
+use serde::{Deserialize, Serialize};
 
-use crate::{AppError, DocumentId, NewFile, SpaceId, Workspace};
+use crate::{
+    AppError, DocumentId, NewFile, SpaceId, Workspace,
+    apart::{Request, ask, works_apart},
+};
 
 pub use aktujo_scan::{Colour, Crop, Improve, Quad, ScanError};
 
@@ -134,64 +138,122 @@ fn improved_name(from: &str, extension: &str) -> String {
     format!("{stem}.{extension}")
 }
 
+/// What can be asked about files: worked on in a process of its own where the program does so
+/// ([`work_apart`](crate::work_apart)).
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) enum Asked {
+    PageCount { media_type: String },
+    PagePng { media_type: String, page: usize, width: u32 },
+    FindCorners { media_type: String, page: usize },
+    PreviewPng { media_type: String, improve: Improve, page: usize, width: u32 },
+    Improved { media_types: Vec<String>, improve: Improve, as_pdf: bool },
+}
+
+impl Asked {
+    /// The answer: a picture, a file after a byte for its type, or JSON. `done` is called after each page.
+    pub(crate) fn answer<B: AsRef<[u8]>>(self, files: &[B], done: impl FnMut()) -> Result<Vec<u8>, ScanError> {
+        let file = files.first().ok_or(ScanError::NoPages)?.as_ref();
+        Ok(match self {
+            Asked::PageCount { media_type } => json(&aktujo_scan::page_count(file, &media_type)?),
+            Asked::PagePng { media_type, page, width } => {
+                png(&aktujo_scan::page(file, &media_type, page, DPI)?.image, width)?
+            }
+            Asked::FindCorners { media_type, page } => {
+                json(&aktujo_scan::find_corners(&aktujo_scan::page(file, &media_type, page, DPI)?.image))
+            }
+            Asked::PreviewPng { media_type, improve, page, width } => {
+                let index = match &improve.pages {
+                    Some(pages) => *pages.get(page).ok_or(ScanError::NoPage(page))?,
+                    None => page,
+                };
+                let source = aktujo_scan::page(file, &media_type, index, DPI)?;
+                png(&aktujo_scan::improve_page(&source, index, &improve).image, width)?
+            }
+            Asked::Improved { media_types, improve, as_pdf } => {
+                let files: Vec<(&[u8], &str)> =
+                    files.iter().map(AsRef::as_ref).zip(media_types.iter().map(String::as_str)).collect();
+                let written = aktujo_scan::improve_files(&files, &improve, as_pdf, done)?;
+                let kind = KINDS.iter().position(|(kind, _)| *kind == written.media_type).expect("one of them");
+                let mut answer = written.bytes;
+                answer.push(kind as u8);
+                answer
+            }
+        })
+    }
+
+    fn ask(self, files: &[&VersionFile]) -> Result<Vec<u8>, AppError> {
+        let files: Vec<&[u8]> = files.iter().map(|file| file.bytes.as_slice()).collect();
+        if works_apart() { Ok(ask(&Request::Scan(self), &files)?) } else { Ok(self.answer(&files, || {})?) }
+    }
+}
+
+/// What is written, and its extension.
+const KINDS: [(&str, &str); 3] = [("application/pdf", "pdf"), ("image/png", "png"), ("image/jpeg", "jpg")];
+
+fn json(value: &impl Serialize) -> Vec<u8> {
+    serde_json::to_vec(value).expect("JSON")
+}
+
+fn from_json<T: serde::de::DeserializeOwned>(answer: &[u8]) -> Result<T, AppError> {
+    serde_json::from_slice(answer).map_err(|e| AppError::Scan(e.to_string()))
+}
+
 /// How many pages a file has.
 pub fn page_count(file: &VersionFile) -> Result<usize, AppError> {
-    Ok(aktujo_scan::page_count(&file.bytes, &file.media_type)?)
+    from_json(&Asked::PageCount { media_type: file.media_type.clone() }.ask(&[file])?)
 }
 
 /// A PNG of a picture, at most `width` pixels wide.
-fn png(image: &image::RgbImage, width: u32) -> Result<Vec<u8>, AppError> {
-    let image = DynamicImage::ImageRgb8(image.clone());
+fn png(image: &image::RgbImage, width: u32) -> Result<Vec<u8>, ScanError> {
     let image = if width > 0 && image.width() > width {
-        image.resize(width, u32::MAX, image::imageops::FilterType::Triangle)
+        Cow::Owned(
+            DynamicImage::ImageRgb8(image.clone())
+                .resize(width, u32::MAX, image::imageops::FilterType::Triangle)
+                .to_rgb8(),
+        )
     } else {
-        image
+        Cow::Borrowed(image)
     };
     let mut bytes = Vec::new();
     image
         .write_to(&mut std::io::Cursor::new(&mut bytes), ImageFormat::Png)
-        .map_err(|e| AppError::Scan(e.to_string()))?;
+        .map_err(|e| ScanError::Unreadable(e.to_string()))?;
     Ok(bytes)
 }
 
 /// A page of a file as a PNG at most `width` pixels wide – to look at it, also in the browser.
 pub fn page_png(file: &VersionFile, page: usize, width: u32) -> Result<Vec<u8>, AppError> {
-    let page = aktujo_scan::page(&file.bytes, &file.media_type, page, DPI)?;
-    png(&page.image, width)
+    Asked::PagePng { media_type: file.media_type.clone(), page, width }.ask(&[file])
 }
 
 /// The corners of the sheet of paper on the page `page` (from 0) of a file – a photo, say – as shares of the page;
 /// none if the page fills the picture already or no sheet stands out.
 pub fn find_corners(file: &VersionFile, page: usize) -> Result<Option<Quad>, AppError> {
-    let page = aktujo_scan::page(&file.bytes, &file.media_type, page, DPI)?;
-    Ok(aktujo_scan::find_corners(&page.image))
+    from_json(&Asked::FindCorners { media_type: file.media_type.clone(), page }.ask(&[file])?)
 }
 
 /// The page `page` (from 0) of what `improve` would make of a file, as a PNG at most `width` pixels wide.
 pub fn preview_png(file: &VersionFile, improve: &Improve, page: usize, width: u32) -> Result<Vec<u8>, AppError> {
-    let index = match &improve.pages {
-        Some(pages) => *pages.get(page).ok_or(ScanError::NoPage(page))?,
-        None => page,
-    };
-    let source = aktujo_scan::page(&file.bytes, &file.media_type, index, DPI)?;
-    png(&aktujo_scan::improve_page(&source, index, improve).image, width)
+    Asked::PreviewPng { media_type: file.media_type.clone(), improve: improve.clone(), page, width }.ask(&[file])
 }
 
 /// What `improve` makes of a file: a PDF stays a PDF, one image an image.
 pub fn improved(file: &VersionFile, improve: &Improve) -> Result<Written, AppError> {
-    let pages = aktujo_scan::pages(&file.bytes, &file.media_type, DPI)?;
-    let is_pdf = file.media_type == "application/pdf";
-    Ok(aktujo_scan::write(&aktujo_scan::improve(&pages, improve)?, is_pdf)?)
+    written(&[file], improve, file.media_type == "application/pdf")
 }
 
 /// The pages of several files, in their order, as one PDF – improved as `improve` says, its pages counted across
 /// all of them.
 pub fn combined(files: &[VersionFile], improve: &Improve) -> Result<Written, AppError> {
-    let mut pages = Vec::new();
-    for file in files {
-        pages.extend(aktujo_scan::pages(&file.bytes, &file.media_type, DPI)?);
-    }
-    Ok(aktujo_scan::write(&aktujo_scan::improve(&pages, improve)?, true)?)
+    written(&files.iter().collect::<Vec<_>>(), improve, true)
+}
+
+fn written(files: &[&VersionFile], improve: &Improve, as_pdf: bool) -> Result<Written, AppError> {
+    let media_types = files.iter().map(|file| file.media_type.clone()).collect();
+    let mut bytes = Asked::Improved { media_types, improve: improve.clone(), as_pdf }.ask(files)?;
+    let kind = bytes.pop().and_then(|kind| KINDS.get(usize::from(kind)));
+    let (media_type, extension) = *kind.ok_or_else(|| AppError::Scan("nothing was written".into()))?;
+    Ok(Written { bytes, media_type, extension })
 }
 
 #[cfg(test)]

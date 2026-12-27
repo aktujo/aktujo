@@ -122,6 +122,14 @@ For people without an account: the links are made at a document or a folder and 
 `/aktujo/links/<organisation>/g/…` on the same address. Ten wrong passwords from one address, or a hundred for one link,
 within an hour close it to further tries – for a quarter of an hour at first, then for longer.
 
+## Files that harm
+
+Each file is read and drawn in a process of its own, with at most 2 GiB of memory, five minutes to read a page and one to
+draw it; a file that takes more is one that could not be read, and the server goes on. Up to four such processes read and
+four draw at the same time, at most half as many as the machine has cores each: leave memory for them beside the server's
+own. If a container has less, the system ends such a process before the server – unless it is told to end the whole
+container (on Kubernetes the default with cgroups v2, `singleProcessOOMKill`). Tested on macOS; on Linux OPEN.
+
 ## Backups
 
 Together: the database – with `[provider]` the whole folder `data`, while the server is stopped – and the originals. And

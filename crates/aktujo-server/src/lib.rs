@@ -280,6 +280,9 @@ pub async fn run_with(
         told.cancel();
     });
     let url = format!("{}{}", settings.public_url, program.home.as_deref().unwrap_or(HOME));
+    if !aktujo_service::works_apart() {
+        tracing::warn!("files are read in the server's own process: call aktujo_service::work_apart() first in main");
+    }
     let server = Server::start_with(settings, program, shutdown).await?;
     let (quick, transfers) = routes(&server);
     let app = server.router_with(quick, transfers);

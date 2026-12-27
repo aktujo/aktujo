@@ -21,6 +21,10 @@ aktujo-tui.workspace = true
 aktujo-web.workspace = true
 tokio.workspace = true
 
+[dev-dependencies]
+miniz_oxide.workspace = true
+serde_json.workspace = true
+
 [features]
 default = ["ocr", "server"]
 # Scanning and OCR, the models built in; without the default features the program is aktujo-minimal.
