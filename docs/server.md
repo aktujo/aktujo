@@ -153,10 +153,15 @@ about it at the start, and shares out the memory of the whole machine, so that f
 Run it on a system with version 2, where `stat -fc %T /sys/fs/cgroup` says `cgroup2fs`. Where that does not go, give the
 container 24 GiB, or as much memory as the machine has if that is less.
 
+Where organisations share a server and do not trust each other, give it 8 GiB and four cores. With 2 or 4 GiB there is
+one place to read and one to draw: while one organisation adds files that take without end, another waits up to 20
+seconds more for a document to be read, and about a minute for a page. From 8 GiB on it noticed next to nothing.
+
 The program starts itself again for each file (`/proc/self/exe`), and needs nothing else for it: no shell, no folder to
-write to, no rights. Tested on Linux (ARM64) in a container with nothing but the program and its libraries, as a user
-without rights, on a file system that can only be read, with 2 and 4 GiB and `memory.oom.group`; not on Kubernetes
-itself (OPEN).
+write to, no rights. An image of your own needs the certificates of the authorities (`ca-certificates`) as well, or the
+server does not start. Tested on Linux (ARM64) in a container with nothing but the program, its libraries and these
+certificates, as a user without rights, on a file system that can only be read, with 2, 4 and 8 GiB and
+`memory.oom.group`; not on Kubernetes itself (OPEN).
 
 ## Backups
 
