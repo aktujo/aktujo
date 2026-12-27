@@ -10,13 +10,13 @@
 //! the reason up to the end.
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     env, io,
     io::{Read, Write},
     process::{Child, Command, Stdio},
     sync::{
         Condvar, Mutex, MutexGuard, OnceLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     thread,
@@ -41,19 +41,26 @@ const LEAST: u64 = 512 << 20;
 struct Limits {
     page: Duration,
     in_all: Duration,
+    /// The longest answer, in bytes: the program that asked holds it in its own memory.
+    answer: u64,
 }
 
 /// To read at first: most files need less, and those that need more do not hold up the others.
-const FIRST: Limits = Limits { page: Duration::from_secs(20), in_all: Duration::from_secs(20) };
+const FIRST: Limits = Limits { page: Duration::from_secs(20), in_all: Duration::from_secs(20), answer: TEXT };
 /// To read in the end: a large sheet or a scan of many pages takes its time on a slow machine that is busy.
-const READING: Limits = Limits { page: Duration::from_secs(300), in_all: Duration::from_secs(1800) };
+const READING: Limits = Limits { page: Duration::from_secs(300), in_all: Duration::from_secs(1800), answer: TEXT };
 /// To draw: somebody waits for it.
 #[cfg(feature = "scan")]
-const DRAWING: Limits = Limits { page: Duration::from_secs(60), in_all: Duration::from_secs(600) };
+const DRAWING: Limits = Limits { page: Duration::from_secs(60), in_all: Duration::from_secs(600), answer: 1 << 30 };
+/// How long whoever wants to see a page waits for a place: longer than one page may take.
+#[cfg(feature = "scan")]
+const PATIENCE: Duration = Duration::from_secs(90);
+/// How many may wait for a page of one workspace: each keeps a thread of the program.
+const WAITING: usize = 64;
 /// How often whoever waits looks whether it still has to.
 const LOOK: Duration = Duration::from_millis(500);
-/// The longest answer: a document of pictures.
-const ANSWER: u64 = 1 << 30;
+/// The longest text with its positions: some ten thousand pages.
+const TEXT: u64 = 128 << 20;
 /// How long a request that was not finished is refused at once.
 const REMEMBERED: Duration = Duration::from_secs(600);
 /// How many of them are remembered.
@@ -120,8 +127,23 @@ impl Request {
             Request::Read { patient: false, .. } => (&READ, None, FIRST),
             Request::Read { patient: true, .. } => (&LONG, None, READING),
             #[cfg(feature = "scan")]
-            Request::Scan(_) => (&DRAWN, Some(DRAWING.page), DRAWING),
+            Request::Scan(_) => (&DRAWN, Some(PATIENCE), DRAWING),
         }
+    }
+
+    /// The name under which it is remembered that it was not finished: for a picture of a page that of the page, whatever
+    /// its size and what is to be improved, for anything else that of the whole request.
+    fn name(&self, files: &[&[u8]]) -> Sha256Hash {
+        let mut all = match self {
+            #[cfg(feature = "scan")]
+            Request::Scan(asked) => asked.page().map(|page| format!("page {page} ").into_bytes()),
+            Request::Read { .. } => None,
+        }
+        .unwrap_or_else(|| serde_json::to_vec(self).expect("a request as JSON"));
+        for file in files {
+            all.extend_from_slice(Sha256Hash::of(file).to_string().as_bytes());
+        }
+        Sha256Hash::of(&all)
     }
 
     /// How many of its kind run at once.
@@ -219,34 +241,89 @@ fn memory() -> Option<u64> {
     None
 }
 
-/// How many processes run at once, so that their memory together has a limit too.
+/// How many processes run at once, so that their memory together has a limit too – and whose they are, so that nobody
+/// takes all places: each workspace, an organisation in a server, has at most half of them, and those who wait take
+/// turns.
 struct Slots {
-    taken: Mutex<usize>,
-    free: Condvar,
+    queue: Mutex<Queue>,
+    changed: Condvar,
 }
 
-struct Slot<'a>(&'a Slots);
+struct Queue {
+    /// Counts who came and who went on.
+    clock: u64,
+    /// Whose work runs.
+    running: Vec<u64>,
+    /// Who waits: when they came, and whose work it is.
+    waiting: Vec<(u64, u64)>,
+    /// When each workspace had its last turn, as long as anybody waits.
+    turns: BTreeMap<u64, u64>,
+}
+
+impl Queue {
+    /// Whether it is the turn of the one who came at `came`: of those with a place left, of the workspace whose last turn
+    /// is the longest ago.
+    fn is_next(&self, came: u64, most: usize) -> bool {
+        let has_place = |whose: u64| self.running.iter().filter(|r| **r == whose).count() < most.div_ceil(2);
+        let waiting = self.waiting.iter().filter(|(_, whose)| has_place(*whose));
+        let next = waiting.min_by_key(|(came, whose)| (self.turns.get(whose).copied().unwrap_or(0), *came));
+        self.running.len() < most && next.is_some_and(|(next, _)| *next == came)
+    }
+}
+
+struct Slot<'a>(&'a Slots, u64);
 
 impl Slots {
     const fn new() -> Self {
-        Slots { taken: Mutex::new(0), free: Condvar::new() }
+        let queue = Queue { clock: 0, running: Vec::new(), waiting: Vec::new(), turns: BTreeMap::new() };
+        Slots { queue: Mutex::new(queue), changed: Condvar::new() }
     }
 
-    fn take(&self, most: usize, patience: Duration) -> Option<Slot<'_>> {
-        let waited = self.free.wait_timeout_while(locked(&self.taken), patience, |taken| *taken >= most);
-        let (mut taken, waited) = waited.unwrap_or_else(|poisoned| poisoned.into_inner());
-        if waited.timed_out() {
+    /// A place for work of `whose`, once it is its turn; none if that takes longer than `patience`, or `stop` is set.
+    fn take(&self, whose: u64, most: usize, patience: Option<Duration>, stop: &AtomicBool) -> Option<Slot<'_>> {
+        let since = Instant::now();
+        let mut queue = locked(&self.queue);
+        if patience.is_some() && queue.waiting.iter().filter(|(_, waits)| *waits == whose).count() >= WAITING {
             return None;
         }
-        *taken += 1;
-        Some(Slot(self))
+        queue.clock += 1;
+        let came = queue.clock;
+        queue.waiting.push((came, whose));
+        let has_place = loop {
+            if queue.is_next(came, most) {
+                break true;
+            }
+            let left = patience.map_or(LOOK, |patience| patience.saturating_sub(since.elapsed()));
+            if left.is_zero() || stop.load(Ordering::Relaxed) {
+                break false;
+            }
+            queue = self.changed.wait_timeout(queue, left.min(LOOK)).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+        };
+        queue.waiting.retain(|(waiting, _)| *waiting != came);
+        if has_place {
+            queue.running.push(whose);
+            queue.clock += 1;
+            let now = queue.clock;
+            queue.turns.insert(whose, now);
+        }
+        if queue.waiting.is_empty() {
+            queue.turns.clear();
+        }
+        drop(queue);
+        // Another may be next now.
+        self.changed.notify_all();
+        has_place.then_some(Slot(self, whose))
     }
 }
 
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
-        *locked(&self.0.taken) -= 1;
-        self.0.free.notify_one();
+        let mut queue = locked(&self.0.queue);
+        if let Some(at) = queue.running.iter().position(|whose| *whose == self.1) {
+            queue.running.swap_remove(at);
+        }
+        drop(queue);
+        self.0.changed.notify_all();
     }
 }
 
@@ -263,52 +340,54 @@ fn unfinished() -> MutexGuard<'static, VecDeque<(Sha256Hash, Instant)>> {
     unfinished
 }
 
-fn name(asked: &[u8], files: &[&[u8]]) -> Sha256Hash {
-    let mut all = asked.to_vec();
-    for file in files {
-        all.extend_from_slice(Sha256Hash::of(file).to_string().as_bytes());
-    }
-    Sha256Hash::of(&all)
+/// A number for a workspace, to tell whose work it is; 0 is nobody's.
+pub(crate) fn whose() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Asks a process of its own.
+/// Asks a process of its own, for the workspace `whose`.
 #[cfg(feature = "scan")]
-pub(crate) fn ask(request: &Request, files: &[&[u8]]) -> Result<Vec<u8>, Failed> {
-    ask_until(request, files, &AtomicBool::new(false))
+pub(crate) fn ask(request: &Request, files: &[&[u8]], whose: u64) -> Result<Vec<u8>, Failed> {
+    ask_until(request, files, whose, &AtomicBool::new(false))
 }
 
 /// The same, given up soon after `stop` is set.
-pub(crate) fn ask_until(request: &Request, files: &[&[u8]], stop: &AtomicBool) -> Result<Vec<u8>, Failed> {
+pub(crate) fn ask_until(request: &Request, files: &[&[u8]], whose: u64, stop: &AtomicBool) -> Result<Vec<u8>, Failed> {
     const STOPPED: &str = "it needs too much time or memory";
     const STOPPING: &str = "the program is stopping";
+    const BUSY: &str = "too many files are being worked on; try again later";
     let asked = serde_json::to_vec(request).expect("a request as JSON");
-    if !unfinished().is_empty() && unfinished().iter().any(|(known, _)| *known == name(&asked, files)) {
+    let known_unfinished = || {
+        let some = !unfinished().is_empty();
+        some && {
+            let name = request.name(files);
+            unfinished().iter().any(|(known, _)| *known == name)
+        }
+    };
+    if known_unfinished() {
         return Err(Failed::File(STOPPED.into()));
     }
     let (slots, patience, limits) = request.terms();
-    let since = Instant::now();
-    let _slot = loop {
-        if stop.load(Ordering::Relaxed) {
-            return Err(Failed::Now(STOPPING.into()));
-        }
-        match slots.take(request.at_once(), LOOK) {
-            Some(slot) => break slot,
-            None if patience.is_some_and(|patience| since.elapsed() >= patience) => {
-                return Err(Failed::Now("too many files are being worked on; try again later".into()));
-            }
-            None => {}
-        }
+    let Some(_slot) = slots.take(whose, request.at_once(), patience, stop) else {
+        let stopping = stop.load(Ordering::Relaxed);
+        return Err(Failed::Now(if stopping { STOPPING } else { BUSY }.into()));
     };
+    // Meanwhile another may have found out.
+    if known_unfinished() {
+        return Err(Failed::File(STOPPED.into()));
+    }
     match run(program().map_err(away)?, &asked, files, limits, stop).map_err(away)? {
         Ended::Stopped => Err(Failed::Now(STOPPING.into())),
         Ended::Answered(answer) => answer.map_err(Failed::File),
         Ended::Late if matches!(request, Request::Read { patient: false, .. }) => Err(Failed::Slow),
         Ended::Late | Ended::Died => {
+            let name = request.name(files);
             let mut unfinished = unfinished();
             if unfinished.len() == FAILURES {
                 unfinished.pop_front();
             }
-            unfinished.push_back((name(&asked, files), Instant::now()));
+            unfinished.push_back((name, Instant::now()));
             Err(Failed::File(STOPPED.into()))
         }
     }
@@ -364,7 +443,7 @@ fn run(mut command: Command, asked: &[u8], files: &[&[u8]], limits: Limits, stop
             let mut tag = [PAGE];
             while output.read_exact(&mut tag).is_ok() {
                 let mut answer = Vec::new();
-                if tag[0] != PAGE && output.by_ref().take(ANSWER).read_to_end(&mut answer).is_err() {
+                if tag[0] != PAGE && output.by_ref().take(limits.answer).read_to_end(&mut answer).is_err() {
                     return;
                 }
                 if said.send((tag[0], answer)).is_err() || tag[0] != PAGE {
@@ -395,7 +474,7 @@ fn run(mut command: Command, asked: &[u8], files: &[&[u8]], limits: Limits, stop
         Ok(answer) => answer,
         Err(ended) => return Ok(ended),
     };
-    if answer.len() as u64 == ANSWER || !child.0.wait()?.success() {
+    if answer.len() as u64 == limits.answer || !child.0.wait()?.success() {
         return Ok(Ended::Died);
     }
     Ok(Ended::Answered(match tag {
@@ -501,7 +580,7 @@ mod tests {
     fn sh(script: &str, page: u64, in_all: u64) -> Ended {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", script]);
-        let limits = Limits { page: Duration::from_millis(page), in_all: Duration::from_millis(in_all) };
+        let limits = Limits { page: Duration::from_millis(page), in_all: Duration::from_millis(in_all), answer: 1000 };
         run(command, b"{}", &[b"file"], limits, &AtomicBool::new(false)).unwrap()
     }
 
@@ -512,6 +591,7 @@ mod tests {
         assert_eq!(sh(r"printf '\001half'; exit 3", 5000, 5000), Ended::Died);
         assert_eq!(sh(r"printf '\000'", 5000, 5000), Ended::Died);
         assert_eq!(sh("kill -9 $$", 5000, 5000), Ended::Died);
+        assert_eq!(sh(r"printf '\001%2000s' long", 5000, 5000), Ended::Died);
 
         let start = Instant::now();
         assert_eq!(sh("exec sleep 60", 200, 60_000), Ended::Late);
@@ -530,16 +610,42 @@ mod tests {
     }
 
     #[test]
-    fn only_so_many_at_once() {
-        let slots = Slots::new();
-        let soon = Duration::from_millis(1);
-        let mut held = Vec::new();
-        while let Some(slot) = slots.take(3, soon) {
-            held.push(slot);
-        }
-        assert_eq!(held.len(), 3);
-        held.pop();
-        assert!(slots.take(3, soon).is_some());
+    fn nobody_takes_all_places_and_those_who_wait_take_turns() {
+        static PLACES: Slots = Slots::new();
+        let going = AtomicBool::new(false);
+        let take = |whose| PLACES.take(whose, 4, Some(Duration::from_millis(1)), &going);
+        let first = [take(1).unwrap(), take(1).unwrap()];
+        assert!(take(1).is_none(), "half of them");
+        let others = [take(2).unwrap(), take(3).unwrap()];
+        assert!(take(4).is_none(), "all of them");
+        drop((first, others));
+        assert!(PLACES.take(1, 1, Some(Duration::ZERO), &going).is_some(), "the only one");
+
+        let queue = |running: &[u64], waiting: &[(u64, u64)], turns: &[(u64, u64)]| Queue {
+            clock: 100,
+            running: running.to_vec(),
+            waiting: waiting.to_vec(),
+            turns: turns.iter().copied().collect(),
+        };
+        // The first had a turn, so the second is next though it came later; then whoever came first.
+        let two = queue(&[], &[(1, 1), (2, 1), (3, 2)], &[(1, 50)]);
+        assert_eq!([1, 2, 3].map(|came| two.is_next(came, 1)), [false, false, true]);
+        let two = queue(&[], &[(1, 1), (2, 1), (3, 2)], &[(1, 50), (2, 51)]);
+        assert_eq!([1, 2, 3].map(|came| two.is_next(came, 1)), [true, false, false]);
+        // Who has half of the places does not hold up the others.
+        let two = queue(&[1, 1], &[(1, 1), (3, 2)], &[(2, 51)]);
+        assert_eq!([1, 3].map(|came| two.is_next(came, 4)), [false, true]);
+    }
+
+    #[cfg(feature = "scan")]
+    #[test]
+    fn a_page_is_remembered_whatever_its_size() {
+        let page = |page, width| {
+            let asked = crate::improving::Asked::PagePng { media_type: "application/pdf".into(), page, width };
+            Request::Scan(asked).name(&[b"file"])
+        };
+        assert_eq!(page(0, 900), page(0, 901));
+        assert_ne!(page(0, 900), page(1, 900));
     }
 
     #[test]

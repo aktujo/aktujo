@@ -106,6 +106,7 @@ pub struct Job {
     /// Its media type.
     pub media_type: String,
     bytes: Vec<u8>,
+    whose: u64,
 }
 
 impl std::fmt::Debug for Job {
@@ -217,7 +218,7 @@ impl Reader {
             }
             Reads::Apart { ocr } => {
                 let request = Request::Read { media_type: job.media_type.clone(), ocr: *ocr, patient };
-                let answer = ask_until(&request, &[&job.bytes], stop)?;
+                let answer = ask_until(&request, &[&job.bytes], job.whose, stop)?;
                 serde_json::from_slice(&answer).map_err(|e| Failed::File(e.to_string()))
             }
         }
@@ -303,7 +304,8 @@ impl Workspace {
         if document.trashed || document.current().original.hash != original.hash || !waits(document, ocr) {
             return Ok(None);
         }
-        let job = Job { space, document: id, version: original.hash, media_type: original.media_type, bytes };
+        let (version, media_type, whose) = (original.hash, original.media_type, self.whose);
+        let job = Job { space, document: id, version, media_type, bytes, whose };
         if !apart {
             let noted = self.streams.store().setting(None, ATTEMPT)?.unwrap_or_default();
             let before = noted.split_once(' ').filter(|(version, _)| *version == job.version.to_string());

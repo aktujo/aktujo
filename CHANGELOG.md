@@ -8,46 +8,45 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
-### Added
-
-- `Workspace::add_persons` (`aktujo-service`) and `Organisation::add_all` (`aktujo-server`) add many persons or accounts to
-  a space at once: all or none, every one that is refused is named with why, and the space is folded once instead of
-  several times for each.
-- `Organisation::members` lists everyone in a space with the account they are, in one call.
-
-### Changed
-
-- `aktujo_server::ServerError` has `NotAdded`.
-- A server checks a new record of a space's roster once and goes on from there, instead of reading and checking all of the
-  roster again after every person added or removed.
-- `serde` 1.0.230, as 1.0.229 was yanked, and `rustix` 1.1.6 for RUSTSEC-2026-0486.
-
-- The API's description (`api/openapi.json`) is under MIT, so that every client may generate code from it, and says so in
-  `info.license`; the documentation's text is under CC BY 4.0.
-- Fewer packages from outside: errors of the command line with kernoid's `error` in place of `anyhow`, dates and amounts
-  read without `regex`, and neither `futures-executor` nor `@tsconfig/svelte`. What stays has its reason in
-  `dependencies.toml`.
-
 ### Security
 
 - A file that takes too much memory or time no longer takes the program with it, and no longer keeps other documents from
   being read: files are read and drawn in a process of their own, with limits. Every version up to 0.8.0 is affected:
   whoever may add documents to a space could stop a server. Update servers soon. What remains on phones, in apps
   and on Windows is in [Build it in](docs/embedding.md#files-you-did-not-make).
+- `rustix` 1.1.6 for RUSTSEC-2026-0486.
 
 ### Added
 
+- `Workspace::add_persons` (`aktujo-service`) and `Organisation::add_all` (`aktujo-server`) add many persons or accounts to
+  a space at once: all or none, every one that is refused is named with why, and the space is folded once instead of
+  several times for each.
+- `Organisation::members` lists everyone in a space with the account they are, in one call.
 - `aktujo_service::work_apart()`, to be called first in `main` by programs built on `aktujo-service` or `aktujo-server`.
-- A document that takes long to read is read after the others, which no longer wait for it.
+- A document that takes long to read is read after the others, which no longer wait for it. In a server no organisation takes
+  all places for reading and drawing.
 - The memory for reading and drawing follows that of the machine or the container (Linux); a server says at its start if there is
   too little.
 - `aktujo_scan::improve_files` improves long documents one page at a time; `Pure::extract_with` tells after each page.
+
+### Changed
+
+- `aktujo_server::ServerError` has `NotAdded`.
+- A server checks a new record of a space's roster once and goes on from there, instead of reading and checking all of the
+  roster again after every person added or removed.
+- `serde` 1.0.230, as 1.0.229 was yanked.
+- The API's description (`api/openapi.json`) is under MIT, so that every client may generate code from it, and says so in
+  `info.license`; the documentation's text is under CC BY 4.0.
+- Fewer packages from outside: errors of the command line with kernoid's `error` in place of `anyhow`, dates and amounts
+  read without `regex`, and neither `futures-executor` nor `@tsconfig/svelte`. What stays has its reason in
+  `dependencies.toml`.
 
 ### Upgrading
 
 - Without `aktujo_service::work_apart()` first in `main`, `Reader::builtin()` is an error and `aktujo-server` does not start.
   Tests say `Reader::in_process()` and `Program::in_process()`.
 - `aktujo_scan::render` returns a `Result`; `ScanError` has `TooLarge`, and `AppError` has `Busy` (the API answers `503`).
+- `aktujo_service::VersionFile` is made with `VersionFile::new(name, media_type, bytes)`.
 
 ### Fixed
 

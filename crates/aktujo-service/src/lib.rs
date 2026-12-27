@@ -453,6 +453,8 @@ pub struct Workspace {
     /// The device name events are written under.
     device: DeviceId,
     views: BTreeMap<SpaceId, View>,
+    /// Whose work it is where files are worked on apart.
+    whose: u64,
     /// The documents being read now: one, and one that takes long.
     reading: BTreeSet<(SpaceId, DocumentId)>,
     /// Versions that were not read soon: they are read after the others.
@@ -589,6 +591,7 @@ impl Workspace {
             blobs,
             device,
             views: BTreeMap::new(),
+            whose: apart::whose(),
             reading: BTreeSet::new(),
             long: BTreeSet::new(),
             synced: BTreeMap::new(),

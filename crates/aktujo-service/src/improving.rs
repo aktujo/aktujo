@@ -35,6 +35,15 @@ pub struct VersionFile {
     pub media_type: String,
     /// Its bytes.
     pub bytes: Vec<u8>,
+    /// The workspace it is of, so that one alone does not take every place where pages are drawn.
+    whose: u64,
+}
+
+impl VersionFile {
+    /// A file that is in no workspace.
+    pub fn new(name: impl Into<String>, media_type: impl Into<String>, bytes: Vec<u8>) -> Self {
+        VersionFile { name: name.into(), media_type: media_type.into(), bytes, whose: 0 }
+    }
 }
 
 impl Workspace {
@@ -56,6 +65,7 @@ impl Workspace {
             name: original.name.clone(),
             media_type: original.media_type.clone(),
             bytes: self.original(&original.hash)?,
+            whose: self.whose,
         })
     }
 
@@ -181,9 +191,21 @@ impl Asked {
         })
     }
 
+    /// The page of the file a picture is asked of, if it is one page.
+    pub(crate) fn page(&self) -> Option<usize> {
+        match self {
+            Asked::PagePng { page, .. } | Asked::FindCorners { page, .. } => Some(*page),
+            Asked::PreviewPng { improve, page, .. } => {
+                improve.pages.as_ref().map_or(Some(*page), |pages| pages.get(*page).copied())
+            }
+            Asked::PageCount { .. } | Asked::Improved { .. } => None,
+        }
+    }
+
     fn ask(self, files: &[&VersionFile]) -> Result<Vec<u8>, AppError> {
+        let whose = files.first().map_or(0, |file| file.whose);
         let files: Vec<&[u8]> = files.iter().map(|file| file.bytes.as_slice()).collect();
-        if works_apart() { Ok(ask(&Request::Scan(self), &files)?) } else { Ok(self.answer(&files, || {})?) }
+        if works_apart() { Ok(ask(&Request::Scan(self), &files, whose)?) } else { Ok(self.answer(&files, || {})?) }
     }
 }
 
