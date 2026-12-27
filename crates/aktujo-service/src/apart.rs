@@ -949,8 +949,8 @@ mod tests {
         let reader = aktujo_extract::Pure::with_models(crate::models::MODELS).unwrap();
         // The text layer is there only to be drawn, and few pixels are drawn soon.
         let options = aktujo_extract::Options { min_words: usize::MAX, dpi: 100, ..Default::default() };
-        let read = reader.extract_with(pages(2, 24), "application/pdf", &options, || {}).unwrap();
-        assert_eq!(read.pages.len(), 2);
+        let read = reader.extract_with(pages(3, 24), "application/pdf", &options, || {}).unwrap();
+        assert_eq!(read.pages.len(), 3);
         for page in &read.pages {
             assert!(page.method == aktujo_extract::Method::Ocr && page.lines.len() >= 24, "{page:?}");
         }
