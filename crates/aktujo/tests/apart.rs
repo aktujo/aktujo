@@ -133,3 +133,99 @@ fn a_file_made_to_break_the_program_does_not() {
         assert_eq!((status, &page[1..4]), (200, &b"PNG"[..]));
     }
 }
+
+/// A page that is drawn without end, in next to no memory: forms that draw forms, each twenty times the next.
+#[cfg(unix)]
+fn draws_without_end() -> Vec<u8> {
+    const FORMS: usize = 9;
+    let mut out = pdf("/Resources << /XObject << /X 5 0 R >> >>", "", b"/X Do");
+    out.truncate(out.windows(7).rposition(|w| w == b"trailer").unwrap());
+    for form in 0..FORMS {
+        let (next, draws) = match form + 1 {
+            FORMS => (String::new(), "0 0 1 1 re f".to_owned()),
+            _ => (format!("/Resources << /XObject << /X {} 0 R >> >>", form + 6), "/X Do ".repeat(20)),
+        };
+        write!(
+            out,
+            "{} 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 600 800] {next} /Length {} >>\nstream\n{draws}\n\
+             endstream\nendobj\n",
+            form + 5,
+            draws.len()
+        )
+        .unwrap();
+    }
+    write!(out, "trailer\n<< /Root 1 0 R /Size {} >>\n%%EOF\n", FORMS + 5).unwrap();
+    out
+}
+
+/// The processes a program started for its files.
+#[cfg(unix)]
+fn at_files(program: u32) -> Vec<u32> {
+    let said = Command::new("ps").args(["-A", "-o", "pid=,ppid=,args="]).output().unwrap().stdout;
+    let said = String::from_utf8_lossy(&said).into_owned();
+    let of_program = said.lines().filter(|line| line.contains("--work-apart")).filter_map(|line| {
+        let mut numbers = line.split_whitespace().map(|number| number.parse::<u32>());
+        let (process, parent) = (numbers.next()?.ok()?, numbers.next()?.ok()?);
+        (parent == program).then_some(process)
+    });
+    of_program.collect()
+}
+
+/// Whether a process still works; one that has ended and that nobody asked about yet does not.
+#[cfg(unix)]
+fn works(process: u32) -> bool {
+    let said = Command::new("ps").args(["-o", "stat=", "-p", &process.to_string()]).output().unwrap().stdout;
+    let said = String::from_utf8_lossy(&said).trim().to_owned();
+    !said.is_empty() && !said.starts_with('Z')
+}
+
+#[cfg(unix)]
+fn signal(name: &str, process: u32) {
+    let _ = Command::new("kill").args([name, &process.to_string()]).stderr(Stdio::null()).status();
+}
+
+/// Leaves no process at a file behind, however the test ends.
+#[cfg(unix)]
+struct Cleared {
+    program: u32,
+    seen: Vec<u32>,
+}
+
+#[cfg(unix)]
+impl Drop for Cleared {
+    fn drop(&mut self) {
+        // If the program is still there, it starts no other meanwhile.
+        signal("-STOP", self.program);
+        self.seen.extend(at_files(self.program));
+        for process in self.seen.iter().filter(|process| works(**process)) {
+            signal("-KILL", *process);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_process_at_a_file_ends_with_the_program() {
+    let mut served = Served::start();
+    let mut cleared = Cleared { program: served.program.id(), seen: Vec::new() };
+    served.add("endless.pdf", &draws_without_end());
+    let start = Instant::now();
+    while cleared.seen.is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(60), "a process is started for the file");
+        std::thread::sleep(Duration::from_millis(50));
+        cleared.seen = at_files(cleared.program);
+    }
+    // It has the whole file by then, and is at work on it.
+    std::thread::sleep(Duration::from_secs(2));
+    let process = cleared.seen[0];
+    assert!(works(process), "the file takes without end");
+
+    // At once, so that the program can tell nobody: SIGKILL.
+    served.program.kill().unwrap();
+    served.program.wait().unwrap();
+    let start = Instant::now();
+    while works(process) {
+        assert!(start.elapsed() < Duration::from_secs(10), "it is still there");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

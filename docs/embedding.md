@@ -234,6 +234,9 @@ always 2 GiB. One that takes memory as fast as it can gets some more: up to 4.3 
 has compressed, or `ps` where that does not answer; on Windows `tasklist`, which does not count what was moved to the disk
 – and there it was never tried (OPEN). If none of them can be started, as in a sandbox, the memory is not limited.
 
+When your program ends, whether by itself, by `SIGKILL` or with its terminal, the process at a file ends too: its standard
+input is closed then (on Windows not tried, OPEN).
+
 When your program is stopped, drop the `Worker`: it ends the process at a file, and the document is read from the beginning
 after the next start. That a service manager also tells the process itself to end (`SIGTERM`, `SIGINT`, `SIGHUP`) does not
 count against the document. If that happens three times to one file while your program goes on, the file counts as one that

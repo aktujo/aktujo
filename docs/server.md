@@ -149,7 +149,8 @@ A3 among them, need 4 GiB**: with 2 GiB such a stack – 28 pages, 44 MB – was
 memory in others. Files of more than 100 MB are not measured (OPEN); give the server 4 GiB for them. Reading takes its time:
 3 to 3.5 seconds a page in the virtual machine this was measured in (ARM64), some 2.5 seconds on a Mac.
 
-A server that is stopped while it reads a document reads it from the beginning after the next start.
+A server that is stopped while it reads a document reads it from the beginning after the next start. However it ends, by
+`SIGKILL` or with the terminal it runs in, too, its processes at files end with it.
 
 So all of them together do not use up a container, which matters where it would be ended as a whole: Kubernetes does
 that by default with control groups of version 2. With less than 2 GiB each still gets 512 MiB, since a single page

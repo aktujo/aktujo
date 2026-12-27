@@ -5,9 +5,10 @@
 //! may take only so much memory ([`Share`]) and only so long for a page ([`Limits`]) – if it takes more, it ends, and the
 //! document is one that could not be read.
 //!
-//! What is asked goes through its standard input – the request as JSON and the files, each after its length – and the
-//! answer through its standard output: a byte [`PAGE`] after each page, then [`DONE`] or [`REFUSED`] with the answer or
-//! the reason up to the end.
+//! What is asked goes through its standard input – how many parts there are, then the request as JSON and the files, each
+//! after its length – and the answer through its standard output: a byte [`PAGE`] after each page, then [`DONE`] or
+//! [`REFUSED`] with the answer or the reason up to the end. The input stays open as long as the program that asked is
+//! there: once it is closed, however that program ended, the process ends too ([`end_with_the_program`]).
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -462,9 +463,9 @@ fn program() -> io::Result<Command> {
     let mut command = Command::new(path);
     // Nothing of the environment: a server's holds keys.
     command.arg(ARGUMENT).env_clear();
-    // With glibc each thread would set memory aside, which counts against the limit though nothing is in it.
+    // With glibc a second thread would set memory aside, which counts against the limit though nothing is in it.
     #[cfg(target_os = "linux")]
-    command.env("MALLOC_ARENA_MAX", "2");
+    command.env("MALLOC_ARENA_MAX", "1");
     #[cfg(windows)]
     command.envs(env::var_os("SystemRoot").map(|root| ("SystemRoot", root)));
     // Ctrl-C in a terminal is for the program, which ends its processes itself.
@@ -554,8 +555,11 @@ fn run(
     let (mut input, mut output) = (child.0.stdin.take().expect("piped"), child.0.stdout.take().expect("piped"));
     let until = Instant::now() + limits.in_all;
     let answer = thread::scope(|scope| {
+        // Lent, not given: closed, it says that this program is gone.
+        let input = &mut input;
         scope.spawn(move || {
             // It may end before it has read everything; then there is no answer either.
+            let _ = input.write_all(&(files.len() as u64 + 1).to_le_bytes());
             let _ = [asked].iter().chain(files).try_for_each(|part| {
                 input.write_all(&(part.len() as u64).to_le_bytes())?;
                 input.write_all(part)
@@ -642,14 +646,16 @@ impl Drop for Running {
     }
 }
 
-/// The next part of what is asked, after its length; none at the end.
-fn part(input: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
-    let mut length = [0; 8];
-    match input.read_exact(&mut length) {
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-        read => read?,
-    }
-    let length = u64::from_le_bytes(length);
+/// A number of what is asked.
+fn number(input: &mut impl Read) -> io::Result<u64> {
+    let mut number = [0; 8];
+    input.read_exact(&mut number)?;
+    Ok(u64::from_le_bytes(number))
+}
+
+/// The next part of what is asked, after its length.
+fn part(input: &mut impl Read) -> io::Result<Vec<u8>> {
+    let length = number(input)?;
     let mut part = Vec::new();
     // Room for all of it at once: a buffer that grows takes up to three times as much. A length that cannot be true
     // takes no more than a large file does.
@@ -657,22 +663,33 @@ fn part(input: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     if input.take(length).read_to_end(&mut part)? as u64 != length {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    Ok(Some(part))
+    Ok(part)
+}
+
+/// Ends this process as soon as the program that asked is gone – ended at once, too, when it can tell nobody: the system
+/// closes the input then. The work itself may be one that never comes back, so a thread of its own waits for that.
+fn end_with_the_program() -> io::Result<()> {
+    let wait = || {
+        // Nothing more is sent.
+        let _ = io::stdin().read_exact(&mut [0]);
+        std::process::exit(1);
+    };
+    // It does nothing else, and its stack counts against the limit.
+    thread::Builder::new().stack_size(64 << 10).spawn(wait).map(drop)
 }
 
 /// The other side: reads the request, works on it and answers.
 fn answer() -> io::Result<()> {
     let mut input = io::stdin().lock();
-    let mut part = || part(&mut input);
-    let asked = part()?.ok_or(io::ErrorKind::UnexpectedEof)?;
-    let request: Request = serde_json::from_slice(&asked)?;
-    let mut files = Vec::new();
-    while let Some(file) = part()? {
-        files.push(file);
-    }
+    let parts = number(&mut input)?;
+    let request: Request = serde_json::from_slice(&part(&mut input)?)?;
+    let files = (1..parts).map(|_| part(&mut input)).collect::<io::Result<Vec<_>>>()?;
+    drop(input);
     if files.is_empty() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    // Until here the input itself says so.
+    end_with_the_program()?;
     let page = || {
         let mut output = io::stdout().lock();
         // If nobody listens any more, there is nothing left to do.
@@ -691,7 +708,8 @@ fn answer() -> io::Result<()> {
 }
 
 /// The limits of this process. The memory is what the system can hold it to; the time on the processor is for the case
-/// that the program that waits is gone. Where a limit cannot be set, the others are left.
+/// that nobody ends it, neither the program that waits nor [`end_with_the_program`]. Where a limit cannot be set, the
+/// others are left.
 #[cfg(unix)]
 fn limit(memory: u64) {
     use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
@@ -923,9 +941,9 @@ mod tests {
         let mut sent = 100_000u64.to_le_bytes().to_vec();
         sent.extend_from_slice(&[7; 100_000]);
         let mut input = sent.as_slice();
-        let file = part(&mut input).unwrap().unwrap();
+        let file = part(&mut input).unwrap();
         assert_eq!((file.len(), file.capacity()), (100_000, 100_000));
-        assert_eq!(part(&mut input).unwrap(), None);
+        assert_eq!(part(&mut input).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
         // A length that is not true is no reason to take that much.
         let mut input: &[u8] = &[[0xff; 8].as_slice(), b"few"].concat();
         assert_eq!(part(&mut input).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
@@ -940,7 +958,7 @@ mod tests {
             // The limit holds for a process, so this test alone runs again in one of its own.
             let mut command = Command::new(env::current_exe().unwrap());
             command.args(["--exact", "apart::tests::a_scan_of_many_pages_is_read_in_the_least_memory", "--nocapture"]);
-            let output = command.env(HERE, "1").env("MALLOC_ARENA_MAX", "2").output().unwrap();
+            let output = command.env(HERE, "1").env("MALLOC_ARENA_MAX", "1").output().unwrap();
             let said = [output.stdout, output.stderr].concat();
             assert!(output.status.success(), "{}", String::from_utf8_lossy(&said));
             return;
