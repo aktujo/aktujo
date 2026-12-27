@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   docs:
-    uses: falkoss/starterpack/.github/workflows/pages-jekyll.yml@8fba58423b0b95131b436cb2edcb91adad742d71
+    uses: falkoss/starterpack/.github/workflows/pages-jekyll.yml@ecd773ca4e2203c50e1a99ce29de24acbc12ec79
     with:
       source: docs
       publish: ${{ github.event_name != 'pull_request' }}
