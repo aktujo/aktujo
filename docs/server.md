@@ -143,9 +143,13 @@ number of processor cores and at most four; one more reads what takes long. Each
 | 8 GiB | 4 or more | 2, 2 and 1 | 1.2 GiB |
 | 24 GiB | 8 or more | 4, 4 and 1 | 2 GiB |
 
-A scan takes the same however many pages it has: the size of its file and, for A4 at 300 dpi, some 360 MB. So 50 such
-pages in a file of 74 MB are read with 512 MiB, but a file of more than 100 MB, or larger sheets, need 4 GiB for the server
-(OPEN: to be confirmed on Linux). Reading takes its time: some 2.5 seconds a page on a Mac, longer on a small server.
+A scan of sheets of one size takes the same however many pages it has: measured on Linux with 2 GiB for the server, A4 at
+300 dpi, up to 50 pages in a file of 74 MB, each process held 400 MiB at most. **Stacks of many different sizes of paper,
+A3 among them, need 4 GiB**: with 2 GiB such a stack – 28 pages, 44 MB – was read in some tries, and refused for want of
+memory in others. Files of more than 100 MB are not measured (OPEN); give the server 4 GiB for them. Reading takes its time:
+3 to 3.5 seconds a page in the virtual machine this was measured in (ARM64), some 2.5 seconds on a Mac.
+
+A server that is stopped while it reads a document reads it from the beginning after the next start.
 
 So all of them together do not use up a container, which matters where it would be ended as a whole: Kubernetes does
 that by default with control groups of version 2. With less than 2 GiB each still gets 512 MiB, since a single page
