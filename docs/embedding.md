@@ -228,8 +228,9 @@ Where that does not go, a file made for it can still end your program or keep on
 - with an `Extractor` of your own (`Reader::new`), and with `aktujo-extract` and `aktujo-scan` used directly.
 
 On **macOS and Windows** the system does not hold a process to its memory, or only for large pieces of it. There your
-program looks five times a second at how much the process holds, and ends it above the limit of 2 GiB, so one that takes
-memory as fast as it can gets some more: up to 4.3 GiB on a Mac. It asks `/usr/bin/footprint`, which also counts what macOS
+program looks five times a second at how much the process holds, and ends it above its share – on a Mac 1.2 GiB with 8 GB
+of memory, 1.3 GiB with 16 GB, 2 GiB from 24 GB on; on Windows, where the memory of the machine is not asked for (OPEN),
+always 2 GiB. One that takes memory as fast as it can gets some more: up to 4.3 GiB where the limit was 2 GiB. It asks `/usr/bin/footprint`, which also counts what macOS
 has compressed, or `ps` where that does not answer; on Windows `tasklist`, which does not count what was moved to the disk
 – and there it was never tried (OPEN). If none of them can be started, as in a sandbox, the memory is not limited.
 

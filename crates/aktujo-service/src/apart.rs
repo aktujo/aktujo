@@ -246,10 +246,26 @@ fn memory() -> Option<u64> {
     limits.chain(machine).min()
 }
 
-/// Elsewhere there are no such containers, and a machine that runs out of memory writes some of it to its disk.
-#[cfg(not(target_os = "linux"))]
+/// The memory of the Mac.
+#[cfg(target_os = "macos")]
+fn memory() -> Option<u64> {
+    say("/usr/sbin/sysctl", &["-n", "hw.memsize"])?.trim().parse().ok()
+}
+
+/// Elsewhere it is not known (OPEN on Windows), and each may take [`MOST`].
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn memory() -> Option<u64> {
     None
+}
+
+/// What a program of the system says; none if it cannot be started or fails.
+fn say(program: &str, arguments: &[&str]) -> Option<String> {
+    let mut command = Command::new(program);
+    command.args(arguments).env_clear().stdin(Stdio::null());
+    #[cfg(windows)]
+    command.envs(env::var_os("SystemRoot").map(|root| ("SystemRoot", root)));
+    let output = command.output().ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// How many processes run at once, so that their memory together has a limit too – and whose they are, so that nobody
@@ -442,14 +458,6 @@ enum Ended {
 /// macOS writes what is not used for a while in less space, and then `ps` no longer counts it: `footprint` does.
 fn held(process: u32) -> Option<u64> {
     let process = process.to_string();
-    let say = |program: &str, arguments: &[&str]| {
-        let mut command = Command::new(program);
-        command.args(arguments).env_clear().stdin(Stdio::null());
-        #[cfg(windows)]
-        command.envs(env::var_os("SystemRoot").map(|root| ("SystemRoot", root)));
-        let output = command.output().ok()?;
-        output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
-    };
     if cfg!(windows) {
         // Not tried on Windows yet (OPEN).
         let folder = env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
@@ -741,6 +749,14 @@ mod tests {
         assert_eq!((order.len(), order[0]), (WAITING + 1, 2), "the other one first, though it came last");
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_memory_of_a_mac_is_known() {
+        let memory = memory().unwrap();
+        assert!(memory >= 4 << 30 && memory.is_multiple_of(1 << 30), "{memory}");
+        assert_eq!(short_of_memory(), None);
+    }
+
     #[test]
     fn what_the_system_says_of_memory_is_understood() {
         let said = "====\nx [7]: 64-bit    Footprint: 1032192 B (16384 bytes per page)\n====\n\nAuxiliary data:\n    \
@@ -873,6 +889,12 @@ mod tests {
                 assert!(all <= gib * GIB / 4 * 3, "{gib} GiB, {cores} cores: {share:?}");
                 assert!(share.at_once == 1 || share.memory >= PLENTY, "{gib} GiB, {cores} cores: {share:?}");
             }
+        }
+        // Macs with 8, 16 and 64 GB. A scan of 50 pages takes some 500 MiB there: each has room for twice that.
+        for (gib, cores, at_once, least) in [(8, 8, 2, 1228), (16, 10, 4, 1365), (64, 16, 4, 2048)] {
+            let share = Share::of(Some(gib * GIB), cores);
+            assert_eq!((share.at_once, share.memory >> 20), (at_once, least), "{gib} GiB");
+            assert!(gib * GIB >= share.needs() / 100 * 99, "{gib} GiB: nothing to warn of");
         }
         // Less than that is too little for ordinary files.
         let little = Share::of(Some(GIB), 4);

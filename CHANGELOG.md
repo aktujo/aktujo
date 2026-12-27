@@ -25,8 +25,8 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 - `aktujo_service::work_apart()`, to be called first in `main` by programs built on `aktujo-service` or `aktujo-server`.
 - A document that takes long to read is read after the others, which no longer wait for it. In a server no organisation takes
   all places for reading and drawing.
-- The memory for reading and drawing follows that of the machine or the container (Linux); a server says at its start if there is
-  too little.
+- The memory for reading and drawing follows that of the machine or the container (Linux) or the Mac; a server says at its
+  start if there is too little.
 - `aktujo_scan::improve_files` improves long documents one page at a time; `Pure::extract_with` tells after each page, and
   does not copy a PDF handed over as a `Vec`.
 - A document that could not be read is read once more when somebody asks for it: “Read again” in the web app, `r` in
@@ -58,7 +58,7 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 - Improving a long PDF holds one page in memory, not all of them.
 - OCR of a long scan no longer takes more memory with every page, about 10 MB for each line of a new width: a server of
   2 GiB refused scans from 5 pages on. The text is the same as before.
-- On macOS a file that takes its memory in small pieces is stopped as well, at 2 GiB; before, the limit held for large
+- On macOS a file that takes its memory in small pieces is stopped as well; before, the limit held for large
   pieces only. The same is there for Windows, not tried yet.
 - A file is in memory once while it is read, not twice.
 - A file for which there was too little memory is no longer reported as damaged, nor one that the reader does not get
