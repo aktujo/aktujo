@@ -20,6 +20,7 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 - `aktujo_server::ServerError` has `NotAdded`.
 - A server checks a new record of a space's roster once and goes on from there, instead of reading and checking all of the
   roster again after every person added or removed.
+- `serde` 1.0.230, as 1.0.229 was yanked, and `rustix` 1.1.6 for RUSTSEC-2026-0486.
 
 - The API's description (`api/openapi.json`) is under MIT, so that every client may generate code from it, and says so in
   `info.license`; the documentation's text is under CC BY 4.0.
