@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The database as only the process that holds it may write it: whatever is written is committed together with a look
-//! at the lease ([`crate::lease`]). A process that slept, or was cut off, while another took the database over is
+//! at who holds it ([`crate::lease`]). A process that slept, or was cut off, while another took the database over is
 //! refused the first time it writes, however late it wakes up; no clock and no waiting is involved.
 //!
-//! The look is the last thing in a transaction and holds the lease until the commit. So either the commit comes first,
-//! and who takes the database over sees what it wrote – or the lease has a new holder, and nothing is written.
+//! The look is the last thing in a transaction and holds what it saw until the commit. So either the commit comes first,
+//! and who takes the database over sees what it wrote – or there is a new holder, and nothing is written. Those who write
+//! at the same time hold it together and do not wait for each other; only who takes the database over waits for them.
 
 use std::{any::Any, sync::Arc, time::Duration};
 
 use jiff::Timestamp;
 use kernoid_db::{
-    Adapter, BoxFuture, Capabilities, Collection, Collections, Db, Error, Isolation, Listen, One, Op, Reply, Result,
-    Step, Transaction,
+    Adapter, BoxFuture, Capabilities, Collection, Collections, Db, Error, Isolation, Listen, Lock, One, Op, Reply,
+    Result, Step, Transaction,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -25,16 +26,16 @@ struct Lost;
 /// What says whether the database is still this process's.
 #[derive(Debug, Clone)]
 struct Held {
-    /// The lease, on the condition that this process holds it.
-    lease: One,
+    /// Who holds the database, on the condition that it is this process.
+    holder: One,
     /// Called when it does not.
     shutdown: CancellationToken,
 }
 
-/// `inner`, written only while `lease` – with the condition that it is this process's – is there; `shutdown` is called
+/// `inner`, written only while `holder` – with the condition that it is this process – is there; `shutdown` is called
 /// when it is not.
-pub(crate) fn fenced(inner: Arc<dyn Adapter>, lease: One, shutdown: CancellationToken) -> Db {
-    Db::new(Arc::new(Fenced { inner, held: Held { lease, shutdown } }))
+pub(crate) fn fenced(inner: Arc<dyn Adapter>, holder: One, shutdown: CancellationToken) -> Db {
+    Db::new(Arc::new(Fenced { inner, held: Held { holder, shutdown } }))
 }
 
 #[derive(Debug)]
@@ -52,6 +53,12 @@ struct Writing {
 /// Whether nothing is different after it. What a later kernoid adds counts as written.
 fn only_reads(op: &Op) -> bool {
     matches!(op, Op::Get { .. } | Op::Find(_) | Op::Count { .. } | Op::Sum { .. } | Op::Wake { .. })
+}
+
+/// Whether an operation that may write found nothing to write. There is much of that, and it costs no write to the
+/// disk – which the look, holding what it sees, would.
+fn wrote_nothing(reply: &Reply) -> bool {
+    matches!(reply, Reply::Done(false) | Reply::Many(0) | Reply::Row(None))
 }
 
 impl Fenced {
@@ -131,8 +138,11 @@ impl Adapter for Fenced {
 
 impl Transaction for Writing {
     fn run<'a>(&'a mut self, op: &'a Op) -> BoxFuture<'a, Result<Reply>> {
-        self.wrote |= !only_reads(op);
-        self.inner.run(op)
+        Box::pin(async move {
+            let reply = self.inner.run(op).await?;
+            self.wrote |= !only_reads(op) && !wrote_nothing(&reply);
+            Ok(reply)
+        })
     }
 
     fn now(&mut self) -> BoxFuture<'_, Result<Timestamp>> {
@@ -146,7 +156,7 @@ impl Transaction for Writing {
                 return inner.commit().await;
             }
             // Held until the commit, and asked for last: who waits for it holds nothing this transaction needs.
-            let look = Op::Get { one: held.lease, lock: true };
+            let look = Op::Get { one: held.holder, lock: Some(Lock::Shared) };
             let error = match inner.run(&look).await {
                 Ok(Reply::Row(Some(_))) => return inner.commit().await,
                 Ok(_) => {

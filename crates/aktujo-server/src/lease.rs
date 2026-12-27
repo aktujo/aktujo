@@ -9,15 +9,20 @@ use std::{
 };
 
 use kernoid_db::{
-    Adapter, Changes, Db, Object, One,
+    Adapter, Changes, Db, Error, Isolation, Object, One,
     op::{below, from_now, is, now},
+    transaction,
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{Result, ServerError, fence::fenced, tables::process};
 
+/// The lease, renewed again and again.
 const NAME: &str = "server";
+/// Who may write ([`Lease::fence`]): the holder of the lease, changed only with it. An object of its own, since those who
+/// write hold it all the time: a renewal would wait for a gap between them, and might not get one.
+const WRITER: &str = "writer";
 /// How long the database stays with a process that is not heard of.
 const LASTS: Duration = Duration::from_secs(60);
 const RENEWED_EVERY: Duration = Duration::from_secs(15);
@@ -48,7 +53,8 @@ impl Lease {
         let begun = Instant::now();
         let mut told = false;
         loop {
-            // A process that stopped in the middle of a commit still holds the row: it is not waited for without end.
+            // Who took the database over waits for those who still write – and one that stopped in the middle of a
+            // commit does not end: not without end, then.
             let left = waits.saturating_sub(begun.elapsed()).max(ANSWERS);
             match tokio::time::timeout(left, claim(&db, holder)).await {
                 Ok(claimed) => {
@@ -73,27 +79,38 @@ impl Lease {
 
     /// The database of `adapter` – the one the lease is in –, written only while this process holds the lease.
     pub(crate) fn fence(&self, adapter: Arc<dyn Adapter>) -> Db {
-        fenced(adapter, held_by(self.holder), self.shutdown.clone())
+        fenced(adapter, held_by(WRITER, self.holder), self.shutdown.clone())
     }
 
     pub(crate) async fn give_back(&self) -> Result<()> {
-        self.db.remove(held_by(self.holder)).await?;
-        Ok(())
+        let given = transaction!(self.db, Isolation::Locked, |tx| {
+            tx.remove(held_by(NAME, self.holder)).await?;
+            tx.remove(held_by(WRITER, self.holder)).await.map(|_| ())
+        });
+        Ok(given?)
     }
 }
 
-fn held_by(holder: Uuid) -> One {
-    process().at([NAME]).when(is("holder", holder))
+fn held_by(name: &str, holder: Uuid) -> One {
+    process().at([name]).when(is("holder", holder))
 }
 
 async fn claim(db: &Db, holder: Uuid) -> Result<bool> {
-    let object = Object::new().set("name", NAME).set("holder", holder).set("until", from_now(LASTS));
-    if db.insert(process(), object).await? {
-        return Ok(true);
-    }
-    let ended = process().at([NAME]).when(below("until", now()));
-    let mine = Changes::new().set("holder", holder).set("until", from_now(LASTS));
-    Ok(db.change(ended, mine).await?.is_some())
+    let object = |name: &str| Object::new().set("name", name).set("holder", holder).set("until", from_now(LASTS));
+    let claimed = transaction!(db, Isolation::Locked, |tx| {
+        if !tx.insert(process(), object(NAME)).await? {
+            let ended = process().at([NAME]).when(below("until", now()));
+            let mine = Changes::new().set("holder", holder).set("until", from_now(LASTS));
+            if tx.change(ended, mine).await?.is_none() {
+                return Ok(false);
+            }
+        }
+        // Waits for whoever still commits. Meanwhile the lease is held, so that the process before cannot renew it: it
+        // gives up, and writes no more.
+        tx.put(process(), object(WRITER)).await?;
+        Ok::<_, Error>(true)
+    });
+    Ok(claimed?)
 }
 
 async fn renew(db: Db, holder: Uuid, shutdown: CancellationToken) {
@@ -106,7 +123,8 @@ async fn renew(db: Db, holder: Uuid, shutdown: CancellationToken) {
         // Counted from before it was asked: the lease may begin no earlier.
         let asked = Instant::now();
         let left = GIVES_UP.saturating_sub(renewed.elapsed());
-        match tokio::time::timeout(left, db.change(held_by(holder), Changes::new().set("until", from_now(LASTS)))).await
+        match tokio::time::timeout(left, db.change(held_by(NAME, holder), Changes::new().set("until", from_now(LASTS))))
+            .await
         {
             Ok(Ok(Some(_))) => renewed = asked,
             Ok(Ok(None)) => {
@@ -126,8 +144,6 @@ async fn renew(db: Db, holder: Uuid, shutdown: CancellationToken) {
 
 #[cfg(test)]
 mod tests {
-    use kernoid_db::Isolation;
-
     use super::*;
 
     #[tokio::test]
@@ -145,7 +161,9 @@ mod tests {
         db.change(process().at([NAME]), over).await.unwrap().unwrap();
         let third = Lease::take_within(db.clone(), CancellationToken::new(), Duration::ZERO).await.unwrap();
         second.give_back().await.unwrap();
-        assert_eq!(db.count(process().all(), 2).await.unwrap(), 1, "only its own is given back");
+        for name in [NAME, WRITER] {
+            assert!(db.get(held_by(name, third.holder)).await.unwrap().is_some(), "only its own is given back");
+        }
         third.give_back().await.unwrap();
         assert_eq!(db.count(process().all(), 2).await.unwrap(), 0);
     }
@@ -193,6 +211,8 @@ mod tests {
         let mut late = old.begin(Isolation::Serializable).await.unwrap();
         late.insert(organisations, organisation("d")).await.unwrap();
         assert!(late.commit().await.is_err());
+        // What finds nothing to write is as good as reading.
+        assert!(!old.remove(organisations.at(["none"])).await.unwrap());
         let mut reads = old.begin(Isolation::Locked).await.unwrap();
         assert!(reads.get(organisations.at(["a"])).await.unwrap().is_some());
         reads.commit().await.unwrap();

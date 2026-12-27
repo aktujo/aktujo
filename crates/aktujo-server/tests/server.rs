@@ -112,7 +112,7 @@ async fn a_server_that_was_replaced_writes_nothing_more() {
     running.server.stop().await.unwrap();
     drop(running);
     // The other one's lease was not given back.
-    assert_eq!(place.execute("DELETE FROM aktujo.aktujo_process").await, 1);
+    assert_eq!(place.execute("DELETE FROM aktujo.aktujo_process").await, 2);
 
     let running = place.start().await;
     let organisation = running.server.organisations().get(&running.first().await.to_string()).await.unwrap();
@@ -134,7 +134,8 @@ static NOTES: LazyLock<Part> = LazyLock::new(|| {
 /// Another process takes the database, as if this one had slept while its lease ended.
 async fn replace(place: &Place) {
     let taken = format!("UPDATE aktujo.aktujo_process SET holder = '{}'", uuid::Uuid::new_v4());
-    assert_eq!(place.execute(&taken).await, 1);
+    // The lease, and who may write.
+    assert_eq!(place.execute(&taken).await, 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
