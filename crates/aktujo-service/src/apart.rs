@@ -62,6 +62,11 @@ const PATIENCE: Duration = Duration::from_secs(90);
 const WAITING: usize = 64;
 /// How often whoever waits looks whether it still has to.
 const LOOK: Duration = Duration::from_millis(500);
+/// How often the memory of a process is looked at where the system does not hold it to its limit ([`held`]).
+const WATCH: Duration = Duration::from_millis(200);
+/// Whether that is so. macOS counts only large pieces of memory against the limit, not what comes from the space its
+/// allocator has set aside; Windows has limits only through calls that are not safe.
+const WATCHED: bool = cfg!(any(target_os = "macos", windows));
 /// The longest text with its positions: some ten thousand pages.
 const TEXT: u64 = 128 << 20;
 /// How long a request that was not finished is refused at once.
@@ -362,6 +367,7 @@ pub(crate) fn ask(request: &Request, files: &[&[u8]], whose: u64) -> Result<Vec<
 /// The same, given up soon after `stop` is set.
 pub(crate) fn ask_until(request: &Request, files: &[&[u8]], whose: u64, stop: &AtomicBool) -> Result<Vec<u8>, Failed> {
     const STOPPED: &str = "it needs too much time or memory";
+    const TOO_MUCH: &str = "it needs too much memory";
     const STOPPING: &str = "the program is stopping";
     const BUSY: &str = "too many files are being worked on; try again later";
     let asked = serde_json::to_vec(request).expect("a request as JSON");
@@ -384,18 +390,18 @@ pub(crate) fn ask_until(request: &Request, files: &[&[u8]], whose: u64, stop: &A
     if known_unfinished() {
         return Err(Failed::File(STOPPED.into()));
     }
-    match run(program().map_err(away)?, &asked, files, limits, stop).map_err(away)? {
+    match run(program().map_err(away)?, &asked, files, limits, share().memory, stop).map_err(away)? {
         Ended::Stopped => Err(Failed::Now(STOPPING.into())),
         Ended::Answered(answer) => answer.map_err(Failed::File),
         Ended::Late if matches!(request, Request::Read { patient: false, .. }) => Err(Failed::Slow),
-        Ended::Late | Ended::Died => {
+        ended @ (Ended::Late | Ended::TooMuch | Ended::Died) => {
             let name = request.name(files);
             let mut unfinished = unfinished();
             if unfinished.len() == FAILURES {
                 unfinished.pop_front();
             }
             unfinished.push_back((name, Instant::now()));
-            Err(Failed::File(STOPPED.into()))
+            Err(Failed::File(if ended == Ended::TooMuch { TOO_MUCH } else { STOPPED }.into()))
         }
     }
 }
@@ -424,14 +430,62 @@ enum Ended {
     Answered(Result<Vec<u8>, String>),
     /// It took too long.
     Late,
+    /// It took more memory than it may, and was seen at it.
+    TooMuch,
     /// Nobody waits for it any more.
     Stopped,
     /// By itself, without a whole answer.
     Died,
 }
 
-/// Starts `command` with a request, and waits for its answer.
-fn run(mut command: Command, asked: &[u8], files: &[&[u8]], limits: Limits, stop: &AtomicBool) -> io::Result<Ended> {
+/// The memory a process holds, as a program of the system says; none if that does not work, or the process has ended.
+/// macOS writes what is not used for a while in less space, and then `ps` no longer counts it: `footprint` does.
+fn held(process: u32) -> Option<u64> {
+    let process = process.to_string();
+    let say = |program: &str, arguments: &[&str]| {
+        let mut command = Command::new(program);
+        command.args(arguments).env_clear().stdin(Stdio::null());
+        #[cfg(windows)]
+        command.envs(env::var_os("SystemRoot").map(|root| ("SystemRoot", root)));
+        let output = command.output().ok()?;
+        output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    };
+    if cfg!(windows) {
+        // Not tried on Windows yet (OPEN).
+        let folder = env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let of = format!("PID eq {process}");
+        return working_set(&say(&format!(r"{folder}\System32\tasklist.exe"), &["/FI", &of, "/FO", "CSV", "/NH"])?);
+    }
+    let said = say("/usr/bin/footprint", &["--noCategories", "-f", "bytes", "-p", &process]);
+    if let Some(bytes) = said.as_deref().and_then(footprint) {
+        return Some(bytes);
+    }
+    say("/bin/ps", &["-o", "rss=", "-p", &process])?.trim().parse::<u64>().ok().map(|kib| kib * 1024)
+}
+
+/// The bytes in what `footprint` says.
+fn footprint(said: &str) -> Option<u64> {
+    let line = said.lines().find_map(|line| line.trim().strip_prefix("phys_footprint:"))?;
+    line.split_whitespace().next()?.parse().ok()
+}
+
+/// The bytes in what `tasklist` says of one process: the last column, in KB, with the separators of the user's language.
+fn working_set(said: &str) -> Option<u64> {
+    let (_, last) = said.trim().strip_suffix('"')?.rsplit_once('"')?;
+    let digits: String = last.chars().filter(char::is_ascii_digit).collect();
+    digits.parse::<u64>().ok().map(|kib| kib * 1024)
+}
+
+/// Starts `command` with a request, and waits for its answer. It may take so much `memory`: where the system does not see
+/// to that ([`WATCHED`]), it is looked at while it works.
+fn run(
+    mut command: Command,
+    asked: &[u8],
+    files: &[&[u8]],
+    limits: Limits,
+    memory: u64,
+    stop: &AtomicBool,
+) -> io::Result<Ended> {
     let child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
     // Ended whatever happens here.
     let mut child = Running(child);
@@ -459,13 +513,21 @@ fn run(mut command: Command, asked: &[u8], files: &[&[u8]], limits: Limits, stop
             }
         });
         let mut page = Instant::now() + limits.page;
+        let mut looked = Instant::now();
+        let pause = if WATCHED { WATCH } else { LOOK };
         let answer = loop {
+            if WATCHED && looked.elapsed() >= WATCH {
+                if held(child.0.id()).is_some_and(|held| held > memory) {
+                    break Err(Ended::TooMuch);
+                }
+                looked = Instant::now();
+            }
             let left = page.min(until).saturating_duration_since(Instant::now());
-            match heard.recv_timeout(left.min(LOOK)) {
+            match heard.recv_timeout(left.min(pause)) {
                 Ok((PAGE, _)) => page = Instant::now() + limits.page,
                 Ok((tag, answer)) => break Ok((tag, answer)),
                 Err(mpsc::RecvTimeoutError::Timeout) if stop.load(Ordering::Relaxed) => break Err(Ended::Stopped),
-                Err(mpsc::RecvTimeoutError::Timeout) if left > LOOK => {}
+                Err(mpsc::RecvTimeoutError::Timeout) if left > pause => {}
                 Err(mpsc::RecvTimeoutError::Timeout) => break Err(Ended::Late),
                 Err(mpsc::RecvTimeoutError::Disconnected) => break Err(Ended::Died),
             }
@@ -580,8 +642,8 @@ fn limit(memory: u64) {
     let _ = set(Resource::As, used + memory);
 }
 
-/// Windows holds a process to its memory only through a job, which needs code that is not safe (OPEN): there the time
-/// alone is limited.
+/// Windows holds a process to its memory only through a job, which needs code that is not safe: there it is looked at
+/// while it works ([`WATCHED`]).
 #[cfg(not(unix))]
 fn limit(_: u64) {}
 
@@ -594,7 +656,7 @@ mod tests {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", script]);
         let limits = Limits { page: Duration::from_millis(page), in_all: Duration::from_millis(in_all), answer: 1000 };
-        run(command, b"{}", &[b"file"], limits, &AtomicBool::new(false)).unwrap()
+        run(command, b"{}", &[b"file"], limits, MOST, &AtomicBool::new(false)).unwrap()
     }
 
     #[test]
@@ -618,7 +680,7 @@ mod tests {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", "exec sleep 60"]);
         let start = Instant::now();
-        assert_eq!(run(command, b"{}", &[b"file"], READING, &AtomicBool::new(true)).unwrap(), Ended::Stopped);
+        assert_eq!(run(command, b"{}", &[b"file"], READING, MOST, &AtomicBool::new(true)).unwrap(), Ended::Stopped);
         assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
     }
 
@@ -677,6 +739,41 @@ mod tests {
         drop(came);
         let order: Vec<u64> = order.iter().collect();
         assert_eq!((order.len(), order[0]), (WAITING + 1, 2), "the other one first, though it came last");
+    }
+
+    #[test]
+    fn what_the_system_says_of_memory_is_understood() {
+        let said = "====\nx [7]: 64-bit    Footprint: 1032192 B (16384 bytes per page)\n====\n\nAuxiliary data:\n    \
+                    phys_footprint: 1032192 B\n    phys_footprint_peak: 1130000 B\n";
+        assert_eq!(footprint(said), Some(1_032_192));
+        assert_eq!(footprint("footprint: Unable to find pid"), None);
+        for size in ["1,234 K", "1.234 K", "1\u{a0}234 K", "1234 K"] {
+            let said = format!("\"aktujo.exe\",\"4711\",\"Console\",\"1\",\"{size}\"\r\n");
+            assert_eq!(working_set(&said), Some(1234 * 1024), "{size}");
+        }
+        assert_eq!(working_set("INFO: No tasks are running which match the specified criteria.\r\n"), None);
+    }
+
+    /// Memory taken in small pieces, which macOS does not count against the limit of a process.
+    #[test]
+    fn who_takes_memory_in_small_pieces_is_stopped_too() {
+        const HERE: &str = "AKTUJO_TEST_SMALL_PIECES";
+        if env::var_os(HERE).is_some() {
+            limit(LEAST);
+            // Four times what it may: without an end to it, the test would take all there is.
+            let pieces: Vec<Vec<u8>> = (0..4 * LEAST / 100_000).map(|n| vec![n as u8 | 1; 100_000]).collect();
+            thread::sleep(Duration::from_secs(5));
+            assert!(pieces.iter().all(|piece| piece[99_999] != 0));
+            return;
+        }
+        let mut command = Command::new(env::current_exe().unwrap());
+        command.args(["--exact", "apart::tests::who_takes_memory_in_small_pieces_is_stopped_too", "--nocapture"]);
+        command.args(["-q"]).env(HERE, "1");
+        // What the tests say first is no answer.
+        let limits = Limits { page: Duration::from_secs(60), in_all: Duration::from_secs(60), answer: MOST };
+        let ended = run(command, b"{}", &[b"file"], limits, LEAST, &AtomicBool::new(false)).unwrap();
+        // Where the system sees to it, the process ends by itself.
+        assert_eq!(ended, if WATCHED { Ended::TooMuch } else { Ended::Died });
     }
 
     #[test]

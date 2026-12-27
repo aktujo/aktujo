@@ -12,8 +12,8 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 - A file that takes too much memory or time no longer takes the program with it, and no longer keeps other documents from
   being read: files are read and drawn in a process of their own, with limits. Every version up to 0.8.0 is affected:
-  whoever may add documents to a space could stop a server. Update servers soon. What remains on phones, in apps
-  and on Windows is in [Build it in](docs/embedding.md#files-you-did-not-make).
+  whoever may add documents to a space could stop a server. Update servers soon. What remains on phones, in apps,
+  on macOS and on Windows is in [Build it in](docs/embedding.md#files-you-did-not-make).
 - `rustix` 1.1.6 for RUSTSEC-2026-0486.
 
 ### Added
@@ -29,8 +29,8 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   too little.
 - `aktujo_scan::improve_files` improves long documents one page at a time; `Pure::extract_with` tells after each page, and
   does not copy a PDF handed over as a `Vec`.
-- A document that could not be read is read once more when somebody asks for it: “Read again” in the web app,
-  `POST …/documents/{document}/read`, `Workspace::read_again`.
+- A document that could not be read is read once more when somebody asks for it: “Read again” in the web app, `r` in
+  the terminal, `POST …/documents/{document}/read`, `Workspace::read_again`.
 
 ### Changed
 
@@ -58,6 +58,8 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 - Improving a long PDF holds one page in memory, not all of them.
 - OCR of a long scan no longer takes more memory with every page, about 10 MB for each line of a new width: a server of
   2 GiB refused scans from 5 pages on. The text is the same as before.
+- On macOS a file that takes its memory in small pieces is stopped as well, at 2 GiB; before, the limit held for large
+  pieces only. The same is there for Windows, not tried yet.
 - A file is in memory once while it is read, not twice.
 - A file for which there was too little memory is no longer reported as damaged, nor one that the reader does not get
   through (`ExtractError::Memory`).

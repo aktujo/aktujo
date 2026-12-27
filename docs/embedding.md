@@ -225,10 +225,13 @@ Where that does not go, a file made for it can still end your program or keep on
 
 - on **iOS**, which lets no app start a program, and in **apps of Flutter**, whose program is not yours to begin – there a
   document at which the app ended three times is not read again;
-- on **Windows** the time is limited, the memory is not (OPEN);
-- on **macOS** the limit holds for large pieces of memory only: what is asked for in pieces of up to about a megabyte does
-  not count against it (OPEN);
 - with an `Extractor` of your own (`Reader::new`), and with `aktujo-extract` and `aktujo-scan` used directly.
+
+On **macOS and Windows** the system does not hold a process to its memory, or only for large pieces of it. There your
+program looks five times a second at how much the process holds, and ends it above the limit of 2 GiB, so one that takes
+memory as fast as it can gets some more: up to 4.3 GiB on a Mac. It asks `/usr/bin/footprint`, which also counts what macOS
+has compressed, or `ps` where that does not answer; on Windows `tasklist`, which does not count what was moved to the disk
+– and there it was never tried (OPEN). If none of them can be started, as in a sandbox, the memory is not limited.
 
 ## On aktujo's server
 
