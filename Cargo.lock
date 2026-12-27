@@ -99,7 +99,6 @@ dependencies = [
  "aktujo-service",
  "aktujo-tui",
  "aktujo-web",
- "anyhow",
  "kernoid-runtime",
  "tokio",
 ]
@@ -180,7 +179,6 @@ dependencies = [
  "aktujo-core",
  "aktujo-extract",
  "kernoid-core",
- "regex",
  "serde",
  "serde_json",
 ]
@@ -207,7 +205,6 @@ dependencies = [
  "aktujo-service",
  "aktujo-web",
  "axum",
- "futures-executor",
  "ipnet",
  "jiff",
  "kernoid-accounts",

@@ -13,8 +13,7 @@ categories = ["command-line-utilities"]
 readme = "../../README.md"
 
 [dependencies]
-anyhow.workspace = true
-kernoid-runtime = { workspace = true, features = ["cli"] }
+kernoid-runtime = { workspace = true, features = ["cli", "error"] }
 aktujo-api.workspace = true
 aktujo-service.workspace = true
 aktujo-server = { workspace = true, optional = true }

@@ -8,9 +8,12 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Context;
-
 use aktujo_service::{FileKeys, KeyStore, Reader, Syncer, SystemKeys, Watcher, Worker, Workspace, default_folder};
+use kernoid_runtime::{
+    bail,
+    error::{Context, Result},
+    format_err,
+};
 
 /// How often synchronised spaces are synchronised, besides after every change.
 const SYNC_EVERY: Duration = Duration::from_secs(60);
@@ -44,7 +47,7 @@ kernoid_runtime::commands! {
 
 impl Data {
     /// The workspace, and reading and synchronising in the background on it.
-    fn open(&self) -> anyhow::Result<(Arc<Mutex<Workspace>>, aktujo_api::Background)> {
+    fn open(&self) -> Result<(Arc<Mutex<Workspace>>, aktujo_api::Background)> {
         let workspace = Arc::new(Mutex::new(self.workspace()?));
         let reader = Reader::builtin()?;
         let ocr = reader.ocr();
@@ -57,7 +60,7 @@ impl Data {
     }
 
     /// The workspace alone.
-    fn workspace(&self) -> anyhow::Result<Workspace> {
+    fn workspace(&self) -> Result<Workspace> {
         Ok(if self.memory {
             // A device name of its own, as a data folder gets: two trials can then share a space.
             let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.subsec_nanos();
@@ -79,17 +82,17 @@ impl Data {
 }
 
 /// Exports one space or all, each into a folder or a ZIP of its own in `to`.
-fn export(space: Option<&str>, to: &std::path::Path, zip: bool, data: &Data) -> anyhow::Result<()> {
+fn export(space: Option<&str>, to: &std::path::Path, zip: bool, data: &Data) -> Result<()> {
     let workspace = Mutex::new(data.workspace()?);
-    let spaces = workspace.lock().map_err(|_| anyhow::anyhow!("the workspace"))?.spaces()?;
+    let spaces = workspace.lock().map_err(|_| format_err!("the workspace"))?.spaces()?;
     let chosen: Vec<_> = spaces
         .into_iter()
         .filter(|s| space.is_none_or(|wanted| s.id.as_str() == wanted || s.name.as_deref() == Some(wanted)))
         .collect();
     if chosen.is_empty() {
         match space {
-            Some(wanted) => anyhow::bail!("no space {wanted:?}"),
-            None => anyhow::bail!("there is no space to export"),
+            Some(wanted) => bail!("no space {wanted:?}"),
+            None => bail!("there is no space to export"),
         }
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64;
@@ -119,7 +122,7 @@ fn export(space: Option<&str>, to: &std::path::Path, zip: bool, data: &Data) -> 
 }
 
 /// Lists the spaces – after founding one, if asked to.
-fn spaces(found: Option<&str>, data: &Data) -> anyhow::Result<()> {
+fn spaces(found: Option<&str>, data: &Data) -> Result<()> {
     let mut workspace = data.workspace()?;
     if let Some(name) = found {
         let id = workspace.found_space(name)?;
@@ -133,7 +136,7 @@ fn spaces(found: Option<&str>, data: &Data) -> anyhow::Result<()> {
 }
 
 /// Reads an export back in, as a new space.
-fn import(from: &std::path::Path, name: Option<&str>, data: &Data) -> anyhow::Result<()> {
+fn import(from: &std::path::Path, name: Option<&str>, data: &Data) -> Result<()> {
     let workspace = Mutex::new(data.workspace()?);
     let imported = if from.is_dir() {
         let mut files = aktujo_service::FolderFiles::open(from).with_context(|| format!("{}", from.display()))?;
@@ -155,7 +158,7 @@ fn import(from: &std::path::Path, name: Option<&str>, data: &Data) -> anyhow::Re
 }
 
 /// Lists the templates of a catalog – read now.
-fn list_templates(source: &str) -> anyhow::Result<()> {
+fn list_templates(source: &str) -> Result<()> {
     let catalog = aktujo_service::fetch_catalog(source)?;
     println!("{} – {}", catalog.source.name, catalog.source.description);
     for entry in &catalog.templates {
@@ -166,14 +169,14 @@ fn list_templates(source: &str) -> anyhow::Result<()> {
 }
 
 /// Takes a template over and says what happened to each kind.
-fn take_template(id: &str, space: &str, source: &str, data: &Data) -> anyhow::Result<()> {
+fn take_template(id: &str, space: &str, source: &str, data: &Data) -> Result<()> {
     let source = aktujo_service::source_url(source)?;
     let catalog = aktujo_service::fetch_catalog(&source)?;
     let entry =
         catalog.templates.iter().find(|t| t.id == id).with_context(|| format!("no template {id} in {source}"))?;
     let template = aktujo_service::fetch_template(&source, entry)?;
     let mut workspace = data.workspace()?;
-    let space = space.parse().map_err(|_| anyhow::anyhow!("{space:?} is not the identity of a space"))?;
+    let space = space.parse().map_err(|_| format_err!("{space:?} is not the identity of a space"))?;
     let origin = aktujo_service::TemplateOrigin { source: Some(source), id: Some(id.to_owned()) };
     let plan = workspace.plan(&space, origin, &template)?;
     let changed = workspace.apply(&space, &plan, &Default::default())?;
@@ -296,18 +299,14 @@ kernoid_runtime::commands! {
 mod server {
     use std::path::Path;
 
+    use kernoid_runtime::error::Result;
     use tokio::runtime::Runtime;
 
-    pub fn run(config: &Path) -> anyhow::Result<()> {
+    pub fn run(config: &Path) -> Result<()> {
         Ok(Runtime::new()?.block_on(aktujo_server::run(config))?)
     }
 
-    pub fn set_up(
-        config: &Path,
-        organisation: String,
-        administrator: String,
-        name: Option<String>,
-    ) -> anyhow::Result<()> {
+    pub fn set_up(config: &Path, organisation: String, administrator: String, name: Option<String>) -> Result<()> {
         let settings = aktujo_server::Settings::load(config)?;
         let first = aktujo_server::First { organisation, administrator, name };
         let made = Runtime::new()?.block_on(aktujo_server::set_up(&settings, first))?;
@@ -319,7 +318,7 @@ mod server {
         Ok(())
     }
 
-    pub fn openapi() -> anyhow::Result<String> {
+    pub fn openapi() -> Result<String> {
         Ok(aktujo_server::openapi())
     }
 }
@@ -329,22 +328,24 @@ mod server {
 mod server {
     use std::path::Path;
 
+    use kernoid_runtime::{bail, error::Result};
+
     const NOT_HERE: &str = "this is aktujo-minimal – the server for many people is in aktujo";
 
-    pub fn run(_: &Path) -> anyhow::Result<()> {
-        anyhow::bail!(NOT_HERE)
+    pub fn run(_: &Path) -> Result<()> {
+        bail!("{NOT_HERE}")
     }
 
-    pub fn set_up(_: &Path, _: String, _: String, _: Option<String>) -> anyhow::Result<()> {
-        anyhow::bail!(NOT_HERE)
+    pub fn set_up(_: &Path, _: String, _: String, _: Option<String>) -> Result<()> {
+        bail!("{NOT_HERE}")
     }
 
-    pub fn openapi() -> anyhow::Result<String> {
-        anyhow::bail!(NOT_HERE)
+    pub fn openapi() -> Result<String> {
+        bail!("{NOT_HERE}")
     }
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> Result<()> {
     match kernoid_runtime::cli::parse::<Cli>("aktujo", env!("CARGO_PKG_VERSION")).command {
         Command::Tui { data } => {
             let (workspace, background) = data.open()?;

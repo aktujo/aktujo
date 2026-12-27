@@ -13,6 +13,7 @@ use aktujo_core::doc::{Document, DocumentEvent, DocumentId, FieldType, Find, Kin
 use aktujo_extract::{Extraction, Line, Method};
 use serde::{Deserialize, Serialize};
 
+mod pattern;
 pub mod text;
 
 pub use text::DateOrder;

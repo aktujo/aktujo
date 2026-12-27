@@ -3,11 +3,11 @@
 //! with their currency, numbers and references, names. German, English, French, Italian, Spanish and Dutch.
 
 use std::ops::Range;
-use std::sync::LazyLock;
 
 use aktujo_core::doc::Value;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
+
+use crate::pattern::{Cursor, is_word, matches};
 
 /// The words of a text in lower case, each with where it is (byte range); a word is a run of letters and digits.
 pub fn words(text: &str) -> Vec<(String, Range<usize>)> {
@@ -165,18 +165,97 @@ fn month(name: &str) -> Option<u32> {
     MONTHS.iter().find(|(n, _)| *n == name).map(|(_, m)| *m)
 }
 
-static ISO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{4})[-/](\d{2})[-/](\d{2})\b").unwrap());
-static DOTTED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})\b").unwrap());
-static DASHED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,2})-(\d{1,2})-(\d{4})\b").unwrap());
-static SLASHED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b").unwrap());
-// "5. November 2026", "5 nov. 2026", "1er janvier 2026", "5 de noviembre de 2026".
-static DAY_MONTH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(\d{1,2})(?:\.|er|º)?\s+(?:de\s+)?(\p{L}{3,10})\.?,?\s+(?:de\s+)?(\d{4})\b").unwrap()
-});
-// "November 5, 2026", "Nov 5th 2026".
-static MONTH_DAY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(\p{L}{3,10})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b").unwrap());
+/// The parts of a date as written, day and month in the order they stand in the text.
+type Parts<'a> = (&'a str, &'a str, &'a str);
+
+/// `2026-11-05`, `2026/11/05`.
+fn iso_date<'a>(c: &mut Cursor<'a>) -> Option<Parts<'a>> {
+    c.word_start()?;
+    let year = c.digits(4..=4)?;
+    c.one_of(&['-', '/'])?;
+    let month = c.digits(2..=2)?;
+    c.one_of(&['-', '/'])?;
+    let day = c.digits(2..=2)?;
+    c.word_end()?;
+    Some((year, month, day))
+}
+
+/// A year in four digits, or in two.
+fn year_of_date<'a>(c: &mut Cursor<'a>) -> Option<&'a str> {
+    let year = c.digits(2..=4).filter(|y| y.len() != 3)?;
+    c.word_end()?;
+    Some(year)
+}
+
+/// `05.11.2026`, `5. 11. 26`.
+fn dotted_date<'a>(c: &mut Cursor<'a>) -> Option<Parts<'a>> {
+    c.word_start()?;
+    let day = c.digits(1..=2)?;
+    c.one_of(&['.'])?;
+    c.maybe_space();
+    let month = c.digits(1..=2)?;
+    c.one_of(&['.'])?;
+    c.maybe_space();
+    Some((day, month, year_of_date(c)?))
+}
+
+/// `05-11-2026`.
+fn dashed_date<'a>(c: &mut Cursor<'a>) -> Option<Parts<'a>> {
+    c.word_start()?;
+    let day = c.digits(1..=2)?;
+    c.one_of(&['-'])?;
+    let month = c.digits(1..=2)?;
+    c.one_of(&['-'])?;
+    Some((day, month, year_of_date(c).filter(|y| y.len() == 4)?))
+}
+
+/// `05/11/2026`, `11/5/26`.
+fn slashed_date<'a>(c: &mut Cursor<'a>) -> Option<Parts<'a>> {
+    c.word_start()?;
+    let first = c.digits(1..=2)?;
+    c.one_of(&['/'])?;
+    let second = c.digits(1..=2)?;
+    c.one_of(&['/'])?;
+    Some((first, second, year_of_date(c)?))
+}
+
+/// The name of a month, if it is one.
+fn month_name<'a>(c: &mut Cursor<'a>) -> Option<&'a str> {
+    c.letters(3..=10)
+}
+
+/// The Spanish `de` between the parts of a date.
+fn maybe_de(c: &mut Cursor) {
+    c.maybe(|c| c.any(&["de"]).and_then(|_| c.spaces()));
+}
+
+/// `5. November 2026`, `5 nov. 2026`, `1er janvier 2026`, `5 de noviembre de 2026`.
+fn day_month_date<'a>(c: &mut Cursor<'a>) -> Option<Parts<'a>> {
+    c.word_start()?;
+    let day = c.digits(1..=2)?;
+    c.any(&[".", "er", "º"]);
+    c.spaces()?;
+    maybe_de(c);
+    let month = month_name(c)?;
+    c.any(&["."]);
+    c.any(&[","]);
+    c.spaces()?;
+    maybe_de(c);
+    Some((day, month, year_of_date(c).filter(|y| y.len() == 4)?))
+}
+
+/// `November 5, 2026`, `Nov 5th 2026`.
+fn month_day_date<'a>(c: &mut Cursor<'a>) -> Option<Parts<'a>> {
+    c.word_start()?;
+    let month = month_name(c)?;
+    c.any(&["."]);
+    c.spaces()?;
+    let day = c.digits(1..=2)?;
+    c.any(&["st", "nd", "rd", "th"]);
+    c.any(&[","]);
+    c.spaces()?;
+    Some((month, day, year_of_date(c).filter(|y| y.len() == 4)?))
+}
 
 fn iso(year: u32, month: u32, day: u32) -> Option<String> {
     let date = format!("{year:04}-{month:02}-{day:02}");
@@ -190,19 +269,18 @@ pub fn dates(text: &str, order: Option<DateOrder>) -> Vec<String> {
     let n = |s: &str| s.parse::<u32>().ok();
     let year = |s: &str| n(s).map(|y| if s.len() == 2 { 2000 + y } else { y });
     let mut push = |at: usize, date: Option<String>| found.extend(date.map(|d| (at, d)));
-    let start = |c: &regex::Captures| c.get(0).expect("the whole match").start();
-    for c in ISO.captures_iter(text) {
-        if let (Some(y), Some(m), Some(d)) = (n(&c[1]), n(&c[2]), n(&c[3])) {
-            push(start(&c), iso(y, m, d));
+    for (at, (y, m, d)) in matches(text, iso_date) {
+        if let (Some(y), Some(m), Some(d)) = (n(y), n(m), n(d)) {
+            push(at, iso(y, m, d));
         }
     }
-    for c in DOTTED.captures_iter(text).chain(DASHED.captures_iter(text)) {
-        if let (Some(d), Some(m), Some(y)) = (n(&c[1]), n(&c[2]), year(&c[3])) {
-            push(start(&c), iso(y, m, d));
+    for (at, (d, m, y)) in matches(text, dotted_date).into_iter().chain(matches(text, dashed_date)) {
+        if let (Some(d), Some(m), Some(y)) = (n(d), n(m), year(y)) {
+            push(at, iso(y, m, d));
         }
     }
-    for c in SLASHED.captures_iter(text) {
-        let (Some(a), Some(b), Some(y)) = (n(&c[1]), n(&c[2]), year(&c[3])) else { continue };
+    for (at, (a, b, y)) in matches(text, slashed_date) {
+        let (Some(a), Some(b), Some(y)) = (n(a), n(b), year(y)) else { continue };
         let order = match order {
             Some(order) => Some(order),
             None if a > 12 && b <= 12 => Some(DateOrder::DayFirst),
@@ -210,19 +288,19 @@ pub fn dates(text: &str, order: Option<DateOrder>) -> Vec<String> {
             None => None,
         };
         match order {
-            Some(DateOrder::DayFirst) => push(start(&c), iso(y, b, a)),
-            Some(DateOrder::MonthFirst) => push(start(&c), iso(y, a, b)),
+            Some(DateOrder::DayFirst) => push(at, iso(y, b, a)),
+            Some(DateOrder::MonthFirst) => push(at, iso(y, a, b)),
             None => {}
         }
     }
-    for c in DAY_MONTH.captures_iter(text) {
-        if let (Some(d), Some(m), Some(y)) = (n(&c[1]), month(&c[2]), n(&c[3])) {
-            push(start(&c), iso(y, m, d));
+    for (at, (d, m, y)) in matches(text, day_month_date) {
+        if let (Some(d), Some(m), Some(y)) = (n(d), month(m), n(y)) {
+            push(at, iso(y, m, d));
         }
     }
-    for c in MONTH_DAY.captures_iter(text) {
-        if let (Some(m), Some(d), Some(y)) = (month(&c[1]), n(&c[2]), n(&c[3])) {
-            push(start(&c), iso(y, m, d));
+    for (at, (m, d, y)) in matches(text, month_day_date) {
+        if let (Some(m), Some(d), Some(y)) = (month(m), n(d), n(y)) {
+            push(at, iso(y, m, d));
         }
     }
     found.sort_by_key(|(at, _)| *at);
@@ -242,15 +320,46 @@ const CURRENCIES: [(&str, &str); 8] = [
     ("Fr.", "CHF"),
 ];
 
-// Thousands separated by a point, comma, apostrophe (Switzerland) or a no-break space (France); a plain space is
-// not, because it also separates a quantity from a price.
-static AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
-    let currency = r"€|EUR|\$|USD|£|GBP|CHF|Fr\.";
-    Regex::new(&format!(
-        r"(?:({currency})\s?)?(-\s?)?\b(\d{{1,3}}(?:[.,'’\u{{a0}}\u{{202f}}]\d{{3}})*[.,]\d{{2}}|\d+[.,]\d{{2}})\b(?:\s?({currency}))?"
-    ))
-    .unwrap()
-});
+/// An amount as written: its currency if one stands beside it, whether it is negative, and where its number is.
+struct Written {
+    currency: Option<&'static str>,
+    negative: bool,
+    number: Range<usize>,
+}
+
+/// `1.234,56 €`, `EUR 1,234.56`, `-3.00`. Thousands are separated by a point, comma, apostrophe (Switzerland) or a
+/// no-break space (France); a plain space does not, because it also separates a quantity from a price.
+fn written_amount(c: &mut Cursor) -> Option<Written> {
+    let signs = CURRENCIES.map(|(sign, _)| sign);
+    let before = c.any(&signs);
+    if before.is_some() {
+        c.maybe_space();
+    }
+    let negative = c.any(&["-"]).is_some();
+    if negative {
+        c.maybe_space();
+    }
+    c.word_start()?;
+    let start = c.at;
+    if c.digits(1..=usize::MAX)?.len() <= 3 {
+        while c
+            .maybe(|c| {
+                c.one_of(&['.', ',', '\'', '’', '\u{a0}', '\u{202f}'])?;
+                c.digits(3..=3)
+            })
+            .is_some()
+        {}
+    }
+    c.one_of(&['.', ','])?;
+    c.digits(2..=2)?;
+    c.word_end()?;
+    let number = start..c.at;
+    let after = c.maybe(|c| {
+        c.maybe_space();
+        c.any(&signs)
+    });
+    Some(Written { currency: before.or(after), negative, number })
+}
 
 fn code(currency: &str) -> Option<&'static str> {
     CURRENCIES.iter().find(|(sign, _)| *sign == currency).map(|(_, code)| *code)
@@ -278,23 +387,21 @@ pub fn main_currency(text: &str) -> Option<&'static str> {
 /// skipped.
 pub fn amounts(text: &str, fallback: Option<&str>) -> Vec<Value> {
     let mut found = vec![];
-    for c in AMOUNT.captures_iter(text) {
-        let currency = c.get(1).or(c.get(4)).and_then(|m| code(m.as_str())).or(fallback);
-        let Some(currency) = currency else { continue };
-        let number = c.get(3).expect("the number");
-        // Part of a date or a longer number ("05.11.2026", "1.2.3"): the regex cannot look around.
-        let (before, after) = (&text[..number.start()], &text[number.end()..]);
+    for (_, Written { currency, negative, number }) in matches(text, written_amount) {
+        let Some(currency) = currency.and_then(code).or(fallback) else { continue };
+        // Part of a date or a longer number ("05.11.2026", "1.2.3").
+        let (before, after) = (&text[..number.start], &text[number.end..]);
         let digit_after = after.strip_prefix(['.', ',']).is_some_and(|a| a.starts_with(|c: char| c.is_ascii_digit()));
         let digit_before = before.strip_suffix(['.', ',']).is_some_and(|b| b.ends_with(|c: char| c.is_ascii_digit()));
         if digit_after || digit_before {
             continue;
         }
-        let number = number.as_str();
+        let number = &text[number];
         // The separator before the last two digits is the decimal one; every other is for thousands.
         let (whole, cents) = number.split_at(number.len() - 3);
         let whole: String = whole.chars().filter(char::is_ascii_digit).collect();
         let whole = whole.trim_start_matches('0');
-        let sign = if c.get(2).is_some() { "-" } else { "" };
+        let sign = if negative { "-" } else { "" };
         let amount = format!("{sign}{}.{}", if whole.is_empty() { "0" } else { whole }, &cents[1..]);
         found.push(Value::Money { amount, currency: currency.to_owned() });
     }
@@ -317,11 +424,26 @@ pub fn code_word(text: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|[^\w.,])(-?\d+(?:[.,]\d+)?)\b").unwrap());
+/// A decimal number: `-12`, `3,5`. Without its decimals if letters follow them (`3,5kg` is 3).
+fn decimal<'a>(c: &mut Cursor<'a>, text: &'a str) -> Option<&'a str> {
+    let start = c.at;
+    c.any(&["-"]);
+    c.digits(1..=usize::MAX)?;
+    c.maybe(|c| {
+        c.one_of(&['.', ','])?;
+        c.digits(1..=usize::MAX)?;
+        c.word_end()
+    });
+    c.word_end()?;
+    Some(&text[start..c.at])
+}
 
 /// The first decimal number in `text`, with a point (`3,5` → `3.5`).
 pub fn number(text: &str) -> Option<String> {
-    NUMBER.captures(text).map(|c| c[1].replace(',', "."))
+    // At the start, or after what is neither part of a word nor of a number.
+    let starts = text.char_indices().filter(|(_, c)| !is_word(*c) && !".,".contains(*c)).map(|(i, c)| i + c.len_utf8());
+    let found = std::iter::once(0).chain(starts).find_map(|at| decimal(&mut Cursor::new(text, at), text));
+    found.map(|number| number.replace(',', "."))
 }
 
 /// The rest of a line after a label: without separators at the start, life dates "(1770–1827)" or stray
@@ -400,6 +522,31 @@ mod tests {
         assert!(amounts("SUMME 12,50", None).is_empty());
         assert!(amounts("Menge 3 Stück, Datum 05.11.2026, Version 1.2.33", Some("EUR")).is_empty());
         assert_eq!(amounts("Pos 3 100,00 €", None), [money("100.00", "EUR")]);
+    }
+
+    #[test]
+    fn reads_numbers_up_to_their_word_boundary() {
+        for (text, read) in [
+            ("-5 °C", Some("-5")),
+            ("a-5", Some("5")),
+            ("3,5kg", Some("3")),
+            ("1.2.3", Some("1.2")),
+            ("v1 .5 x,7 (8)", Some("8")),
+            ("12a", None),
+            ("", None),
+        ] {
+            assert_eq!(number(text).as_deref(), read, "{text:?}");
+        }
+        assert!(dates("a05.11.2026 05.11.20261 5.11.026 5. abcdefghijk 2026", None).is_empty());
+        assert_eq!(amounts("12345,67 € 1.2345,00 € EUR12,50 12,50m", None), [money("12345.67", "EUR")]);
+    }
+
+    /// Digits of other scripts are no part of what is read, and nothing is cut inside them.
+    #[test]
+    fn digits_of_other_scripts_do_no_harm() {
+        for text in ["1٣٤,٥٦ €", "١٢,٥٠", "12,٥0 €", "٠٥.١١.٢٠٢٦", "5. November ٢٠٢٦"] {
+            assert!(amounts(text, Some("EUR")).is_empty() && dates(text, None).is_empty(), "{text}");
+        }
     }
 
     #[test]

@@ -17,7 +17,6 @@ aktujo-api = { workspace = true, features = ["scan"] }
 aktujo-service.workspace = true
 aktujo-web.workspace = true
 axum.workspace = true
-futures-executor.workspace = true
 ipnet.workspace = true
 jiff.workspace = true
 kernoid-accounts.workspace = true

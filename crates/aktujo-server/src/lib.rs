@@ -22,6 +22,7 @@ mod settings;
 mod setup;
 mod signing_in;
 mod tables;
+mod waiting;
 
 use std::{path::Path, sync::Arc};
 

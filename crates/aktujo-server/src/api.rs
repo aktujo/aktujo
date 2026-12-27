@@ -23,6 +23,7 @@ use utoipa::{OpenApi, ToSchema};
 use crate::{
     ServerError,
     caller::{Asking, Caller},
+    waiting,
 };
 
 /// Where everything of aktujo is on a server; every other path is kernoid's.
@@ -104,7 +105,7 @@ async fn ask(State(asking): State<Asking>, request: Request, next: Next) -> Resp
         };
         parts.extensions.insert(shared);
         parts.extensions.insert(caller);
-        futures_executor::block_on(next.run(Request::from_parts(parts, Body::from(body))))
+        waiting::block_on(next.run(Request::from_parts(parts, Body::from(body))))
     });
     answer.await.unwrap_or_else(|error| refusal(error.into()).into_response())
 }
