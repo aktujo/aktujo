@@ -257,10 +257,26 @@ impl Workspace {
             return Ok(ReadState::Reading);
         }
         Ok(match &document.current().read {
-            _ if waits(document, cfg!(feature = "ocr")) => ReadState::Waiting,
+            _ if self.waits(space, document, cfg!(feature = "ocr")) => ReadState::Waiting,
             Some(reading) if reading.error.is_some() => ReadState::Failed,
             _ => ReadState::Done,
         })
+    }
+
+    /// Lets a document that could not be read wait once more – read by a newer version, or with more memory, it may
+    /// work. One that was read is left as it is. Whoever asks wakes the [`Worker`].
+    pub fn read_again(&mut self, space: &SpaceId, id: &DocumentId) -> Result<(), AppError> {
+        self.may_write(space)?;
+        let failed = self.document(space, id)?.current().read.as_ref().is_some_and(|reading| reading.error.is_some());
+        if failed {
+            self.again.insert((space.clone(), id.clone()));
+        }
+        Ok(())
+    }
+
+    /// Whether a document waits to be read, also because somebody asked for it.
+    fn waits(&self, space: &SpaceId, document: &Document, ocr: bool) -> bool {
+        waits(document, ocr) || (!self.again.is_empty() && self.again.contains(&(space.clone(), document.id.clone())))
     }
 
     /// The next version to read, the documents added first first: of documents outside the bin, in spaces this
@@ -282,7 +298,7 @@ impl Workspace {
         let mut waiting: Vec<(&SpaceId, &Document)> = Vec::new();
         for (space, view) in &self.views {
             if self.may_write(space).is_ok() {
-                waiting.extend(view.documents.active().filter(|d| waits(d, ocr)).map(|d| (space, d)));
+                waiting.extend(view.documents.active().filter(|d| self.waits(space, d, ocr)).map(|d| (space, d)));
             }
         }
         waiting.sort_by(|a, b| a.1.added.cmp(&b.1.added));
@@ -301,7 +317,7 @@ impl Workspace {
         apart: bool,
     ) -> Result<Option<Job>, AppError> {
         let Ok(document) = self.document(&space, &id) else { return Ok(None) };
-        if document.trashed || document.current().original.hash != original.hash || !waits(document, ocr) {
+        if document.trashed || document.current().original.hash != original.hash || !self.waits(&space, document, ocr) {
             return Ok(None);
         }
         let (version, media_type, whose) = (original.hash, original.media_type, self.whose);
@@ -354,6 +370,7 @@ impl Workspace {
         reader: &Reader,
     ) -> Result<(), AppError> {
         self.streams.store().set_setting(None, ATTEMPT, "")?;
+        self.again.remove(&(job.space.clone(), job.document.clone()));
         let ocr = reader.ocr();
         let extraction = match result {
             Ok(extraction) => extraction,
@@ -382,6 +399,7 @@ impl Workspace {
 
     /// Writes that a version could not be read.
     fn write_failure(&mut self, job: Job, ocr: bool, error: &str) -> Result<(), AppError> {
+        self.again.remove(&(job.space.clone(), job.document.clone()));
         let event = DocumentEvent::DocumentRead {
             document: job.document,
             version: job.version,
@@ -818,6 +836,28 @@ mod tests {
             assert_eq!(w.read_state(&space, &scan).unwrap(), ReadState::Done);
             assert_eq!(w.read_state(&space, &broken).unwrap(), ReadState::Failed);
         }
+    }
+
+    #[test]
+    fn what_failed_is_read_again_once_somebody_asks() {
+        let workspace = Mutex::new(Workspace::in_memory("laptop").unwrap());
+        let reader = Reader::text_layer();
+        let (space, broken, good) = {
+            let mut w = workspace.lock().unwrap();
+            let space = w.found_space("Home").unwrap();
+            let broken = w.add_document(&space, file("broken.pdf", b"not a PDF")).unwrap().document;
+            let good = w.add_document(&space, file("good.pdf", &pdf(&["good"]))).unwrap().document;
+            (space, broken, good)
+        };
+        assert_eq!(read_all(&workspace, &reader).unwrap(), 2);
+        for id in [&broken, &good] {
+            workspace.lock().unwrap().read_again(&space, id).unwrap();
+        }
+        assert_eq!(workspace.lock().unwrap().read_state(&space, &broken).unwrap(), ReadState::Waiting);
+        assert_eq!(read_all(&workspace, &reader).unwrap(), 1, "the one that was read is left");
+        assert_eq!(read_all(&workspace, &reader).unwrap(), 0, "once, not again and again");
+        let nothing = workspace.lock().unwrap().read_again(&space, &DocumentId::generate(1));
+        assert!(matches!(nothing, Err(AppError::NotFound(_))));
     }
 
     #[test]

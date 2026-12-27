@@ -50,6 +50,7 @@
   "reading.reading": "being read",
   "reading.done": "read",
   "reading.failed": "reading failed",
+  "reading.again": "Read again",
   "reading.unread": "{unread} of {pages} pages without text",
   "reading.ocr": "with OCR",
   "reading.noOcr": "This build reads text layers only (aktujo-minimal).",

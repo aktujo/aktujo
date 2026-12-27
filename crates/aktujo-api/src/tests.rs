@@ -150,6 +150,9 @@ async fn the_archive_through_the_api() {
     assert_eq!(call(&router, "GET", &format!("{document}/versions/3/file"), None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(call(&router, "GET", &format!("{document}/text"), None).await.0, StatusCode::NOT_FOUND);
 
+    let (status, view) = call(&router, "POST", &format!("{document}/read"), None).await;
+    assert_eq!((status, &view["reading"]), (StatusCode::OK, &json!("waiting")));
+
     let (_, view) = call(&router, "POST", &format!("{document}/trash"), None).await;
     assert_eq!(view["trashed"], true);
     assert_eq!(call(&router, "POST", "/api/v1/search", Some(json!({}))).await.1, json!([]));

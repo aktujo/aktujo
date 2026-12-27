@@ -135,6 +135,10 @@
     took(await api.POST(route, { params: { path } }));
   }
 
+  async function readAgain() {
+    took(await api.POST("/api/v1/spaces/{space}/documents/{document}/read", { params: { path } }));
+  }
+
   async function addVersion(files: FileList) {
     const file = files[0];
     if (!file) return;
@@ -232,6 +236,7 @@
           {#if v.read?.unread}· {t("reading.unread", { unread: v.read.unread, pages: v.read.pages })}{/if}
           {#if v.read?.error}<span class="error"> · {v.read.error}</span>{/if}
         {/each}
+        {#if document.reading === "failed"}<button onclick={readAgain}>{t("reading.again")}</button>{/if}
       </dd>
     </dl>
 

@@ -91,6 +91,7 @@ pub const CHANGES_MAX: usize = 200;
         clear_field,
         trash,
         restore,
+        read_again,
         members
     ),
     components(schemas(Problem))
@@ -1098,6 +1099,21 @@ async fn restore(
     answer
 }
 
+/// Reads a document once more that could not be read – after an update, or with more memory, it may work. One that was
+/// read is left as it is.
+#[utoipa::path(post, path = "/api/v1/spaces/{space}/documents/{document}/read",
+    params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
+    responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]
+async fn read_again(
+    shared: Shared,
+    Language(language): Language,
+    Path(path): Path<(String, String)>,
+) -> Answer<DocumentView> {
+    let answer = change(&shared, &language, path, |w, s, d| w.read_again(s, d));
+    shared.wake();
+    answer
+}
+
 /// Gives this device a name people read – the other members of a space see it.
 #[utoipa::path(put, path = "/api/v1/device", request_body = DeviceName,
     responses((status = 204), (status = 422, body = Problem)))]
@@ -1256,6 +1272,7 @@ pub fn server_routes() -> ServerRoutes {
         .route(&format!("{document}/fields/{{key}}"), put(set_field).delete(clear_field))
         .route(&format!("{document}/trash"), post(trash))
         .route(&format!("{document}/restore"), post(restore))
+        .route(&format!("{document}/read"), post(read_again))
         .route("/spaces/{space}/members", get(members));
     let quick = access::routes(quick);
     let transfers = Router::new()

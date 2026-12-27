@@ -47,6 +47,7 @@ post /api/v1/spaces/{space}/documents/{document}/improve/preview
 post /api/v1/spaces/{space}/documents/{document}/links
 post /api/v1/spaces/{space}/documents/{document}/locks
 post /api/v1/spaces/{space}/documents/{document}/purge
+post /api/v1/spaces/{space}/documents/{document}/read
 post /api/v1/spaces/{space}/documents/{document}/restore
 post /api/v1/spaces/{space}/documents/{document}/trash
 post /api/v1/spaces/{space}/documents/{document}/versions

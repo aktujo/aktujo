@@ -61,6 +61,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | GET, POST | `D/links`, `/spaces/{space}/folders/{folder}/links` | guest links: `{"exactly_this", "expires", "password", "download"}` |
 | DELETE | `/spaces/{space}/links/{link}` | revokes a guest link |
 | POST | `D/trash`, `D/restore` | puts the document in the bin, takes it out |
+| POST | `D/read` | reads a document once more that could not be read; one that was read is left as it is |
 | PUT | `/device` | names this device for the other members: `{"name": "…"}` |
 | POST | `/spaces/{space}/sync/start` | brings a space founded on this device to a kernoid relay: `{"relay": "https://…"}`, with `"founding_key"` for a relay that asks for one; answers with the recovery code, shown only now |
 | POST | `/spaces/{space}/sync` | synchronises now – first what waits here (`queued` in the space) |

@@ -459,6 +459,9 @@ pub struct Workspace {
     reading: BTreeSet<(SpaceId, DocumentId)>,
     /// Versions that were not read soon: they are read after the others.
     long: BTreeSet<Sha256Hash>,
+    /// Documents that could not be read and are to be read once more, because somebody asked. Not kept: a file made to
+    /// break a reader is not read at every start.
+    again: BTreeSet<(SpaceId, DocumentId)>,
     /// How the last synchronisation of each space went.
     synced: BTreeMap<SpaceId, Synced>,
     /// How the last look at each watched folder went.
@@ -594,6 +597,7 @@ impl Workspace {
             whose: apart::whose(),
             reading: BTreeSet::new(),
             long: BTreeSet::new(),
+            again: BTreeSet::new(),
             synced: BTreeMap::new(),
             watched: BTreeMap::new(),
             acting: None,

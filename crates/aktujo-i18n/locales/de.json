@@ -50,6 +50,7 @@
   "reading.reading": "wird gelesen",
   "reading.done": "gelesen",
   "reading.failed": "Lesen fehlgeschlagen",
+  "reading.again": "Erneut lesen",
   "reading.unread": "{unread} von {pages} Seiten ohne Text",
   "reading.ocr": "mit OCR",
   "reading.noOcr": "Dieser Build liest nur Textebenen (aktujo-minimal).",
