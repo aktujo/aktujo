@@ -8,8 +8,10 @@ use image::GrayImage;
 use crate::ExtractError;
 
 /// A PDF page rendered in grey at `dpi`, on white.
-pub(crate) fn render(page: &PdfPage<'_>, dpi: u32) -> GrayImage {
-    aktujo_scan::grey(&aktujo_scan::render(page, dpi as f32).image)
+pub(crate) fn render(page: &PdfPage<'_>, dpi: u32) -> Result<GrayImage, ExtractError> {
+    aktujo_scan::render(page, dpi as f32)
+        .map(|page| aktujo_scan::grey(&page.image))
+        .map_err(|error| ExtractError::Unreadable(error.to_string()))
 }
 
 /// An image of one of [`crate::IMAGE_TYPES`], in grey; a transparent one on white, as a viewer shows it – as it is,

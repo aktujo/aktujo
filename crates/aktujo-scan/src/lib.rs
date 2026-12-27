@@ -10,6 +10,7 @@
 use image::{DynamicImage, GrayImage, ImageFormat, Luma, RgbImage};
 use serde::{Deserialize, Serialize};
 
+mod guard;
 mod pdf;
 mod perspective;
 mod skew;
@@ -33,6 +34,9 @@ pub enum ScanError {
     /// A file that does not read as its type.
     #[error("unreadable: {0}")]
     Unreadable(String),
+    /// A page whose pictures would take too much memory.
+    #[error("the pictures of this page are too large to be drawn")]
+    TooLarge,
     /// A page the file does not have.
     #[error("there is no page {0}")]
     NoPage(usize),
@@ -121,7 +125,7 @@ impl Document {
         match &self.kind {
             Opened::Pdf(pdf) => {
                 let page = pdf.pages().get(index).ok_or(ScanError::NoPage(index))?;
-                Ok(render(page, dpi))
+                render(page, dpi)
             }
             Opened::Image(image) if index == 0 => Ok(Page { image: image.clone(), dpi: DPI }),
             Opened::Image(_) => Err(ScanError::NoPage(index)),
@@ -177,11 +181,17 @@ impl Region {
 }
 
 fn pdf_document(bytes: &[u8]) -> Result<hayro::hayro_syntax::Pdf, ScanError> {
-    hayro::hayro_syntax::Pdf::new(bytes.to_vec()).map_err(|e| ScanError::Unreadable(format!("{e:?}")))
+    guard::caught(|| hayro::hayro_syntax::Pdf::new(bytes.to_vec()))?
+        .map_err(|e| ScanError::Unreadable(format!("{e:?}")))
 }
 
-/// A PDF page rendered in colour at `dpi`, on white.
-pub fn render(page: &hayro::hayro_syntax::page::Page<'_>, dpi: f32) -> Page {
+/// A PDF page rendered in colour at `dpi`, on white. A page whose pictures are too large is refused, and one hayro
+/// panics at is [`Unreadable`](ScanError::Unreadable); one that takes without end is not stopped.
+pub fn render(page: &hayro::hayro_syntax::page::Page<'_>, dpi: f32) -> Result<Page, ScanError> {
+    guard::caught(|| guard::check(page).map(|()| draw(page, dpi)))?
+}
+
+fn draw(page: &hayro::hayro_syntax::page::Page<'_>, dpi: f32) -> Page {
     use hayro::{
         PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
         vello_cpu::color::palette::css::WHITE,
@@ -370,6 +380,42 @@ pub fn improve_page(page: &Page, index: usize, improve: &Improve) -> Page {
     Page { image, dpi: page.dpi }
 }
 
+/// The pages of several files, in their order, chosen and improved as `improve` says – their numbers counted across all of
+/// the files – and written as [`write`] does. One page is held at a time, so that a long document takes no more memory
+/// than a short one. `done` is called after each page.
+pub fn improve_files(
+    files: &[(&[u8], &str)],
+    improve: &Improve,
+    as_pdf: bool,
+    mut done: impl FnMut(),
+) -> Result<Written, ScanError> {
+    let mut counts = Vec::new();
+    for (bytes, media_type) in files {
+        counts.push(page_count(bytes, media_type)?);
+    }
+    let chosen: Vec<usize> = improve.pages.clone().unwrap_or_else(|| (0..counts.iter().sum()).collect());
+    let mut open: Option<(usize, Document)> = None;
+    let mut page = |index: usize| {
+        let (mut file, mut at) = (0, index);
+        while at >= *counts.get(file).ok_or(ScanError::NoPage(index))? {
+            at -= counts[file];
+            file += 1;
+        }
+        if open.as_ref().is_none_or(|(opened, _)| *opened != file) {
+            open = Some((file, Document::open(files[file].0, files[file].1)?));
+        }
+        let (_, document) = open.as_ref().expect("opened");
+        let improved = improve_page(&document.page(at, DPI)?, index, improve);
+        done();
+        Ok(improved)
+    };
+    match chosen[..] {
+        [] => Err(ScanError::NoPages),
+        [one] if !as_pdf => write(&[page(one)?], false),
+        _ => pdf::write(chosen.len(), chosen.iter().map(|index| page(*index))).map(Written::pdf),
+    }
+}
+
 /// The pages chosen, in their order, each improved.
 pub fn improve(pages: &[Page], improve: &Improve) -> Result<Vec<Page>, ScanError> {
     let chosen: Vec<usize> = improve.pages.clone().unwrap_or_else(|| (0..pages.len()).collect());
@@ -394,6 +440,12 @@ pub struct Written {
     pub media_type: &'static str,
     /// The extension of its name, without the point.
     pub extension: &'static str,
+}
+
+impl Written {
+    fn pdf(bytes: Vec<u8>) -> Self {
+        Written { bytes, media_type: "application/pdf", extension: "pdf" }
+    }
 }
 
 /// Whether a picture has no colour: every pixel grey.
@@ -427,7 +479,7 @@ pub fn write(pages: &[Page], as_pdf: bool) -> Result<Written, ScanError> {
         };
         return Ok(Written { bytes, media_type, extension });
     }
-    Ok(Written { bytes: pdf::write(pages)?, media_type: "application/pdf", extension: "pdf" })
+    pdf::write(pages.len(), pages.iter().map(Ok)).map(Written::pdf)
 }
 
 #[cfg(test)]

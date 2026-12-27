@@ -40,7 +40,7 @@ fn without_models_there_is_no_ocr() {
 fn reads_a_rendered_and_a_skewed_page_by_ocr() {
     let pure = with_models();
     let pdf = Pdf::new(pdf()).unwrap();
-    let rendered = picture::render(&pdf.pages()[0], 300);
+    let rendered = picture::render(&pdf.pages()[0], 300).unwrap();
     for (name, image) in [("straight", rendered.clone()), ("skewed", picture::rotate(&rendered, 4f32.to_radians()))] {
         let mut png = vec![];
         image.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
@@ -59,7 +59,7 @@ fn only_a_region_of_the_page_is_read() {
 
     // OCR of the region only – of a page rendered, and of a picture at hand – with the lines on the whole page.
     let pure = with_models();
-    let rendered = aktujo_scan::render(&Pdf::new(pdf()).unwrap().pages()[0], 300.0).image;
+    let rendered = aktujo_scan::render(&Pdf::new(pdf()).unwrap().pages()[0], 300.0).unwrap().image;
     let page = pure.read_picture(&rendered, &header).unwrap();
     assert_eq!((page.method, page.text().as_str()), (Method::Ocr, "Invoice 42"));
     let line = &page.lines[0];

@@ -2,6 +2,8 @@
 //! A PDF of pictures, one page each, sized by the pictures' resolution: colour pages as JPEG, grey pages as
 //! compressed grey, black and white pages as compressed single bits – written by hand, it is a few objects only.
 
+use std::borrow::Borrow;
+
 use image::RgbImage;
 
 use crate::{Page, ScanError, grey, is_black_white, is_grey};
@@ -49,12 +51,15 @@ fn picture(image: &RgbImage) -> Result<Picture, ScanError> {
     Ok(Picture { filter: "DCTDecode", colour: "DeviceRGB", bits: 8, data })
 }
 
-/// The PDF of `pages`.
-pub(crate) fn write(pages: &[Page]) -> Result<Vec<u8>, ScanError> {
+/// The PDF of `count` pages, taken one after the other.
+pub(crate) fn write<P: Borrow<Page>>(
+    count: usize,
+    pages: impl Iterator<Item = Result<P, ScanError>>,
+) -> Result<Vec<u8>, ScanError> {
     let mut out: Vec<u8> = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
     let mut offsets: Vec<usize> = Vec::new();
     // Objects: 1 the catalog, 2 the page tree, then for each page: the page, its content, its picture.
-    let page_ids: Vec<usize> = (0..pages.len()).map(|i| 3 + i * 3).collect();
+    let page_ids: Vec<usize> = (0..count).map(|i| 3 + i * 3).collect();
     let object = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, id: usize, head: &str, stream: Option<&[u8]>| {
         while offsets.len() < id {
             offsets.push(0);
@@ -70,9 +75,11 @@ pub(crate) fn write(pages: &[Page]) -> Result<Vec<u8>, ScanError> {
     };
     object(&mut out, &mut offsets, 1, "<< /Type /Catalog /Pages 2 0 R >>", None);
     let kids: Vec<String> = page_ids.iter().map(|id| format!("{id} 0 R")).collect();
-    let tree = format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages.len());
+    let tree = format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), count);
     object(&mut out, &mut offsets, 2, &tree, None);
-    for (page, &id) in pages.iter().zip(&page_ids) {
+    for (page, &id) in pages.zip(&page_ids) {
+        let page = page?;
+        let page = page.borrow();
         let (w, h) = (page.image.width(), page.image.height());
         let (pw, ph) = (w as f32 * 72.0 / page.dpi, h as f32 * 72.0 / page.dpi);
         let picture = picture(&page.image)?;

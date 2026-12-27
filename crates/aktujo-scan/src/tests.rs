@@ -145,3 +145,75 @@ fn the_sheet_is_found_or_cut_out_along_the_corners_given() {
     assert_eq!(ignored.image.dimensions(), (500, 600), "corners that are no shape are left alone");
     assert_eq!(improve_page(&page, 0, &Improve::default()).image.dimensions(), (500, 600));
 }
+
+/// A PDF of one page with these resources, contents and further objects from number 5 on.
+fn pdf_with(resources: &str, contents: &str, objects: &[&str]) -> Vec<u8> {
+    let mut out = format!(
+        "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 \
+         >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << \
+         {resources} >> >>\nendobj\n4 0 obj\n<< /Length {} >>\nstream\n{contents}\nendstream\nendobj\n",
+        contents.len()
+    );
+    for (i, object) in objects.iter().enumerate() {
+        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", i + 5));
+    }
+    out.push_str("trailer\n<< /Root 1 0 R /Size 9 >>\n%%EOF\n");
+    out.into_bytes()
+}
+
+fn picture(side: u32, bits: u32) -> String {
+    format!(
+        "<< /Type /XObject /Subtype /Image /Width {side} /Height {side} /ColorSpace /DeviceGray /BitsPerComponent {bits} \
+         /Length 1 >>\nstream\n0\nendstream"
+    )
+}
+
+#[test]
+fn pages_with_pictures_too_large_are_refused() {
+    let drawn = |pdf: Vec<u8>| page(&pdf, "application/pdf", 0, 72.0).map(|page| page.image.dimensions());
+    let named = |object: &str| pdf_with("/XObject << /P 5 0 R >>", "q 200 0 0 200 0 0 cm /P Do Q", &[object]);
+    assert_eq!(drawn(named(&picture(64, 8))), Ok((200, 200)));
+    assert_eq!(drawn(named(&picture(150_000, 8))), Err(ScanError::TooLarge));
+
+    // In a form, in a letter's own resources, in the mask of a graphics state, and written into the contents.
+    let form = "<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /P 6 0 R >> >> /Length 5 \
+                >>\nstream\n/P Do\nendstream";
+    let huge = picture(150_000, 8);
+    assert_eq!(drawn(pdf_with("/XObject << /P 5 0 R >>", "/P Do", &[form, &huge])), Err(ScanError::TooLarge));
+    let font = "/Font << /F << /Type /Font /Subtype /Type3 /Resources << /XObject << /P 5 0 R >> >> >> >>";
+    assert_eq!(drawn(pdf_with(font, "", &[&huge])), Err(ScanError::TooLarge));
+    let state = "/ExtGState << /G << /SMask << /S /Luminosity /G 5 0 R >> >> >>";
+    assert_eq!(drawn(pdf_with(state, "/G gs", &[form, &huge])), Err(ScanError::TooLarge));
+    let inline = "q 200 0 0 200 0 0 cm BI /W 150000 /H 150000 /CS /G /BPC 8 ID 0 EI Q";
+    assert_eq!(drawn(pdf_with("", inline, &[])), Err(ScanError::TooLarge));
+
+    // One that names itself has an end.
+    let itself = "<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /P 5 0 R >> >> /Length 0 \
+                  >>\nstream\n\nendstream";
+    assert!(drawn(pdf_with("/XObject << /P 5 0 R >>", "", &[itself])).is_ok());
+}
+
+#[test]
+fn files_are_improved_one_page_at_a_time() {
+    let pages = [paper(), improve_page(&paper(), 0, &Improve { turns: vec![1], ..Improve::default() })];
+    let both = write(&pages, true).unwrap();
+    let single = png(&paper());
+    let files = [(both.bytes.as_slice(), "application/pdf"), (single.as_slice(), "image/png")];
+    let choose = Improve { pages: Some(vec![2, 1, 0]), turns: vec![0, 0, 1], ..Improve::default() };
+    let mut count = 0;
+    let written = improve_files(&files, &choose, true, || count += 1).unwrap();
+    assert_eq!((count, written.extension), (3, "pdf"));
+    let document = Document::open(&written.bytes, written.media_type).unwrap();
+    let wide: Vec<bool> = (0..document.len())
+        .map(|i| document.page(i, 72.0).unwrap().image.dimensions())
+        .map(|(width, height)| width > height)
+        .collect();
+    assert_eq!(wide, [true, true, false]);
+
+    let image = improve_files(&files[1..], &Improve::default(), false, || {}).unwrap();
+    assert_eq!(image.media_type, "image/jpeg");
+    let missing = Improve { pages: Some(vec![3]), ..Improve::default() };
+    assert_eq!(improve_files(&files, &missing, true, || {}), Err(ScanError::NoPage(3)));
+    let none = Improve { pages: Some(vec![]), ..Improve::default() };
+    assert_eq!(improve_files(&files, &none, true, || {}), Err(ScanError::NoPages));
+}

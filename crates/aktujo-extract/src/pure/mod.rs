@@ -106,7 +106,22 @@ impl Pure {
         Ok(page)
     }
 
-    fn pdf(&self, bytes: &[u8], options: &Options) -> Result<Extraction, ExtractError> {
+    /// As [`extract`](Extractor::extract), calling `done` after each page of a PDF – for a program that waits for it, to
+    /// see that it goes on.
+    pub fn extract_with(
+        &self,
+        bytes: &[u8],
+        media_type: &str,
+        options: &Options,
+        done: impl FnMut(),
+    ) -> Result<Extraction, ExtractError> {
+        // What was made to break a reader is a file that cannot be read, not the end of the program.
+        let read = || self.read(bytes, media_type, options, done);
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+            .unwrap_or_else(|_| Err(ExtractError::Unreadable("it is damaged".into())))
+    }
+
+    fn pdf(&self, bytes: &[u8], options: &Options, mut done: impl FnMut()) -> Result<Extraction, ExtractError> {
         let pdf = Pdf::new(bytes.to_vec()).map_err(|e| {
             ExtractError::Unreadable(match e {
                 LoadPdfError::Decryption(_) => "an encrypted PDF".into(),
@@ -118,8 +133,12 @@ impl Pure {
             #[cfg_attr(not(feature = "pure"), allow(unused_mut))]
             let mut page = text::page(source).within(options.region.as_ref());
             #[cfg(feature = "pure")]
-            if page.words() < options.min_words && self.ocr.is_some() {
-                let read = self.read_image(&picture::render(source, options.dpi), options)?;
+            // A page that cannot be drawn stays unread, and the others are read.
+            if page.words() < options.min_words
+                && self.ocr.is_some()
+                && let Ok(picture) = picture::render(source, options.dpi)
+            {
+                let read = self.read_image(&picture, options)?;
                 if read.words() > page.words() || options.min_words == usize::MAX {
                     // The size stays in points; the lines are fractions of the page either way.
                     page.lines = read.lines;
@@ -130,19 +149,20 @@ impl Pure {
                 page.method = Method::None;
             }
             pages.push(page);
+            done();
         }
         Ok(Extraction { pages })
     }
-}
 
-impl Extractor for Pure {
-    fn abilities(&self) -> Abilities {
-        Abilities { text_layer: true, ocr: self.has_ocr() }
-    }
-
-    fn extract(&self, bytes: &[u8], media_type: &str, options: &Options) -> Result<Extraction, ExtractError> {
+    fn read(
+        &self,
+        bytes: &[u8],
+        media_type: &str,
+        options: &Options,
+        done: impl FnMut(),
+    ) -> Result<Extraction, ExtractError> {
         if media_type == "application/pdf" {
-            return self.pdf(bytes, options);
+            return self.pdf(bytes, options, done);
         }
         #[cfg(feature = "pure")]
         {
@@ -159,6 +179,16 @@ impl Extractor for Pure {
         } else {
             Err(ExtractError::Unsupported(media_type.to_owned()))
         }
+    }
+}
+
+impl Extractor for Pure {
+    fn abilities(&self) -> Abilities {
+        Abilities { text_layer: true, ocr: self.has_ocr() }
+    }
+
+    fn extract(&self, bytes: &[u8], media_type: &str, options: &Options) -> Result<Extraction, ExtractError> {
+        self.extract_with(bytes, media_type, options, || {})
     }
 }
 
