@@ -80,6 +80,17 @@ pub(crate) struct Access {
     pub(crate) refused: Vec<(kernoid_core::log::EventHash, String)>,
 }
 
+/// The role of someone who was given none, as what the relay lets their devices do suggests.
+pub(crate) fn suggested(permissions: &BTreeSet<Permission>) -> &'static str {
+    if permissions.contains(&Permission::Members) {
+        ADMIN
+    } else if permissions.contains(&Permission::Write) {
+        USER
+    } else {
+        GUEST
+    }
+}
+
 impl Access {
     /// The access of a space from its roster and its space stream, each event checked as it comes.
     pub(crate) fn fold(roster: &Roster, space_log: &Log) -> Access {
@@ -271,13 +282,7 @@ impl Access {
             .filter(|known| known.person == *person)
             .flat_map(|known| known.permissions.iter().copied())
             .collect();
-        if permissions.contains(&Permission::Members) {
-            ADMIN.into()
-        } else if permissions.contains(&Permission::Write) {
-            USER.into()
-        } else {
-            GUEST.into()
-        }
+        suggested(&permissions).into()
     }
 
     /// The rights of a person at `at`.

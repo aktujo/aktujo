@@ -262,6 +262,10 @@ run_with(Path::new("server.toml"), program, |server| {
   `quick` has kernoid's bounds, 2 MiB and 30 seconds; `transfers` set their own. `/aktujo` is aktujo's, and kernoid has
   paths of its own (`/v1`, `/app`, `/login`, `/oauth` …): keep yours below one name. A path that is taken stops the
   program at its start.
+- **People.** `caller.organisation.add_all(…)` adds many accounts to a space at once, all or none, and names each that was
+  refused; `add(…)` adds one. The organisation does nothing else meanwhile, and it takes longer the more persons a space
+  has: add hundreds in parts, in a job. `members(…)` lists everyone in a space with the account they are – without asking whether
+  the caller may know: that is for your program to decide.
 - **Tables** are made at the start and granted to the role the server works as. Read and write them through
   `organisations.db()`. aktujo's own tables are no interface.
 - **Jobs** run in kernoid's worker, and are added through `server.kernoid()`'s queue. An `Organisation` is worked on from

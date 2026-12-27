@@ -4,10 +4,15 @@
 //!
 //! Everything here waits for the database and the node: on a thread that may block, never on a worker of the runtime.
 
-use std::sync::MutexGuard;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::MutexGuard,
+};
 
-use aktujo_service::{ADMIN, Acting, AppError, Leaving, PersonId, Persons, Sink, SpaceId, Workspace};
-use kernoid_db::{Object, op::is};
+use aktujo_service::{
+    ADMIN, Acting, AppError, Leaving, Member, NewPerson, NotAdded, PersonId, Persons, Sink, SpaceId, Workspace,
+};
+use kernoid_db::{Isolation, Object, op::is};
 
 use crate::{Organisation, Result, ServerError, tables};
 
@@ -87,24 +92,78 @@ impl Organisation {
 
     /// Adds an account to a space with a role, as `asker`, who needs the rights for it there.
     pub fn add(&self, asker: &Account, space: &SpaceId, account: &Account, role: &str) -> Result<PersonId> {
-        let mut workspace = self.act_as(asker)?;
-        let there = workspace.members(space)?;
+        // Told to everyone in the space, whether they may add someone or not.
+        let there = self.act_as(asker)?.members(space)?;
         if let Some(row) = self.wait(self.db.get(self.one(&account.id, space)))? {
             let person: String = row.get("person")?;
             if there.iter().any(|member| member.person == person) {
                 return Err(ServerError::Already);
             }
-            // Of one who left and was not taken out of here to the end.
-            self.wait(self.db.remove(self.one(&account.id, space)))?;
         }
-        let person = workspace.add_person(space, &account.person_name(), role)?;
+        match self.add_all(asker, space, &[(account.clone(), role.to_owned())]) {
+            Ok(added) => Ok(added.into_iter().next().expect("one was asked for")),
+            Err(ServerError::NotAdded(refused)) => Err(refused.into_iter().next().expect("one was refused").1),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Adds many accounts to a space at once, each with a role, as `asker`, who needs the rights for it there: all of
+    /// them, or none – then [`ServerError::NotAdded`] names every one that was refused. The space is folded once
+    /// ([`Workspace::add_persons`]). Returns the person each is there, in the order given.
+    pub fn add_all(&self, asker: &Account, space: &SpaceId, accounts: &[(Account, String)]) -> Result<Vec<PersonId>> {
+        let mut workspace = self.act_as(asker)?;
+        let new: Vec<_> =
+            accounts.iter().map(|(of, role)| NewPerson { name: of.person_name(), role: role.clone() }).collect();
+        // First: whoever may add nobody does not learn who is there.
+        let mut refused: BTreeMap<usize, ServerError> = match workspace.may_add_all(space, &new) {
+            Ok(()) => BTreeMap::new(),
+            Err(NotAdded::Persons(refused)) => refused.into_iter().map(|(at, error)| (at, error.into())).collect(),
+            Err(NotAdded::Space(error)) => return Err(error.into()),
+        };
+        let there: BTreeSet<String> = workspace.members(space)?.into_iter().map(|member| member.person).collect();
+        let known: BTreeMap<String, String> =
+            self.accounts_of(space)?.into_iter().map(|(person, account)| (account, person)).collect();
+        // Of those who left and were not taken out of here to the end.
+        let mut left = Vec::new();
+        let mut asked = BTreeSet::new();
+        for (at, (account, _)) in accounts.iter().enumerate() {
+            let person = known.get(&account.id);
+            if !asked.insert(account.id.as_str()) || person.is_some_and(|person| there.contains(person)) {
+                refused.insert(at, ServerError::Already);
+            } else if person.is_some() {
+                left.push(account.id.as_str());
+            }
+        }
+        if !refused.is_empty() {
+            return Err(ServerError::NotAdded(refused.into_iter().collect()));
+        }
+        let added = workspace.add_persons(space, &new)?;
         drop(workspace);
-        if let Err(error) = self.link(account, space, &person) {
-            self.lock().erase_person(space, &person)?;
+        if let Err(error) = self.link_all(accounts.iter().map(|(account, _)| account).zip(&added), space, &left) {
+            let mut workspace = self.lock();
+            for person in &added {
+                workspace.erase_person(space, person)?;
+            }
             return Err(error);
         }
         self.syncer().wake();
-        Ok(person)
+        Ok(added)
+    }
+
+    /// Everyone in a space besides the server, each with the account they are – as the server itself sees it: whether
+    /// someone may know is for who calls this to decide. Without an account is who came in by an invitation.
+    pub fn members(&self, space: &SpaceId) -> Result<Vec<(Option<String>, Member)>> {
+        let members = self.lock().members(space)?;
+        let mut accounts = self.accounts_of(space)?;
+        // The server is who asks here.
+        Ok(members.into_iter().filter(|m| !m.you).map(|m| (accounts.remove(&m.person), m)).collect())
+    }
+
+    /// The accounts in a space, by the person each is there.
+    fn accounts_of(&self, space: &SpaceId) -> Result<BTreeMap<String, String>> {
+        let there =
+            tables::persons().by("person").when(is("organisation", self.name())).when(is("space", space.as_str()));
+        self.wait(self.db.find(there))?.iter().map(|row| Ok((row.get("person")?, row.get("account")?))).collect()
     }
 
     /// Takes a person out of a space, as `asker`; their documents go as `leaving` says.
@@ -206,13 +265,32 @@ impl Organisation {
     }
 
     fn link(&self, account: &Account, space: &SpaceId, person: &PersonId) -> Result<()> {
-        let row = Object::new()
-            .set("organisation", self.name())
-            .set("account", account.id.as_str())
-            .set("space", space.as_str())
-            .set("person", person.to_string());
-        self.wait(self.db.insert(tables::persons(), row))?;
-        Ok(())
+        self.link_all([(account, person)], space, &[])
+    }
+
+    /// Notes which person each account is in a space, all or none, and forgets who the accounts of `left` were there.
+    fn link_all<'a>(
+        &self,
+        persons: impl IntoIterator<Item = (&'a Account, &'a PersonId)>,
+        space: &SpaceId,
+        left: &[&str],
+    ) -> Result<()> {
+        self.wait(async {
+            // What is written is decided already; the keys keep two of an account from being there.
+            let mut tx = self.db.begin(Isolation::Locked).await?;
+            for account in left {
+                tx.remove(self.one(account, space)).await?;
+            }
+            for (account, person) in persons {
+                let row = Object::new()
+                    .set("organisation", self.name())
+                    .set("account", account.id.as_str())
+                    .set("space", space.as_str())
+                    .set("person", person.to_string());
+                tx.insert(tables::persons(), row).await?;
+            }
+            tx.commit().await
+        })
     }
 
     fn of_account(&self, account: &str) -> kernoid_db::Find {

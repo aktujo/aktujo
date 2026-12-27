@@ -116,6 +116,60 @@ async fn two_accounts_in_one_space_and_one_is_deleted() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn many_accounts_at_once_or_none() {
+    let Some(place) = Place::new().await else { return };
+    let running = place.server().await;
+    let tenant = running.first().await;
+    let mut accounts = Vec::new();
+    for name in ["Ada", "Bob", "Cleo", "Dan"] {
+        let address = format!("{}2@one.example", name.to_lowercase());
+        accounts.push(account(running.account(tenant, &address, name).await, name));
+    }
+    let organisation = running.server.organisations().get(&tenant.to_string()).await.unwrap();
+    blocking(move || {
+        let [ada, bob, cleo, dan] = accounts.try_into().unwrap();
+        let space = organisation.found_for(&ada, "Library").unwrap();
+        let of = |account: &Account, role: &str| (account.clone(), role.to_owned());
+        let there = || -> Vec<_> {
+            let members = organisation.members(&space).unwrap();
+            let mut there: Vec<_> = members.into_iter().map(|(of, m)| (of, m.name.unwrap(), m.role)).collect();
+            there.sort();
+            there
+        };
+        let person = organisation.add(&ada, &space, &bob, USER).unwrap();
+        let before = there();
+        assert_eq!(before.len(), 2, "not the server");
+
+        // One is there already, one is named twice, one gets a role there is not.
+        let wrong = [of(&cleo, USER), of(&bob, USER), of(&cleo, ADMIN), of(&dan, "boss")];
+        let Err(ServerError::NotAdded(refused)) = organisation.add_all(&ada, &space, &wrong) else { panic!() };
+        assert_eq!(refused.iter().map(|(place, _)| *place).collect::<Vec<_>>(), [1, 2, 3]);
+        assert!(matches!(refused[0].1, ServerError::Already) && matches!(refused[1].1, ServerError::Already));
+        assert!(matches!(refused[2].1, ServerError::Workspace(AppError::NotFound(_))), "{:?}", refused[2].1);
+        let new = [of(&cleo, USER), of(&dan, ADMIN)];
+        let not_allowed = organisation.add_all(&bob, &space, &new);
+        assert!(matches!(not_allowed, Err(ServerError::Workspace(AppError::NotAllowed(_)))), "a user adds nobody");
+        let nosy = organisation.add_all(&bob, &space, &[of(&ada, USER)]);
+        assert!(matches!(nosy, Err(ServerError::Workspace(AppError::NotAllowed(_)))), "nor learns who is there");
+        assert_eq!(there(), before);
+
+        // Bob left, but is still noted here.
+        organisation.lock().erase_person(&space, &person).unwrap();
+        let added = organisation.add_all(&ada, &space, &[of(&dan, ADMIN), of(&bob, USER), of(&cleo, USER)]).unwrap();
+        for (account, person) in [&dan, &bob, &cleo].into_iter().zip(&added) {
+            assert_eq!(organisation.persons(&account.id).unwrap()[&space], *person, "{}", account.name);
+        }
+        let mut expected = [(&ada, ADMIN), (&bob, USER), (&cleo, USER), (&dan, ADMIN)]
+            .map(|(account, role)| (Some(account.id.clone()), account.name.clone(), role.to_owned()));
+        expected.sort();
+        assert_eq!(there(), expected);
+    })
+    .await;
+    running.server.stop().await.unwrap();
+    place.remove().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn leaving_a_space_and_locked_documents() {
     let Some(place) = Place::new().await else { return };
     let running = place.server().await;
