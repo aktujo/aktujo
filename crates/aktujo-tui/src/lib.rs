@@ -177,7 +177,7 @@ fn edit_kinds(
 }
 
 /// The actions at the bottom, each with its key and the key of its text – clickable as well.
-const ACTIONS: [(char, &str); 32] = [
+const ACTIONS: [(char, &str); 33] = [
     ('/', "tui.search"),
     ('a', "tui.add"),
     ('t', "tui.title"),
@@ -191,6 +191,7 @@ const ACTIONS: [(char, &str); 32] = [
     ('L', "tui.lock"),
     ('G', "tui.link"),
     ('d', "tui.trash"),
+    ('r', "reading.again"),
     ('P', "tui.purge"),
     ('b', "tui.showBin"),
     ('s', "tui.space"),
@@ -883,6 +884,10 @@ impl App {
                 }
                 Ok(())
             }),
+            KeyCode::Char('r') => {
+                self.on_document(|w, s, d| w.read_again(&s.id, &d.id));
+                self.wake();
+            }
             KeyCode::Char('d') | KeyCode::Delete => {
                 self.on_document(|w, s, d| if d.trashed { w.restore(&s.id, &d.id) } else { w.trash(&s.id, &d.id) });
                 self.wake();
