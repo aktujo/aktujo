@@ -62,6 +62,17 @@ struct Held {
     parents: BTreeMap<StreamId, Vec<Parent>>,
 }
 
+impl Held {
+    /// After records were written – or, without them, were not: the roster with them, each checked as it is applied, so
+    /// that not all those before are read and checked again. If the write failed or one does not follow, none is held.
+    fn follow(&mut self, written: Option<&[RosterRecord]>) {
+        let Some((domain, mut roster)) = self.roster.take() else { return };
+        if written.is_some_and(|written| written.iter().all(|record| roster.apply(record.clone()).is_ok())) {
+            self.roster = Some((domain, roster));
+        }
+    }
+}
+
 impl Server {
     fn events(&self) -> MutexGuard<'_, BTreeMap<(SpaceId, StreamId), Events>> {
         self.events.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -210,7 +221,8 @@ impl StreamBackend for Kept {
         self.note_all(&record.space);
         let added = self.spaces_mut().add_roster_record(domain, record);
         if let Some(server) = &self.server {
-            server.held(&record.space, |held| held.roster = None);
+            let written = added.is_ok().then_some(std::slice::from_ref(record));
+            server.held(&record.space, |held| held.follow(written));
         }
         added
     }
@@ -225,8 +237,12 @@ impl StreamBackend for Kept {
         self.note_all(space);
         let added = self.spaces_mut().add_roster_records(domain, space, records, due);
         if let Some(server) = &self.server {
-            // With `due`, its streams changed as well.
-            server.held(space, |held| (held.roster, held.streams) = (None, None));
+            server.held(space, |held| {
+                // A synchronisation writes none if there is nothing new.
+                held.follow(added.is_ok().then_some(records));
+                // With `due`, its streams changed as well.
+                held.streams = None;
+            });
         }
         added
     }
@@ -467,5 +483,35 @@ mod tests {
         kept.remove_stream_space(&space).unwrap();
         same(&kept);
         assert!(kept.streams(&space).unwrap().is_empty());
+    }
+
+    /// The roster held is, after every write, the one all records give when they are read again.
+    #[test]
+    fn the_roster_held_follows_what_is_written() {
+        let (mut w, space, _, bob) = crate::changes::tests::server();
+        let domain = crate::CRYPT_DOMAIN;
+        let same = |w: &crate::Workspace| {
+            let kept = w.streams.store();
+            let read = kept.server.as_ref().unwrap().store.roster(domain, &space).unwrap();
+            assert_eq!(format!("{:?}", kept.roster(domain, &space).unwrap()), format!("{read:?}"));
+            read
+        };
+        let held =
+            |w: &crate::Workspace| w.streams.store().server.as_ref().unwrap().held(&space, |h| h.roster.is_some());
+        let before = same(&w).records().len();
+        w.add_person(&space, "Cleo", aktujo_core::USER).unwrap();
+        assert!(held(&w));
+        assert_eq!(same(&w).records().len(), before + 1);
+        w.streams.store_mut().add_roster_records(domain, &space, &[], false).unwrap();
+        assert!(held(&w), "nothing was written");
+        w.remove_person(&space, &bob, crate::Leaving::ToSpace).unwrap();
+        let read = same(&w);
+        assert!(read.person(&bob).is_none());
+
+        // The store refuses a record that does not follow: nothing is held, and it is read anew.
+        let old = read.records().last().unwrap().clone();
+        assert!(w.streams.store_mut().add_roster_record(domain, &old).is_err());
+        assert!(!held(&w));
+        same(&w);
     }
 }

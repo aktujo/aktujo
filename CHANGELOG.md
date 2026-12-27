@@ -8,7 +8,18 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Added
+
+- `Workspace::add_persons` (`aktujo-service`) and `Organisation::add_all` (`aktujo-server`) add many persons or accounts to
+  a space at once: all or none, every one that is refused is named with why, and the space is folded once instead of
+  several times for each.
+- `Organisation::members` lists everyone in a space with the account they are, in one call.
+
 ### Changed
+
+- `aktujo_server::ServerError` has `NotAdded`.
+- A server checks a new record of a space's roster once and goes on from there, instead of reading and checking all of the
+  roster again after every person added or removed.
 
 - The API's description (`api/openapi.json`) is under MIT, so that every client may generate code from it, and says so in
   `info.license`; the documentation's text is under CC BY 4.0.

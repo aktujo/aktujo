@@ -9,17 +9,78 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt,
     ops::{Deref, DerefMut},
 };
 
-use aktujo_core::{ADMIN, Audience, Owner, Right, SpaceEvent, To, day_of, server_role, space_name};
-use kernoid_crypt::stream::PersonId;
-use kernoid_spaces::now_ms;
+use aktujo_core::{ADMIN, Audience, Owner, PersonEvent, Right, SpaceEvent, To, day_of, server_role, space_name};
+use kernoid_crypt::stream::{Permission, PersonId};
+use kernoid_spaces::{now_ms, store::streams::Parent};
 
-use crate::{AppError, GroupView, SERVER, SpaceId, StreamId, View, Workspace, changes::Parts, permissions_of};
+use crate::{
+    AppError, GroupView, SERVER, SpaceId, StreamId, View, Workspace, access::suggested, changes::Parts, permissions_of,
+};
 
 /// The person someone is in each space they are in.
 pub type Persons = BTreeMap<SpaceId, PersonId>;
+
+/// A person to add ([`Workspace::add_persons`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewPerson {
+    /// The name people read.
+    pub name: String,
+    /// The role, by its identity.
+    pub role: String,
+}
+
+/// Why persons were not added: none of them was.
+#[derive(Debug)]
+pub enum NotAdded {
+    /// These were refused, by their place in the list, each with why.
+    Persons(Vec<(usize, AppError)>),
+    /// It is about none of them.
+    Space(AppError),
+}
+
+impl fmt::Display for NotAdded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NotAdded::Persons(refused) => {
+                for (n, (place, error)) in refused.iter().enumerate() {
+                    let before = if n == 0 { "" } else { "; " };
+                    write!(f, "{before}person {}: {error}", place + 1)?;
+                }
+                Ok(())
+            }
+            NotAdded::Space(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for NotAdded {}
+
+impl From<AppError> for NotAdded {
+    fn from(error: AppError) -> Self {
+        NotAdded::Space(error)
+    }
+}
+
+/// The first of what is wrong.
+impl From<NotAdded> for AppError {
+    fn from(refused: NotAdded) -> Self {
+        match refused {
+            NotAdded::Persons(refused) => refused.into_iter().next().expect("one at least was refused").1,
+            NotAdded::Space(error) => error,
+        }
+    }
+}
+
+/// A person that can be added.
+struct Checked {
+    name: String,
+    role: String,
+    permissions: BTreeSet<Permission>,
+}
 
 /// How many views of persons are kept to be shown again, before they are made anew.
 const SEEN: usize = 64;
@@ -209,17 +270,98 @@ impl Workspace {
     /// the accounts of a server: the person has no device yet; a recovery code for the first one is kept with the space.
     /// Needs `members` and `roles`.
     pub fn add_person(&mut self, space: &SpaceId, name: &str, role: &str) -> Result<PersonId, AppError> {
-        aktujo_core::access::name(name)?;
+        let new = NewPerson { name: name.into(), role: role.into() };
+        let added = self.add_persons(space, &[new]).map_err(AppError::from)?;
+        Ok(added.into_iter().next().expect("one was asked for"))
+    }
+
+    /// Adds persons to a space, many at once, each as [`Workspace::add_person`] does: all of them are checked before
+    /// anything is written – if one is refused, none is added, and every one refused is named. The space is folded once.
+    /// Returns who they are, in the order given.
+    ///
+    /// If the store or the relay fails while writing, those added so far are taken out again; what cannot be taken out
+    /// either – the relay is still away – stays in the space, as persons without a device.
+    pub fn add_persons(&mut self, space: &SpaceId, persons: &[NewPerson]) -> Result<Vec<PersonId>, NotAdded> {
         self.may_add_persons(space)?;
-        let Some(rights) = self.view(space)?.access.roles().get(role).map(|role| role.rights.clone()) else {
-            return Err(AppError::NotFound(format!("no role {role:?}")));
+        self.may_write(space)?;
+        let checked = self.check_new(space, persons)?;
+        if checked.is_empty() {
+            return Ok(Vec::new());
+        }
+        let above = self.streams.space_stream(space).map_err(AppError::from)?;
+        let mut added = Vec::with_capacity(persons.len());
+        let written = checked.into_iter().try_for_each(|new| self.write_new(space, &above, new, &mut added));
+        // What was written before an error counts too.
+        let folded = self.refresh(space);
+        if let Err(error) = written.and(folded) {
+            let acting = self.acting.take();
+            for person in &added {
+                // The first error is the one to tell; there is nothing left to try for this one.
+                let _ = self.erase_person(space, person);
+            }
+            self.acting = acting;
+            self.look_as_acting();
+            return Err(error.into());
+        }
+        Ok(added)
+    }
+
+    /// Whether [`Workspace::add_persons`] would add them.
+    pub fn may_add_all(&self, space: &SpaceId, persons: &[NewPerson]) -> Result<(), NotAdded> {
+        self.may_add_persons(space)?;
+        self.may_write(space)?;
+        self.check_new(space, persons).map(drop)
+    }
+
+    /// Checks persons to be added, each by itself.
+    fn check_new(&self, space: &SpaceId, persons: &[NewPerson]) -> Result<Vec<Checked>, NotAdded> {
+        let view = self.view(space)?;
+        let roles = view.access.roles();
+        let author = self.author(space)?;
+        let mine = self.permissions(space)?.unwrap_or_default();
+        let check = |new: &NewPerson| {
+            let name = aktujo_core::access::name(&new.name)?;
+            let Some(role) = roles.get(&new.role) else {
+                return Err(AppError::NotFound(format!("no role {:?}", new.role)));
+            };
+            // Whoever is not in the space yet had no role before: anyone stands for them.
+            let given = SpaceEvent::RoleGiven { person: PersonId::generate(), role: new.role.clone() };
+            view.access.check_space(&author, &given).map_err(AppError::NotAllowed)?;
+            let permissions = permissions_of(&role.rights);
+            if let Some(more) = permissions.iter().find(|p| !mine.contains(p)) {
+                return Err(AppError::NotAllowed(format!("this device may not give {more:?}: it has not got it")));
+            }
+            Ok(Checked { name, role: new.role.clone(), permissions })
         };
-        let permissions: Vec<_> = permissions_of(&rights).into_iter().collect();
+        let mut checked = Vec::with_capacity(persons.len());
+        let mut refused = Vec::new();
+        for (place, new) in persons.iter().enumerate() {
+            match check(new) {
+                Ok(new) => checked.push(new),
+                Err(error) => refused.push((place, error)),
+            }
+        }
+        if refused.is_empty() { Ok(checked) } else { Err(NotAdded::Persons(refused)) }
+    }
+
+    /// Writes a new person, without folding the space: the person, their role and their name.
+    fn write_new(
+        &mut self,
+        space: &SpaceId,
+        above: &StreamId,
+        new: Checked,
+        added: &mut Vec<PersonId>,
+    ) -> Result<(), AppError> {
+        let permissions: Vec<_> = new.permissions.iter().copied().collect();
         let (person, _) = self.streams.add_person(space, None, &permissions)?;
-        self.refresh(space)?;
-        self.give_role(space, &person, role)?;
-        self.name_person(space, person.clone(), name)?;
-        Ok(person)
+        added.push(person.clone());
+        // Said only if it is another than they have by what their devices may do.
+        if suggested(&new.permissions) != new.role {
+            self.put(space, above, &SpaceEvent::RoleGiven { person: person.clone(), role: new.role })?;
+        }
+        let stream = self.streams.new_stream(space, &Parent::Stream(above.clone()))?;
+        self.put(space, &stream, &PersonEvent::PersonNamed { person: person.clone(), name: new.name })?;
+        self.put(space, above, &SpaceEvent::PersonNameKept { person, stream })
     }
 
     /// Keeps the name of a person as the server's account of them has it, whatever the person may write themselves. Too
@@ -269,5 +411,149 @@ impl Workspace {
     pub fn has_other_admin(&self, space: &SpaceId, person: &PersonId) -> Result<bool, AppError> {
         let access = &self.whole(space)?.access;
         Ok(self.streams.roster(space)?.persons().any(|p| p.id != *person && access.role_of(&p.id, None) == ADMIN))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use aktujo_core::{GUEST, Role, USER};
+    use kernoid_spaces::{
+        store::Store,
+        transport::{Transport, default_transport},
+    };
+
+    use super::*;
+    use crate::changes::tests::{acting, server};
+
+    fn new(name: &str, role: &str) -> NewPerson {
+        NewPerson { name: name.into(), role: role.into() }
+    }
+
+    /// What the space stream says, with who said it for whom – the persons by their names.
+    fn told(w: &Workspace, space: &SpaceId) -> Vec<String> {
+        let view = w.whole(space).unwrap();
+        // The server has no name.
+        let server = w.streams.person(space).unwrap().to_string();
+        let named = |text: String| {
+            let text = text.replace(&server, "the server");
+            let text = view.names.iter().fold(text, |text, (id, name)| text.replace(&id.to_string(), name));
+            view.access.name_streams.iter().fold(text, |text, (person, stream)| {
+                text.replace(&stream.to_string(), &format!("name of {}", view.names[person]))
+            })
+        };
+        let log = w.streams.log(space, &w.streams.space_stream(space).unwrap()).unwrap();
+        log.ordered().into_iter().map(|(_, event)| named(format!("{} {:?}", event.kind, event.members))).collect()
+    }
+
+    /// Each person, with what they may do.
+    fn there(w: &Workspace, space: &SpaceId) -> Vec<String> {
+        let members = w.members(space).unwrap().into_iter();
+        let mut there: Vec<_> = members
+            .map(|m| {
+                let may: Vec<_> = m.devices.iter().map(|device| &device.permissions).collect();
+                format!("{:?} {} {:?} {may:?}", m.name, m.role, m.rights)
+            })
+            .collect();
+        there.sort();
+        there
+    }
+
+    #[test]
+    fn many_persons_at_once_are_added_as_one_by_one() {
+        let persons = [
+            new("Cleo", USER),
+            new("  Dan \t Doe ", GUEST),
+            new("Eve", ADMIN),
+            new("Finn", "keeper"),
+            new("Gil", "looker"),
+        ];
+        let spaces = [true, false].map(|at_once| {
+            let (mut w, space, ada, _) = server();
+            for (id, rights) in
+                [("keeper", vec![Right::Read, Right::Write, Right::Purge]), ("looker", vec![Right::Read])]
+            {
+                let role = Role { id: id.into(), name: id.into(), rights: rights.into_iter().collect() };
+                w.define_role(&space, role).unwrap();
+            }
+            let mut as_ada = acting(&mut w, &space, &ada);
+            let added = if at_once {
+                as_ada.add_persons(&space, &persons).unwrap()
+            } else {
+                persons.iter().map(|p| as_ada.add_person(&space, &p.name, &p.role).unwrap()).collect()
+            };
+            let members = as_ada.members(&space).unwrap();
+            let names =
+                added.iter().map(|id| members.iter().find(|m| m.person == id.to_string()).unwrap().name.clone());
+            let names: Vec<_> = names.map(Option::unwrap).collect();
+            assert_eq!(names, ["Cleo", "Dan Doe", "Eve", "Finn", "Gil"], "in the order given");
+            drop(as_ada);
+            assert_eq!(w.conflicts(&space).unwrap(), Vec::<String>::new());
+            (told(&w, &space), there(&w, &space))
+        });
+        assert_eq!(spaces[0], spaces[1]);
+        assert_eq!(spaces[0].1.len(), 8);
+    }
+
+    #[test]
+    fn if_one_is_refused_none_is_added_and_each_is_named() {
+        let (mut w, space, ada, bob) = server();
+        let before = (told(&w, &space), there(&w, &space));
+        let long = "x".repeat(101);
+        let persons = [new("Cleo", USER), new(" ", USER), new("Dan", "boss"), new(&long, GUEST), new("Eve", SERVER)];
+        let error = acting(&mut w, &space, &ada).add_persons(&space, &persons).unwrap_err();
+        assert!(error.to_string().starts_with("person 2: "), "{error}");
+        let NotAdded::Persons(refused) = error else { panic!("{error}") };
+        assert_eq!(refused.iter().map(|(place, _)| *place).collect::<Vec<_>>(), [1, 2, 3, 4]);
+        assert!(matches!(refused[1].1, AppError::NotFound(_)) && matches!(refused[3].1, AppError::NotAllowed(_)));
+
+        // Who may add nobody is told that, whatever is wrong with the persons.
+        let error = acting(&mut w, &space, &bob).add_persons(&space, &persons).unwrap_err();
+        assert!(matches!(error, NotAdded::Space(AppError::NotAllowed(_))), "{error}");
+        assert_eq!(acting(&mut w, &space, &ada).add_persons(&space, &[]).unwrap(), []);
+        assert_eq!((told(&w, &space), there(&w, &space)), before);
+    }
+
+    /// A way to the relay on which the third new record of the roster is refused once.
+    struct Refusing(Arc<dyn Transport>, AtomicUsize);
+
+    impl Transport for Refusing {
+        fn send(
+            &self,
+            method: &str,
+            url: &str,
+            headers: &[(&str, &str)],
+            body: Option<Vec<u8>>,
+        ) -> Result<(u16, Vec<u8>), String> {
+            if method == "POST" && url.ends_with("/roster") && self.1.fetch_sub(1, Ordering::SeqCst) == 1 {
+                return Ok((500, br#"{"error":"not now"}"#.to_vec()));
+            }
+            self.0.send(method, url, headers, body)
+        }
+    }
+
+    #[test]
+    fn who_was_added_before_the_relay_failed_is_taken_out_again() {
+        let way = Arc::new(Refusing(default_transport(), AtomicUsize::new(usize::MAX)));
+        let store = Box::new(Store::in_memory().unwrap());
+        let mut w = Workspace::on_server(store, way.clone(), "server").unwrap();
+        let space = w.found_at("School", &kernoid_relay::testing::start(crate::CRYPT_DOMAIN.scheme)).unwrap();
+        let ada = w.add_person(&space, "Ada", ADMIN).unwrap();
+        let before = there(&w, &space);
+        way.1.store(3, Ordering::SeqCst);
+        let persons = ["Cleo", "Dan", "Eve", "Finn"].map(|name| new(name, USER));
+        let mut as_ada = acting(&mut w, &space, &ada);
+        let error = as_ada.add_persons(&space, &persons).unwrap_err();
+        assert!(matches!(error, NotAdded::Space(_)), "{error}");
+        assert_eq!(as_ada.me(&space).unwrap(), ada, "still answering for her");
+        assert_eq!(there(&as_ada, &space).len(), before.len());
+        assert_eq!(as_ada.add_persons(&space, &persons).unwrap().len(), 4);
+        drop(as_ada);
+        assert_eq!(there(&w, &space).len(), before.len() + 4);
+        assert_eq!(w.conflicts(&space).unwrap(), Vec::<String>::new());
     }
 }

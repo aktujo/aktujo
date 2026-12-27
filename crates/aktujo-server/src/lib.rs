@@ -70,6 +70,9 @@ pub enum ServerError {
     Workspace(#[from] aktujo_service::AppError),
     #[error("the account is in this space already")]
     Already,
+    /// None of the accounts was added to a space: these were refused, by their place in the list, each with why.
+    #[error("{} of the accounts cannot be added; the first, number {}: {}", .0.len(), .0[0].0 + 1, .0[0].1)]
+    NotAdded(Vec<(usize, ServerError)>),
     #[error("the store of the spaces: {0}")]
     Node(String),
     #[error("the server's key: {0}")]
@@ -94,6 +97,17 @@ pub enum ServerError {
     Serve(#[from] kernoid_server::ServeError),
     #[error("a task of the server stopped: {0}")]
     Task(#[from] tokio::task::JoinError),
+}
+
+impl From<aktujo_service::NotAdded> for ServerError {
+    fn from(refused: aktujo_service::NotAdded) -> Self {
+        match refused {
+            aktujo_service::NotAdded::Persons(refused) => {
+                ServerError::NotAdded(refused.into_iter().map(|(place, error)| (place, error.into())).collect())
+            }
+            aktujo_service::NotAdded::Space(error) => error.into(),
+        }
+    }
 }
 
 /// Where aktujo's own web app is.

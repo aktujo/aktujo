@@ -68,7 +68,7 @@ mod sharing;
 mod syncing;
 mod watching;
 
-pub use acting::{Acting, Persons};
+pub use acting::{Acting, NewPerson, NotAdded, Persons};
 pub use aktujo_core::doc::{
     Conflict, Document, DocumentId, FieldDef, FieldType, Find, Held, Kind, Lock, Original, Reading, Revision,
     TemplateRef, Value, Version, Weighted,
