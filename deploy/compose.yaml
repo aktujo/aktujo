@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# A server for many people (docs/server.md, "In a container"): aktujo with accounts of its own, and its PostgreSQL. Copy
+# env.example to .env and fill it in, then make the first organisation – it prints a link to choose the password – and
+# start:
+#
+#   docker compose run --rm aktujo set-up --config /etc/aktujo/server.toml \
+#     --organisation "Our office" --administrator ada@example.org --name Ada
+#   docker compose up -d
+#
+# It listens on this machine only and speaks plain HTTP: put a proxy with TLS in front of it. Backups are yours to make.
+name: aktujo
+
+services:
+  aktujo:
+    # The released image; AKTUJO_IMAGE picks another, e.g. one built from a checkout with `docker build -t aktujo:local .`.
+    image: ${AKTUJO_IMAGE:-ghcr.io/aktujo/aktujo:0.9.0}
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      AKTUJO__PUBLIC_URL: ${AKTUJO_PUBLIC_URL:?set in .env}
+      KERNOID__DATABASE__URL: postgres://aktujo:${AKTUJO_DATABASE_PASSWORD:?set in .env}@postgres/aktujo
+      KERNOID__DATABASE__MIGRATE_URL: postgres://aktujo_owner:${AKTUJO_OWNER_PASSWORD:?set in .env}@postgres/aktujo
+      KERNOID__ENCRYPTION__MAIN_KEY: ${AKTUJO_MAIN_KEY:?set in .env}
+      # The proxy: on this machine it comes from the network below, whose first address is this machine's. It sets
+      # X-Forwarded-For, -Host and -Proto and overwrites what a client sent of them.
+      KERNOID__HTTP__TRUSTED_PROXIES: '["${AKTUJO_SUBNET:-172.31.74.0/24}"]'
+      # Only to try it out without TLS; not set unless .env does.
+      KERNOID__HTTP__PUBLIC_SCHEME:
+      KERNOID__HTTP__PUBLIC_PORT:
+    ports:
+      - "127.0.0.1:${AKTUJO_PORT:-8074}:8074"
+    volumes:
+      - ./server.toml:/etc/aktujo/server.toml:ro
+      - originals:/var/lib/aktujo
+      # Without this key nobody can read a backup, with it everyone can: keep a copy apart from the backups.
+      - key:/var/lib/aktujo-key
+    # The processes that read files share three quarters of it; at least 2g (docs/server.md, "Files that harm").
+    mem_limit: ${AKTUJO_MEMORY:-4g}
+    memswap_limit: ${AKTUJO_MEMORY:-4g}
+    # No root, no rights, nothing written but the volumes.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # What was asked for is answered and work in the background finished; Docker's own patience is 10 seconds.
+    stop_grace_period: 90s
+    restart: unless-stopped
+
+  postgres:
+    image: docker.io/library/postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      AKTUJO_OWNER_PASSWORD: ${AKTUJO_OWNER_PASSWORD:?set in .env}
+      AKTUJO_DATABASE_PASSWORD: ${AKTUJO_DATABASE_PASSWORD:?set in .env}
+    volumes:
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/aktujo.sh:ro
+      - database:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the image starts once without it to set itself up.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "aktujo"]
+      interval: 2s
+      retries: 60
+    restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${AKTUJO_SUBNET:-172.31.74.0/24}
+
+volumes:
+  database:
+  originals:
+  key:

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The settings of the server in compose.yaml; what is here and what else there is: https://aktujo.dev/server.html.
+# The address people use, the database and every secret come from the environment (.env, compose.yaml), not from here.
+key_file = "/var/lib/aktujo-key/key"
+
+[kernoid.http]
+listen = "0.0.0.0:8074"
+
+[kernoid.blob]
+kind = "folder"
+path = "/var/lib/aktujo/originals"

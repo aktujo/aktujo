@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The container image of a server (Dockerfile), for x86-64 and ARM64 – each on a runner of its own architecture, since
+# building Rust under emulation takes hours –, started and used once the way deploy/compose.yaml runs it
+# (scripts/image-check.sh). Called by ci.yml for every change and by release.yml, or started by hand. It publishes
+# nothing: with `keep` the images that were checked are artifacts of the run, which release.yml publishes once a maintainer
+# has approved. Actions are pinned by commit, with the version as a comment.
+name: Image
+
+on:
+  workflow_call:
+    inputs:
+      keep:
+        description: Keeps the images as artifacts of the run.
+        type: boolean
+        default: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: amd64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=docker,name=aktujo:local,dest=${{ runner.temp }}/image-${{ matrix.arch }}.tar
+      - name: The image starts and works
+        run: |
+          docker load --input "$RUNNER_TEMP/image-${{ matrix.arch }}.tar"
+          scripts/image-check.sh aktujo:local
+      - if: inputs.keep
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 30

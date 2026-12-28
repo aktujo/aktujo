@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# What the image is not built from.
+.git
+.github
+target
+docs
+deploy
+_to_delete
+Dockerfile
+crates/aktujo-web/web
+web/node_modules
+**/.env
+**/.DS_Store
+**/._*

@@ -106,6 +106,66 @@ a space.
 - An address counts only if the provider says that it has checked it (`email_verified`). Without one, a person is added by
   the identity the provider gives them.
 
+## In a container
+
+The image `ghcr.io/aktujo/aktujo` has the server with its web app and the OCR models, for x86-64 and ARM64, since 0.9.0.
+[`deploy/`](https://github.com/aktujo/aktujo/tree/main/deploy) runs it with Docker Compose, with accounts of its own and
+its PostgreSQL. Put its four files into a folder, then:
+
+```sh
+cp env.example .env       # and fill it in: the address, the passwords, the main key
+docker compose run --rm aktujo set-up --config /etc/aktujo/server.toml \
+  --organisation "Our office" --administrator ada@example.org --name Ada
+docker compose up -d
+```
+
+The server listens on `127.0.0.1:8074` and speaks plain HTTP: a proxy with TLS on the same machine belongs in front of it
+([below](#tls-and-proxies)); the compose file has it trusted already. The server runs as a user without rights (65532) on a
+file system it can only read, and writes to two volumes: `originals` and `key`. The memory it gets is `AKTUJO_MEMORY`,
+4 GiB unless `.env` says more ([Files that harm](#files-that-harm)). Everything else goes into `server.toml`.
+
+A backup, as [below](#backups) – the key apart from the rest, and `.env` with the main key as safe as the key:
+
+```sh
+docker compose exec -T postgres pg_dump -U postgres -Fc aktujo > aktujo.dump
+docker compose cp aktujo:/var/lib/aktujo/originals ./originals
+docker compose cp aktujo:/var/lib/aktujo-key/key ./aktujo.key
+```
+
+The way back, in a folder with the same files and `.env`, and without volumes (`docker compose down --volumes` deletes those
+that are there):
+
+```sh
+docker compose up -d --wait postgres
+docker compose exec -T postgres pg_restore -U postgres -d aktujo < aktujo.dump
+docker compose create aktujo
+docker compose cp ./originals aktujo:/var/lib/aktujo/
+docker compose cp ./aktujo.key aktujo:/var/lib/aktujo-key/key
+docker run --rm --volumes-from "$(docker compose ps -aq aktujo)" postgres:18.6-alpine3.24 \
+  chown -R 65532:65532 /var/lib/aktujo /var/lib/aktujo-key
+docker compose up -d
+```
+
+A server with `[kernoid]` that ran without a container moves the same way, with its address and its main key in `.env`; add
+`--no-owner --no-privileges --role aktujo_owner` to `pg_restore`.
+
+**With accounts elsewhere** there is no PostgreSQL, and the image is enough. In `server.toml`, as
+[above](#with-accounts-elsewhere), `[http]` has `listen = "0.0.0.0:8074"` and the network the proxy comes from, that of
+Docker: `trusted_proxies = ["172.17.0.0/16"]` unless yours is another.
+
+```sh
+docker run --detach --name aktujo --restart unless-stopped --publish 127.0.0.1:8074:8074 \
+  --read-only --cap-drop ALL --security-opt no-new-privileges --memory 4g --memory-swap 4g --stop-timeout 90 \
+  --volume ./server.toml:/etc/aktujo/server.toml:ro \
+  --volume aktujo:/var/lib/aktujo --volume aktujo-key:/var/lib/aktujo-key \
+  ghcr.io/aktujo/aktujo:0.9.0
+```
+
+A folder of the machine in place of a volume – with `[provider]` that of a server that ran without a container, too – has to
+belong to the user of the image: `chown -R 65532:65532 <folder>`. `X.Y.Z` is a release, `X.Y` the newest of its line. The licences are
+in `/usr/share/doc`, those of the program in `/usr/share/doc/aktujo`; `docker run --rm ghcr.io/aktujo/aktujo:0.9.0 licenses`
+prints them.
+
 ## TLS and proxies
 
 The server does not start where passwords would travel in the open: it wants TLS of its own, a proxy it is told to trust,
@@ -168,10 +228,11 @@ one place to read and one to draw: while one organisation adds files that take w
 seconds more for a document to be read, and about a minute for a page. From 8 GiB on it noticed next to nothing.
 
 The program starts itself again for each file (`/proc/self/exe`), and needs nothing else for it: no shell, no folder to
-write to, no rights. An image of your own needs the certificates of the authorities (`ca-certificates`) as well for
-whatever the server reaches over HTTPS – a provider, S3, catalogs of templates –; without them it starts, and that fails. Tested on
-Linux (ARM64) in a container with nothing but the program and its libraries, as a user without rights, on a file system
-that can only be read, with 2, 4 and 8 GiB and `memory.oom.group`; not on Kubernetes itself (OPEN).
+write to, no rights. [The image](#in-a-container) has what it needs. One of your own needs the certificates of the
+authorities (`ca-certificates`) as well for whatever the server reaches over HTTPS – a provider, S3, catalogs of
+templates –; without them it starts, and that fails. Tested on Linux (ARM64) in a container with nothing but the program and
+its libraries, as a user without rights, on a file system that can only be read, with 2, 4 and 8 GiB and
+`memory.oom.group`; not on Kubernetes itself (OPEN).
 
 ## Backups
 

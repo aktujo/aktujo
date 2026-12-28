@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # A release, from a tag `vX.Y.Z` on a commit of main – built like kernoid's. Nothing is checked again: `candidate` waits
 # for main's run of ci.yml on the commit and goes on only if it passed. `binaries` builds the program for each platform
-# (binaries.yml). Then `approve` waits for a maintainer, once for everything that follows – the environment `release`,
-# the only one with reviewers. Before it nothing carries the version in public. After it `crates` publishes on crates.io,
-# and last, `announce` makes the release on GitHub with every package and their SHA-256 sums.
+# (binaries.yml), `image` the container image of a server (image.yml). Then `approve` waits for a maintainer, once for
+# everything that follows – the environment `release`, the only one with reviewers. Before it nothing carries the version
+# in public. After it `crates` publishes on crates.io, `ghcr` the image on ghcr.io, and last, `announce` makes the release
+# on GitHub with every package and their SHA-256 sums.
 # The environment `crates-io` is what crates.io's trusted publishing names; it admits only tags `v*` and asks nobody. Only
 # this workflow may publish: the trusted publisher of every crate names release.yml, and ci.yml has no `id-token`.
 # Actions are pinned by commit, with the version as a comment.
@@ -40,6 +41,9 @@ jobs:
           version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
           test "v$version" = "$GITHUB_REF_NAME" \
             || { echo "::error::the crates are $version, the tag $GITHUB_REF_NAME"; exit 1; }
+          images=$(git grep -hoE 'ghcr\.io/aktujo/aktujo:[0-9][0-9A-Za-z.-]*[0-9A-Za-z]' -- deploy docs README.md | sort -u)
+          test "$images" = "ghcr.io/aktujo/aktujo:$version" \
+            || { echo "::error::deploy/ and docs/ name these images, not $version: $images"; exit 1; }
       # GitHub makes an environment that is missing by itself, without reviewers – the approval would then ask nobody.
       - name: The environment `release` asks a maintainer
         env:
@@ -73,15 +77,21 @@ jobs:
     secrets:
       RUNNERS_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
 
+  image:
+    needs: candidate
+    uses: ./.github/workflows/image.yml
+    with:
+      keep: true
+
   # The one approval of a release, before anything carries its version in public. The environment `release` has the
   # maintainers as required reviewers.
   approve:
-    needs: [candidate, binaries]
+    needs: [candidate, binaries, image]
     runs-on: ubuntu-latest
     environment: release
     permissions: {}
     steps:
-      - run: echo "$GITHUB_REF_NAME goes to crates.io and becomes the latest release on GitHub"
+      - run: echo "$GITHUB_REF_NAME goes to crates.io and ghcr.io and becomes the latest release on GitHub"
 
   # Every crate on crates.io – the core, the document crates, the workspace, the texts, the interfaces, the server and the
   # program – in the order of their dependencies, each in the tag's version, through
@@ -130,10 +140,47 @@ jobs:
           # shellcheck disable=SC2086 # crate names, one word each
           scripts/publish-crates.sh --allow-dirty $names
 
+  # The container image on ghcr.io: the ones `image` built and used once, both architectures under the version (`0.9.0`)
+  # and its line (`0.9`). A version that is there already is left alone, so the job can run again.
+  ghcr:
+    needs: [approve, image]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          merge-multiple: true
+          path: images
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish
+        env:
+          IMAGE: ghcr.io/aktujo/aktujo
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if docker buildx imagetools inspect "$IMAGE:$version" >/dev/null 2>&1; then
+            echo "$IMAGE:$version is there already"; exit 0
+          fi
+          for arch in amd64 arm64; do
+            docker load --input "images/image-$arch.tar"
+            docker tag aktujo:local "$IMAGE:$version-$arch"
+            docker push "$IMAGE:$version-$arch"
+          done
+          tags=(-t "$IMAGE:$version")
+          case "$version" in *-*) ;; *) tags+=(-t "$IMAGE:${version%.*}") ;; esac
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
+          docker buildx imagetools inspect "$IMAGE:$version"
+
   # The release on GitHub, last: every package and their SHA-256 sums, public at once as the latest. One that is there
   # already is left alone, so the job can run again.
   announce:
-    needs: [binaries, crates]
+    needs: [binaries, crates, ghcr]
     runs-on: ubuntu-latest
     permissions:
       contents: write

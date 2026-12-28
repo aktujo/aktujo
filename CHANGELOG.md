@@ -50,6 +50,9 @@ the programs bring the licences of what is in them. On kernoid 0.12. **Update se
   `licenses.txt`, and the web app leads to its own from the settings.
 - `Program::brand` (`aktujo-server`): the name, logo, icon and accent colour of a program built on the server, in place of
   kernoid's where people sign in, on the page of their account and in mail.
+- A container image of the server for x86-64 and ARM64, `ghcr.io/aktujo/aktujo`, with a compose file in `deploy/`: a user
+  without rights, a file system that is only read, and the licences of everything in it
+  ([In a container](docs/server.md#in-a-container)).
 
 ### Changed
 

@@ -13,6 +13,7 @@ The website is [aktujo.org](https://aktujo.org), the documentation is at [aktujo
 | [crates/](crates/) | on kernoid's foundation (`kernoid-core`, `-blob`, `-codec`, `-crypt`, `-spaces`, `-search`, `-http`, [RFC 0012](docs/rfc/0012-on-kernoid.md)) – spaces of streams, one stream per document; documents (MIT): `aktujo-extract` (text from PDFs and images), `-rules` (suggestions from the kinds' rules), `-scan` (improving scans); the domain and the workspace (MIT): `aktujo-core` (the domain: documents, kinds as data, rights), `-service` (the workspace – the one layer every interface and the apps use); the program (AGPL): `aktujo-api` (HTTP/JSON), `-server` (a server for many people), `-tui` (terminal), `aktujo` (the command line) |
 | [web/](web/) | the web app – Svelte and TypeScript, embedded into the binary |
 | [api/](api/) | the API description in OpenAPI, generated from the code |
+| [deploy/](deploy/) | a server for many people with Docker Compose; its image is the [Dockerfile](Dockerfile)'s |
 | [docs/](docs/) | the documentation site – Jekyll, published by GitHub Actions; the design in [docs/rfc/](docs/rfc/) |
 
 The brand kit lives in its own repository, [aktujo/brand](https://github.com/aktujo/brand).
@@ -29,7 +30,8 @@ aktujo serve        # the archive in the browser, on http://127.0.0.1:8071
 aktujo tui          # the same archive in the terminal
 ```
 
-For many people with accounts there is [a server mode](https://aktujo.dev/server.html).
+For many people with accounts there is [a server mode](https://aktujo.dev/server.html), also as a container image,
+`ghcr.io/aktujo/aktujo`, with a [compose file](deploy/compose.yaml).
 
 With Rust (1.99 or newer) it also comes from crates.io – the web app and the OCR models included:
 
