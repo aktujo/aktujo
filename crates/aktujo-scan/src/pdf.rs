@@ -5,6 +5,7 @@
 use std::borrow::Borrow;
 
 use image::RgbImage;
+use kernoid_codec::deflate::zlib::deflate;
 
 use crate::{Page, ScanError, grey, is_black_white, is_grey};
 
@@ -17,10 +18,6 @@ struct Picture {
     colour: &'static str,
     bits: u8,
     data: Vec<u8>,
-}
-
-fn deflate(data: &[u8]) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec_zlib(data, 6)
 }
 
 fn picture(image: &RgbImage) -> Result<Picture, ScanError> {

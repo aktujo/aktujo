@@ -12,11 +12,14 @@ readme = "README.md"
 keywords = ["aktujo", "web-app", "documents", "archive"]
 categories = ["web-programming::http-server"]
 # The web app, built by `pnpm build` in web/ of the repository into web/ here (ignored by git), is part of the crate.
-include = ["src/**/*.rs", "web/**/*", "README.md"]
+include = ["build.rs", "src/**/*.rs", "web/**/*", "README.md"]
 
 [dependencies]
 axum.workspace = true
-rust-embed.workspace = true
+kernoid-embed = { workspace = true, features = ["axum"] }
+
+[build-dependencies]
+kernoid-embed.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true

@@ -239,11 +239,8 @@ impl Server {
         match (&self.front, home) {
             (Front::Kernoid(kernoid), None) => kernoid.router_with(quick, transfers),
             (Front::Kernoid(kernoid), Some(home)) => {
-                // kernoid sends `/` to its own web app, and lets nobody else have it.
                 let home = Redirect::temporary(home);
-                Router::new()
-                    .route("/", get(async move || home))
-                    .fallback_service(kernoid.router_with(quick, transfers))
+                kernoid.router_with(quick.route("/", get(async move || home)), transfers)
             }
             (Front::Provider(front), home) => front.router(home.unwrap_or(HOME), quick, transfers),
         }

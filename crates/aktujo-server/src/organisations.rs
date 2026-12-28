@@ -20,7 +20,6 @@ use kernoid_relay::{
     node::{InProcess, Node, OnlyInProcess},
 };
 use kernoid_server::stores::Stores;
-use kernoid_spaces::transport::Transport;
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -271,8 +270,7 @@ impl Organisations {
 
     async fn open(&self, name: &str, founder: Founder) -> Result<Organisation> {
         let relay = self.ground.relay(founder);
-        let here = InProcess::new(relay.clone(), &self.origin, self.runtime.clone());
-        let transport = Arc::new(Entered { here, runtime: self.runtime.clone() });
+        let transport = Arc::new(InProcess::new(relay.clone(), &self.origin, self.runtime.clone()));
         let node = Node::new(self.db.clone(), &founder.tenant.to_string(), self.key.clone(), self.runtime.clone())
             .map_err(|error| ServerError::Node(error.to_string()))?;
         let reader = self.reader.clone();
@@ -301,26 +299,6 @@ impl Organisations {
         // Dropping them waits for their threads, which wait for the database: not on a worker of the runtime.
         tokio::task::spawn_blocking(move || drop(open)).await?;
         Ok(())
-    }
-}
-
-/// The way to the relay from any thread. [`InProcess`] of kernoid 0.11.0 sets its time limit before it is on the runtime,
-/// and panics on a thread that has not entered one – as those of `aktujo-service` that read and synchronise.
-struct Entered {
-    here: InProcess,
-    runtime: Handle,
-}
-
-impl Transport for Entered {
-    fn send(
-        &self,
-        method: &str,
-        url: &str,
-        headers: &[(&str, &str)],
-        body: Option<Vec<u8>>,
-    ) -> std::result::Result<(u16, Vec<u8>), String> {
-        let _entered = self.runtime.enter();
-        self.here.send(method, url, headers, body)
     }
 }
 

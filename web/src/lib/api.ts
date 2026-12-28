@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The client of the aktujo API, typed from api/openapi.json (`pnpm api` writes api-types.ts).
-import createClient from "openapi-fetch";
+import { createClient } from "@kernoid/sdk/openapi";
 import type { components, paths } from "./api-types";
 import { i18n } from "./i18n.svelte";
 

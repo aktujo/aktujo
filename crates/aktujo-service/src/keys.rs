@@ -46,14 +46,19 @@ pub struct SystemKeys;
 #[cfg(feature = "system-keys")]
 impl KeyStore for SystemKeys {
     fn get(&self, name: &str) -> Result<Option<[u8; 32]>, KeyError> {
-        let Some(secret) = keystore::get(SERVICE, name).map_err(KeyError)? else { return Ok(None) };
+        let Some(secret) = keystore::get(SERVICE, name).map_err(failed)? else { return Ok(None) };
         let secret = secret.try_into().map_err(|_| KeyError(format!("the entry {name:?} is not 32 bytes")))?;
         Ok(Some(secret))
     }
 
     fn set(&self, name: &str, secret: &[u8; 32]) -> Result<(), KeyError> {
-        keystore::set(SERVICE, name, secret).map_err(KeyError)
+        keystore::set(SERVICE, name, secret).map_err(failed)
     }
+}
+
+#[cfg(feature = "system-keys")]
+fn failed(error: keystore::Error) -> KeyError {
+    KeyError(error.to_string())
 }
 
 /// The secret of one data folder in a file of its own, as 64 hexadecimal digits – for a server or a container,

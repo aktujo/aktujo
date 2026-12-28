@@ -60,7 +60,7 @@
       return;
     }
     const page = Math.min(shown, order.length - 1);
-    // Fetch, not openapi-fetch: the answer is a picture.
+    // Fetch, not the typed client: the answer is a picture.
     const response = await send(`${base}/improve/preview?page=${page}&width=900`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

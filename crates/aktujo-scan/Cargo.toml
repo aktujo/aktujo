@@ -15,7 +15,7 @@ categories = ["multimedia::images"]
 [dependencies]
 hayro.workspace = true
 image.workspace = true
-miniz_oxide.workspace = true
+kernoid-codec = { workspace = true, features = ["deflate"] }
 serde.workspace = true
 thiserror.workspace = true
 

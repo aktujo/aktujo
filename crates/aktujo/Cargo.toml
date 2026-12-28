@@ -22,7 +22,6 @@ aktujo-web.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-miniz_oxide.workspace = true
 serde_json.workspace = true
 
 [features]

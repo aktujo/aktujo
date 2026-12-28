@@ -16,10 +16,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ipnet::IpNet;
 use kernoid_auth::relying;
 use kernoid_config::{Config, PublicScheme};
-use kernoid_runtime::{ForwardedHeaders, LogFormat, Secret, Tls};
+use kernoid_runtime::{ForwardedHeaders, LogFormat, Secret, Tls, net::IpNet};
 use serde::Deserialize;
 
 /// The prefix of the variables that override aktujo's own keys.

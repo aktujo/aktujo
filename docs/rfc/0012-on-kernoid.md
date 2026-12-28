@@ -318,9 +318,9 @@ taking a permission away would take the rights from what they wrote before.
   event is checked against the rights at its time – the format of 0.5.
 - **Reading a ZIP:** an import reads one file of the archive at a time, since an export may be larger than the memory;
   kernoid's reader takes an archive whole. CRC and inflating are kernoid's. Wished for: a reader on `Read + Seek`.
-- **`miniz_oxide`** for the pictures in the PDFs of `aktujo-scan`: kernoid's deflate writes the fixed Huffman codes only.
+- **`miniz_oxide`** for the pictures in the PDFs of `aktujo-scan`: kernoid's deflate wrote the fixed Huffman codes only.
   A page of text at 300 dpi took 60 KB instead of 9 KB in grey, 7.5 KB instead of 1.2 KB in black and white (measured
-  2026-12-23). Wished for: dynamic codes.
+  2026-12-23). *Gone since kernoid 0.12, which writes dynamic codes.*
 - **`hkdf`** for the key of the database: the derivation must stay what it is, and kernoid's is private.
 - **The threads** that read, synchronise and watch folders, not `kernoid-jobs`: what waits follows from the state of the
   documents, so there is no queue to keep.

@@ -100,7 +100,6 @@ dependencies = [
  "aktujo-tui",
  "aktujo-web",
  "kernoid-runtime",
- "miniz_oxide 0.8.9",
  "serde_json",
  "tokio",
 ]
@@ -191,7 +190,7 @@ version = "0.8.0"
 dependencies = [
  "hayro",
  "image",
- "miniz_oxide 0.8.9",
+ "kernoid-codec",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -207,7 +206,6 @@ dependencies = [
  "aktujo-service",
  "aktujo-web",
  "axum",
- "ipnet",
  "jiff",
  "kernoid-accounts",
  "kernoid-auth",
@@ -284,7 +282,7 @@ version = "0.8.0"
 dependencies = [
  "axum",
  "http-body-util",
- "rust-embed",
+ "kernoid-embed",
  "tokio",
  "tower",
 ]
@@ -1730,7 +1728,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2999,12 +2997,11 @@ dependencies = [
 
 [[package]]
 name = "kernoid-accounts"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "082583960a43cf21c0a45d78785c598049820c54d21817da8e2e261548e775a9"
+checksum = "623a9c755e7421cd2bd3b417f7b25a7a509f55a5a139ca4c09f420f5e92832dc"
 dependencies = [
  "aws-lc-rs",
- "getrandom 0.4.3",
  "hickory-resolver",
  "jiff",
  "jiff-sqlx",
@@ -3027,9 +3024,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-auth"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "735ecf5f9c008d09d5b27d67c844106ce033b86245b414fc60c2cd88cce7c2d2"
+checksum = "3350a404b5f2283f94ef97ed5de50f591b2c87fd799b739ad76d127af13ea013"
 dependencies = [
  "axum",
  "jiff",
@@ -3048,9 +3045,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-blob"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "610e4d490fb7bbf55555bab9eaccda745beda19d3180b528f1f86d37da29f752"
+checksum = "8ab99e4a8d2f03097e2f9ca21d6ad7693947b2e03d313e006b201346bb2667a4"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3066,9 +3063,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-codec"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64fa74a6873459ec8adf72350c383127c773cd18ee170c0fe0757e0c417265f6"
+checksum = "6dc4bf74469ed11becf2f45c4d892099c95acb866793c64b99d5641278eeaa8b"
 dependencies = [
  "jiff",
  "thiserror 2.0.21",
@@ -3076,11 +3073,10 @@ dependencies = [
 
 [[package]]
 name = "kernoid-config"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d655b2a79b02f4f98379e2100b9eee702cfda099777d5fa2d8baf23b532af9e"
+checksum = "f72d237b5d162bba3c210866a2def5a05c8eb3ac412f546bd6351aee8a9c442d"
 dependencies = [
- "ipnet",
  "kernoid-runtime",
  "serde",
  "thiserror 2.0.21",
@@ -3089,9 +3085,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-core"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff10fa7296890753b46f2b5bdffc1a7cc7a8e8dd2e8d329e367ae2aae3911c2f"
+checksum = "0419de5c3c45e55585d757371dfa0238d49575ecbf0956288aa8780f2c82ba9c"
 dependencies = [
  "getrandom 0.4.3",
  "kernoid-codec",
@@ -3103,9 +3099,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-crypt"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "915ea43fa092f57884d1c27fdb07c667ba96ac58bf2d7a1fa5e09e6fd64b3cdc"
+checksum = "322d58f1db31e533bf31a823c6356aba160f9db067c1a18cecb41517a26ae66e"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -3116,6 +3112,7 @@ dependencies = [
  "hmac 0.13.0",
  "kernoid-codec",
  "kernoid-core",
+ "kernoid-dbus",
  "kernoid-mime",
  "ml-dsa 0.1.2",
  "ml-kem",
@@ -3135,9 +3132,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-db"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25c64ee3a3a378ab2d1f1fe944b85bf0d860bfcecb177b8684ac53a2dc07acf6"
+checksum = "d23765e339dd12d41d162519a90b5ae620b4e56a4c385db66d2c011628ffe4d0"
 dependencies = [
  "jiff",
  "serde_json",
@@ -3148,10 +3145,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "kernoid-http"
-version = "0.11.0"
+name = "kernoid-dbus"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "992814809f10974576c7da3f7b593c58db99dcd62d0b9430169d17620390651d"
+checksum = "efdf15dc9de539ec5444b876ae2e0d38d81c8c862e7ff02e7f9a6b15b7651ff0"
+dependencies = [
+ "kernoid-codec",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "kernoid-embed"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f59328042a6802b763e0d7a32a9f560a5530d45fb36761dce3b2c4ac2d92ce3c"
+dependencies = [
+ "axum",
+]
+
+[[package]]
+name = "kernoid-http"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e400b8f925e387cf455ee16457077903e17d885ad528381db2d9e207a87550e"
 dependencies = [
  "bytes",
  "kernoid-codec",
@@ -3167,9 +3183,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-jobs"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d46ba21435805c51bce05effade744cea84fe98194e7a3ae86015ab62f64f97a"
+checksum = "55e25ad4db8427f3177b69a2076fe59675132b3868cf0a1968909eec57e58523"
 dependencies = [
  "jiff",
  "serde",
@@ -3179,15 +3195,15 @@ dependencies = [
 
 [[package]]
 name = "kernoid-markup"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e5d86834ea801c9d6b6b9269ee2c2ed12f1bdc7b088975014de2d31cf926d6a"
+checksum = "023b71b67bcf23fc7862d133011c65ac66b62661b16f877c19b974958ce4de0c"
 
 [[package]]
 name = "kernoid-mime"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c0bbf3a8244a84ffe27340672fb881989e931ce36a755c686799af4b6638e82"
+checksum = "01ed309622d2e2e6809d31c14c937142accb34e34e9c552d0d3c68b2d3fa49b3"
 dependencies = [
  "encoding_rs",
  "kernoid-codec",
@@ -3196,9 +3212,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-modules"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8d25b8ab932720d25edb3904f15a9dac1fe5dea0d02c69cb0be938ecf104fdc"
+checksum = "12cca5ae899176b6646445971e0f3c87e56f71ded0651118ea9ed7cf5f971ec0"
 dependencies = [
  "axum",
  "futures-util",
@@ -3212,9 +3228,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-passport"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8adbf201c6e0bb917fa04330fa5a877982bbac1678d1c23624e2ff008e77636b"
+checksum = "4292cdcc53c92066dd4f35f0c8650b6195b54aa76979711af02c89807284c86e"
 dependencies = [
  "aws-lc-rs",
  "jiff",
@@ -3241,9 +3257,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-platform"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75ad15f568a2fc72213e45176e53f790d28734cf78554a2552589d134d62421c"
+checksum = "dd679fc0536f098efe270add843c0a044e3160180776b814c4bd17df3d7a2ae0"
 dependencies = [
  "axum",
  "bytes",
@@ -3270,9 +3286,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-privacy"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3118c18d618615ad30c64ce14685fbc320a9554f0c139ed53bd31e82032856a"
+checksum = "792388213b6ddac6a63cfd9f7edc4f9289760425ca12521145e9a01b9bd059d8"
 dependencies = [
  "jiff",
  "kernoid-codec",
@@ -3287,9 +3303,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-relay"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dcab9fdf019bb1940a4f4dd24496a39b564d13001e85a48bb7e979307434b902"
+checksum = "70d16c31c76a7a62c25fec3be7bcb7759904a85662317f60a350b118aa25433b"
 dependencies = [
  "axum",
  "jiff",
@@ -3311,14 +3327,13 @@ dependencies = [
 
 [[package]]
 name = "kernoid-runtime"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f07295e21a991e4b5b1025ed6aa1a21d313393b67c2889c5f18ae08315a61d6"
+checksum = "c8b0ca7c6f266a61ab296ec1ef479d1a39cd9227ec0e29d11a08dc72285e9248"
 dependencies = [
  "axum",
  "http-body-util",
  "hyper-util",
- "ipnet",
  "log",
  "rustls",
  "rustls-pki-types",
@@ -3335,9 +3350,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-search"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "085de0ffcffd75de8f2986f25aca96607c0a174e5a86efc6caf12d00c50f2caa"
+checksum = "d8e01d1ebee0fa59f4e67acf1dbb61a05a5c36c00a44841ce123305970db12da"
 dependencies = [
  "kernoid-core",
  "kernoid-crypt",
@@ -3350,9 +3365,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-server"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10e30cef838a801c25e5868acc4f41f3f86896d84b616113a3641dbba6039fbf"
+checksum = "ec490443f173962458b58f075d478efb9e7aa0127b41c4f4d98d2677146ab5c4"
 dependencies = [
  "async-graphql",
  "async-graphql-axum",
@@ -3367,6 +3382,7 @@ dependencies = [
  "kernoid-codec",
  "kernoid-config",
  "kernoid-crypt",
+ "kernoid-embed",
  "kernoid-http",
  "kernoid-modules",
  "kernoid-passport",
@@ -3395,9 +3411,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-smtp"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5258cabbdb77ceb74f46bbec5554ccfb5a2e785584bb0b0498fd2c0901cb888c"
+checksum = "0e2e8f5273747f5afb680688652a933272e1c614c3b6ef83a25ee50d6bc0c706"
 dependencies = [
  "kernoid-codec",
  "kernoid-http",
@@ -3409,9 +3425,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-spaces"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9038eafd4bf563532a6746041ac3bef82928e14a627310d3a9fe696ab2dc7b4d"
+checksum = "fcfd0d9c8b5af112fcc3edd2364541ed5b21f197341d0b9f8b78150a90c0c17a"
 dependencies = [
  "js-sys",
  "kernoid-blob",
@@ -3428,9 +3444,9 @@ dependencies = [
 
 [[package]]
 name = "kernoid-store"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "296268065145e1f813709724e86d4a3338fd40ac07271c6496cf8351ef56ad2d"
+checksum = "3fe316d332c19b142573dc6a374c85d73f4b6d625b27417ac2b43176277bd3fd"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3455,9 +3471,12 @@ dependencies = [
 
 [[package]]
 name = "kernoid-web"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc91b0b4058ca4534b82728c76c78f0058136343e99ad04ad390ffdc49122c4a"
+checksum = "b25693de85cb8c1a7c8c29f8b29b374679021c4e811c24c71f8e9bfca71e73f4"
+dependencies = [
+ "kernoid-embed",
+]
 
 [[package]]
 name = "kstring"
@@ -5132,42 +5151,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rust-embed"
-version = "8.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19afa5b4b6a611de00bd1bdae6ae6f39084c9399f0679c3f52d8469cf335cc23"
-dependencies = [
- "rust-embed-impl",
- "rust-embed-utils",
- "walkdir",
-]
-
-[[package]]
-name = "rust-embed-impl"
-version = "8.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0d8afda6374eac59e066abee06d265247ebbaf3006cf878e2879e8356e34053"
-dependencies = [
- "mime_guess",
- "proc-macro2",
- "quote",
- "rust-embed-utils",
- "syn 2.0.119",
- "walkdir",
-]
-
-[[package]]
-name = "rust-embed-utils"
-version = "8.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d84e8ba78bd384263e5922f084cbe1b081c3b7e69add59c8fb097b879ba968a"
-dependencies = [
- "mime_guess",
- "sha2 0.11.1",
- "walkdir",
-]
-
-[[package]]
 name = "rustc-hash"
 version = "2.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5206,7 +5189,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5262,7 +5245,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6181,7 +6164,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7258,7 +7241,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

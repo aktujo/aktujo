@@ -97,16 +97,13 @@ fn pdf(entries: &str, stream_entries: &str, stream: &[u8]) -> Vec<u8> {
 
 /// A page whose contents unpack to 8 GiB.
 fn unpacks_without_end() -> Vec<u8> {
-    use miniz_oxide::{DataFormat, MZFlush, deflate::core::CompressorOxide, deflate::stream::deflate};
-    // 64 MiB of blanks up to a full flush stand for themselves: the same bytes again are the same blanks again.
-    let mut compressor = CompressorOxide::default();
-    compressor.set_format_and_level(DataFormat::Raw, 6);
-    let mut part = vec![0; 1 << 20];
-    let packed = deflate(&mut compressor, &vec![b' '; 64 << 20], &mut part, MZFlush::Full);
+    // One block of deflate (RFC 1951) with codes of its own: a blank, then “the last 258 bytes again” 32 million times. That
+    // is written `00`, so all of it is zeros; at the end stands the block's end.
+    const CODES_AND_A_BLANK: [u8; 15] = [0xed, 0xc0, 0x81, 0, 0, 0, 0, 0x80, 0x20, 0x95, 0xfd, 0x29, 0x17, 0xa9, 0];
     let mut all = vec![0x78, 0x9c];
-    for _ in 0..128 {
-        all.extend_from_slice(&part[..packed.bytes_written]);
-    }
+    all.extend(CODES_AND_A_BLANK);
+    all.resize(all.len() + (8 << 20), 0);
+    all.push(0b110);
     pdf("", "/Filter /FlateDecode", &all)
 }
 

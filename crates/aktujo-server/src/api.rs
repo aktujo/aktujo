@@ -11,7 +11,7 @@ use axum::{
     Extension, Json, Router,
     body::Body,
     extract::{Path, Query, Request, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
     routing::{delete, get, post},
@@ -68,7 +68,7 @@ pub(crate) fn routes(asking: &Asking, home: Option<&str>) -> (Router, Router) {
     if home.is_none() {
         app = app
             .route(PATH, get(async || Redirect::permanent(&format!("{PATH}/"))))
-            .route(&own, get(async || aktujo_web::answer(&format!("{PATH}/"), "")))
+            .route(&own, get(async |headers: HeaderMap| aktujo_web::answer(&format!("{PATH}/"), "", &headers)))
             .route(&format!("{PATH}/{{*file}}"), get(web_app));
     }
     let below = format!("{PATH}/api/v1");
@@ -79,12 +79,12 @@ pub(crate) fn routes(asking: &Asking, home: Option<&str>) -> (Router, Router) {
 }
 
 /// The web app; it sends whoever is not signed in to `sign-in`.
-async fn web_app(Path(file): Path<String>) -> Response {
+async fn web_app(Path(file): Path<String>, headers: HeaderMap) -> Response {
     // What the API and the guest links do not know is no page of the app.
     if file == "api" || file.starts_with("api/") || file.starts_with("links/") {
         return aktujo_api::no_route().await.into_response();
     }
-    aktujo_web::answer(&format!("{PATH}/"), &file)
+    aktujo_web::answer(&format!("{PATH}/"), &file, &headers)
 }
 
 /// Finds out who asks, takes the body, and answers on a thread that may wait for the workspace.
