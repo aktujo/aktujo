@@ -8,6 +8,12 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+## [0.9.0] – 2026-12-28
+
+A file that takes too much memory or time no longer stops the program, a server that was replaced writes nothing more, and
+the programs bring the licences of what is in them. On kernoid 0.12. **Update servers soon** (Security), and read
+*Upgrading* before.
+
 ### Security
 
 - A file that takes too much memory or time no longer takes the program with it, and no longer keeps other documents from
@@ -15,6 +21,11 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   whoever may add documents to a space could stop a server. Update servers soon. What remains on phones, in apps,
   on macOS and on Windows is in [Build it in](docs/embedding.md#files-you-did-not-make).
 - `rustix` 1.1.6 for RUSTSEC-2026-0486.
+- With kernoid 0.12, on a server with accounts of its own (`[kernoid]`): a login whose answer goes to a program on the
+  person's device is confirmed by the person; a new password ends the logins of apps and removes app passwords, unless the
+  person keeps them; deactivating an account ends its logins of apps for good. A server with `[provider]` checks that an
+  answer comes from the provider it asked (RFC 9207). All of it is in
+  [kernoid's changelog](https://github.com/kernoid/kernoid/blob/main/CHANGELOG.md).
 
 ### Added
 
@@ -35,6 +46,10 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   and the program itself found spaces. `POST /spaces` answers `403` to everyone else, and the web app does not offer it.
   aktujo itself stays as it is: everyone may.
 - `GET /status` says in `may_found` whether whoever asks may found spaces.
+- The licences of what others made and is in the program: `aktujo licenses` prints them, the archives have them in
+  `licenses.txt`, and the web app leads to its own from the settings.
+- `Program::brand` (`aktujo-server`): the name, logo, icon and accent colour of a program built on the server, in place of
+  kernoid's where people sign in, on the page of their account and in mail.
 
 ### Changed
 
@@ -50,9 +65,30 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 - Fewer packages from outside: errors of the command line with kernoid's `error` in place of `anyhow`, dates and amounts
   read without `regex`, and neither `futures-executor` nor `@tsconfig/svelte`. What stays has its reason in
   `dependencies.toml`.
+- On kernoid 0.12, which also takes the place of four more packages: `kernoid-embed` of `rust-embed`, `kernoid-codec` of
+  `miniz_oxide`, `kernoid-runtime` of `ipnet`, and `@kernoid/sdk` of `openapi-fetch` in the web app. PDFs of improved scans
+  are as small as before.
+- A file of the web app that another version had is answered with `404`, no longer with the app's page, and a browser
+  that has a file already gets `304`.
+- `http.trusted_proxies` refuses an IPv4 address with a leading zero (`010.0.0.0/8`), and a network of IPv4 written in
+  IPv6 (`::ffff:10.0.0.0/104`) holds its IPv4 addresses.
+- A server starts without the certificates of the authorities; what needs HTTPS then fails.
 
 ### Upgrading
 
+For those who run a server:
+
+- **Back up, and stop the old server before the new one starts.** The way back to 0.8 is the backup. The tables are
+  updated at the first start.
+- With `[kernoid]`: if people logged in to the server with apps, end those logins once, as
+  [Server](docs/server.md#updating) says: who took one before keeps it otherwise.
+- With `[provider]` at a **Keycloak** (since 23): the client's *Exclude Issuer From Authentication Response* has to be off, or
+  logins are refused.
+
+For those who build on the crates:
+
+- The types of kernoid's crates are those of 0.12: a program that names them itself moves to 0.12 together with this version.
+- `aktujo_web::answer` takes the request's headers; `aktujo_web::WEB_APP` has the files.
 - Without `aktujo_service::work_apart()` first in `main`, `Reader::builtin()` is an error and `aktujo-server` does not start.
   Tests say `Reader::in_process()` and `Program::in_process()`.
 - `aktujo_scan::render` returns a `Result`; `ScanError` has `TooLarge`, and `AppError` has `Busy` (the API answers `503`).
@@ -113,5 +149,6 @@ program that builds on the crates:**
 - For those who work on aktujo: the tests take their relay from `kernoid-relay`, feature `testing`; the crate
   `aktujo-test-relay` is gone, and `KERNOID_TEST_RELAY` replaces `AKTUJO_TEST_RELAY`.
 
-[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/aktujo/aktujo/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/aktujo/aktujo/compare/v0.7.0...v0.8.0

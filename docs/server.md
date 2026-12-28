@@ -168,16 +168,48 @@ one place to read and one to draw: while one organisation adds files that take w
 seconds more for a document to be read, and about a minute for a page. From 8 GiB on it noticed next to nothing.
 
 The program starts itself again for each file (`/proc/self/exe`), and needs nothing else for it: no shell, no folder to
-write to, no rights. An image of your own needs the certificates of the authorities (`ca-certificates`) as well, or the
-server does not start. Tested on Linux (ARM64) in a container with nothing but the program, its libraries and these
-certificates, as a user without rights, on a file system that can only be read, with 2, 4 and 8 GiB and
-`memory.oom.group`; not on Kubernetes itself (OPEN).
+write to, no rights. An image of your own needs the certificates of the authorities (`ca-certificates`) as well for
+whatever the server reaches over HTTPS – a provider, S3, catalogs of templates –; without them it starts, and that fails. Tested on
+Linux (ARM64) in a container with nothing but the program and its libraries, as a user without rights, on a file system
+that can only be read, with 2, 4 and 8 GiB and `memory.oom.group`; not on Kubernetes itself (OPEN).
 
 ## Backups
 
 Together: the database – with `[provider]` the whole folder `data`, while the server is stopped – and the originals. And
 **the key file, apart from both**: without it, a backup cannot be read by anyone, the server included; with it, by
 everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cannot be backed up yet (OPEN).
+
+## Updating
+
+[The changelog](https://github.com/aktujo/aktujo/blob/main/CHANGELOG.md) says what each version needs. Always:
+
+1. Back up, as above. The tables are updated at the first start of the new version; the way back is the backup.
+2. Stop the old server, then start the new one – never both on one database.
+
+**From 0.8 to 0.9**, with `[kernoid]`, end once the logins that programs on people's devices hold, kernoid's own apps
+included: up to 0.8 a program on the device could get such a login without the person's word, and the update leaves
+those that are there. The browser's sessions stay. It takes the command line of
+[kernoid](https://kernoid.dev/cli/) 0.12, and its configuration: what is below `[kernoid]`, one level up, with the schema
+of the tables:
+
+```sh
+kernoid --config kernoid.toml instance list
+kernoid --config kernoid.toml app end-logins <INSTANCE> --on-device --dry-run   # counts only
+kernoid --config kernoid.toml app end-logins <INSTANCE> --on-device
+```
+
+```toml
+# kernoid.toml, from the example above; on the same machine, or wherever the database is reached
+[database]
+url = "postgres://aktujo:…@127.0.0.1/aktujo"
+migrate_url = "postgres://aktujo_owner:…@127.0.0.1/aktujo"
+schema = "aktujo"
+[blob]
+kind = "folder"
+path = "/var/lib/aktujo/originals"
+[encryption]
+main_key = "…"
+```
 
 ## What it does not do yet
 
