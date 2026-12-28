@@ -8,6 +8,11 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+## [0.10.0] – 2026-12-28
+
+A change costs the same however many documents a space has, and a document can be added that nobody has to read. The data
+stays as it is: replace the program and start it.
+
 ### Added
 
 - **A document nobody has to read**: `POST …/documents?…&read=false`, `Adding::skip_reading` in `aktujo-service`. For what says
@@ -26,6 +31,7 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   workspace is free, and taken in by steps, so that nobody waits for the relay.
 - `Syncer::written`, for programs on `aktujo-service` or `aktujo-server`: call it after a change to a document in place of
   `Syncer::wake`, which asks about all documents.
+- For programs on `aktujo-service`: `Adding` has a new public field, `skip_reading`; whoever writes the struct out names it.
 
 ### Fixed
 
@@ -175,6 +181,7 @@ program that builds on the crates:**
 - For those who work on aktujo: the tests take their relay from `kernoid-relay`, feature `testing`; the crate
   `aktujo-test-relay` is gone, and `KERNOID_TEST_RELAY` replaces `AKTUJO_TEST_RELAY`.
 
-[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/aktujo/aktujo/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/aktujo/aktujo/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/aktujo/aktujo/compare/v0.7.0...v0.8.0
