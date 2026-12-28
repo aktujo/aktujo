@@ -43,7 +43,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | POST | `D/improve` | improves the newest version into a new one (the same body) |
 | POST | `/spaces/{space}/combine` | `{"documents": […], "improve": {…}}` – their pages as the newest version of the first, the others into the bin |
 | POST | `/search` | finds documents: `{"words", "spaces", "kind", "folders", "from", "to", "bin", "limit"}` – in every folder given, directly or below, every part optional. `words` is a query: words (stemmed; one shorter than four letters also as the beginning of a word), `"a phrase"`, `-without`, `this OR that`, `( … )`, `begin*`, `title:lease`, a field by its key, `kind:invoice`, `folder:flat`, `date:2026-01..2026-03`; one that asks too much is refused with `422` |
-| POST | `/spaces/{space}/documents?name=…` | adds a file – its bytes as the body, its media type as `Content-Type`; optionally `&owner=space\|<person>`, `&private=true`, `&folder=<folder>` |
+| POST | `/spaces/{space}/documents?name=…` | adds a file – its bytes as the body, its media type as `Content-Type`; optionally `&owner=space\|<person>`, `&private=true`, `&folder=<folder>`, `&read=false` if nobody is to read its text |
 | GET | `D` | a document with its fields, versions and suggestions |
 | GET | `D/text` | the text read, page by page |
 | POST | `D/versions?name=…` | adds a file as the newest version |
@@ -61,7 +61,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | GET, POST | `D/links`, `/spaces/{space}/folders/{folder}/links` | guest links: `{"exactly_this", "expires", "password", "download"}` |
 | DELETE | `/spaces/{space}/links/{link}` | revokes a guest link |
 | POST | `D/trash`, `D/restore` | puts the document in the bin, takes it out |
-| POST | `D/read` | reads a document once more that could not be read; one that was read is left as it is |
+| POST | `D/read` | reads a document once more that could not be read, or one that was not to be read; one that was read is left as it is |
 | PUT | `/device` | names this device for the other members: `{"name": "…"}` |
 | POST | `/spaces/{space}/sync/start` | brings a space founded on this device to a kernoid relay: `{"relay": "https://…"}`, with `"founding_key"` for a relay that asks for one; answers with the recovery code, shown only now |
 | POST | `/spaces/{space}/sync` | synchronises now – first what waits here (`queued` in the space) |

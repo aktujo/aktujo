@@ -342,6 +342,7 @@ fn reading_key(state: ReadState) -> &'static str {
         ReadState::Reading => "reading.reading",
         ReadState::Done => "reading.done",
         ReadState::Failed => "reading.failed",
+        ReadState::Skipped => "reading.skipped",
     }
 }
 
@@ -1211,7 +1212,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             let marker = match row.reading {
                 ReadState::Waiting | ReadState::Reading => "… ",
                 ReadState::Failed => "! ",
-                ReadState::Done => "  ",
+                ReadState::Done | ReadState::Skipped => "  ",
             };
             let kind = row.kind.as_deref().map(|k| format!(" · {k}")).unwrap_or_default();
             ListItem::new(format!("{marker}{}  {}{kind}", row.date, row.title))

@@ -153,6 +153,15 @@ async fn the_archive_through_the_api() {
     let (status, view) = call(&router, "POST", &format!("{document}/read"), None).await;
     assert_eq!((status, &view["reading"]), (StatusCode::OK, &json!("waiting")));
 
+    // A part cut out of it that nobody has to read, until somebody asks.
+    let (status, part) = upload(&router, &format!("{documents}?name=part.pdf&read=false"), b"%PDF-1.7 part").await;
+    assert_eq!(status, StatusCode::CREATED);
+    let part = format!("{documents}/{}", part["document"].as_str().unwrap());
+    assert_eq!(call(&router, "GET", &part, None).await.1["reading"], "skipped");
+    assert_eq!(call(&router, "POST", &format!("{part}/read"), None).await.1["reading"], "waiting");
+    call(&router, "POST", &format!("{part}/trash"), None).await;
+    call(&router, "DELETE", &part, None).await;
+
     let (_, view) = call(&router, "POST", &format!("{document}/trash"), None).await;
     assert_eq!(view["trashed"], true);
     assert_eq!(call(&router, "POST", "/api/v1/search", Some(json!({}))).await.1, json!([]));

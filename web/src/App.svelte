@@ -466,7 +466,7 @@
                 <span class="meta">
                   {d.date}
                   {#if d.kind}· {kindName(kinds, d.kind)}{#if !d.kind_confirmed}&nbsp;({t("doc.suggested")}){/if}{/if}
-                  {#if d.reading !== "done"}· <span class="reading {d.reading}">{t(`reading.${d.reading}`)}</span>{/if}
+                  {#if d.reading !== "done" && d.reading !== "skipped"}· <span class="reading {d.reading}">{t(`reading.${d.reading}`)}</span>{/if}
                   {#if d.private}<span class="label">{t("doc.privateShort")}</span>{/if}
                   {#if d.locked}<span class="label">{t("doc.lockedShort")}</span>{/if}
                 </span>

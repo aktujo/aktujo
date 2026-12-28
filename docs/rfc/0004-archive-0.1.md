@@ -82,7 +82,9 @@ Decided by the maintainer on 2026-11-05.
    events when the reading is done. Built so (2026-11-05): the queue is the state – a version waits while it has no
    reading, or, for a reader with OCR, while its reading was made without OCR and left pages unread or failed – so
    nothing is lost when the program stops, and what `aktujo-minimal` read is read again by the full build where that
-   helps. Only the newest version of documents outside the bin is read, in spaces this device may write in. The
+   helps. Only the newest version of documents outside the bin is read, in spaces this device may write in. A document
+   can be added as one not to be read (`skip_reading` in `document_added`): it waits on no device, until somebody asks
+   for it. The
    reading itself runs outside the workspace's lock, on a thread of its own (`Worker` in `aktujo-service`). A better
    title from the kind's name and the fields of its title is offered while the title is still the file's, not
    written.

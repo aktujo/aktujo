@@ -63,6 +63,7 @@ fn each_sees_what_is_theirs_and_writes_as_themselves() {
         owner: Some(Owner::Person(bob.clone())),
         audience: Some(Audience::private()),
         folder: None,
+        skip_reading: false,
     };
     let diary = as_bob.add_document_as(&space, file(b"my diary"), private).unwrap().document;
     let plan = as_bob.add_document(&space, file(b"the plan")).unwrap().document;
@@ -133,6 +134,7 @@ fn folders_groups_and_links_are_seen_by_those_they_are_shown_to() {
         owner: Some(Owner::Person(ada.clone())),
         audience: Some(Audience::private()),
         folder: Some(folder.clone()),
+        skip_reading: false,
     };
     let score = as_ada.add_document_as(&space, file(b"a score"), adding(&inner)).unwrap().document;
     let link = as_ada.make_link(&space, &Target::Document(score.clone()), false, None, None, false).unwrap();
@@ -208,6 +210,7 @@ fn what_nobody_else_sees_goes_with_the_person() {
         owner: Some(Owner::Person(bob.clone())),
         audience: Some(audience),
         folder: None,
+        skip_reading: false,
     };
     let mut as_bob = server.act(&bob);
     let diary = as_bob.add_document_as(&space, file(b"my diary"), owned(Audience::private())).unwrap().document;

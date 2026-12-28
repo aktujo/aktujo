@@ -43,8 +43,12 @@ async fn two_accounts_in_one_space_and_one_is_deleted() {
         assert!(matches!(at.add(&a, &library, &b, USER), Err(ServerError::Already)));
         assert!(matches!(at.add(&b, &library, &a, USER), Err(ServerError::Already)));
 
-        let private =
-            |owner| Adding { owner: Some(Owner::Person(owner)), audience: Some(Audience::private()), folder: None };
+        let private = |owner| Adding {
+            owner: Some(Owner::Person(owner)),
+            audience: Some(Audience::private()),
+            folder: None,
+            skip_reading: false,
+        };
         let person = at.persons(&b.id).unwrap()[&library].clone();
         let mut as_bob = at.act_as(&b).unwrap();
         as_bob.add_document_as(&library, file(b"Bob's diary"), private(person)).unwrap();

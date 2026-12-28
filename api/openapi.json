@@ -895,6 +895,16 @@
                 "null"
               ]
             }
+          },
+          {
+            "name": "read",
+            "in": "query",
+            "description": "`false`: nobody is to read the text of this new document, because it says nothing that is not elsewhere.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
           }
         ],
         "requestBody": {
@@ -1967,7 +1977,7 @@
     "/api/v1/spaces/{space}/documents/{document}/read": {
       "post": {
         "tags": [],
-        "summary": "Reads a document once more that could not be read – after an update, or with more memory, it may work. One that was\nread is left as it is.",
+        "summary": "Reads a document once more that could not be read – after an update, or with more memory, it may work –, or one that was\nnot to be read. One that was read is left as it is.",
         "operationId": "read_again",
         "parameters": [
           {
@@ -2378,6 +2388,16 @@
                 "string",
                 "null"
               ]
+            }
+          },
+          {
+            "name": "read",
+            "in": "query",
+            "description": "`false`: nobody is to read the text of this new document, because it says nothing that is not elsewhere.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
             }
           }
         ],
@@ -7236,7 +7256,8 @@
           "waiting",
           "reading",
           "done",
-          "failed"
+          "failed",
+          "skipped"
         ]
       },
       "ReadingView": {

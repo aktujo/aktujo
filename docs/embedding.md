@@ -278,6 +278,9 @@ run_with(Path::new("server.toml"), program, |server| {
   `quick` has kernoid's bounds, 2 MiB and 30 seconds; `transfers` set their own. `/aktujo` is aktujo's, and kernoid has
   paths of its own (`/v1`, `/app`, `/login`, `/oauth` …): keep yours below one name. A path that is taken stops the
   program at its start.
+- **What need not be read.** Your program may cut parts out of a document or make a file of what is known already.
+  `Adding { skip_reading: true, .. }` adds it without its text being read (`&read=false` over HTTP);
+  `Workspace::read_again` has it read after all.
 - **People.** `caller.organisation.add_all(…)` adds many accounts to a space at once, all or none, and names each that was
   refused; `add(…)` adds one. The organisation does nothing else meanwhile, and it takes longer the more persons a space
   has: add hundreds in parts, in a job. `members(…)` lists everyone in a space with the account they are – without asking whether

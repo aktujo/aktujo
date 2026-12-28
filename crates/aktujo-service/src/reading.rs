@@ -3,7 +3,7 @@
 //! newest version is read with `aktujo-extract`, kept as an original of its own by hash – the positioned lines as JSON
 //! – and linked to the version by a `document_read` event; then `aktujo-rules` suggests the kind and the fields.
 //!
-//! The queue is the state itself: a version waits while it has no reading – or, for a reader that can use OCR, while
+//! The queue is the state itself: a version waits while it has no reading, unless its document is not to be read – or, for a reader that can use OCR, while
 //! its reading was made without OCR and left pages unread. So nothing is lost when the program stops, and a version
 //! read by `aktujo-minimal` is read again by the full build where that helps. Reading happens outside the lock of the
 //! workspace: [`Workspace::next_to_read`] hands out a [`Job`], [`Reader::read`] reads it, and
@@ -92,6 +92,8 @@ pub enum ReadState {
     Done,
     /// Reading failed.
     Failed,
+    /// It is not to be read ([`Adding::skip_reading`](crate::Adding::skip_reading)).
+    Skipped,
 }
 
 /// A version to read, with its bytes.
@@ -244,7 +246,7 @@ fn pure(ocr: bool) -> Result<Pure, String> {
 /// Whether the newest version of a document waits for a reader that can (`ocr`) or cannot use OCR.
 fn waits(document: &Document, ocr: bool) -> bool {
     match &document.current().read {
-        None => true,
+        None => !document.skip_reading,
         Some(reading) => ocr && !reading.ocr && (reading.unread > 0 || reading.error.is_some()),
     }
 }
@@ -259,16 +261,21 @@ impl Workspace {
         Ok(match &document.current().read {
             _ if self.waits(space, document, cfg!(feature = "ocr")) => ReadState::Waiting,
             Some(reading) if reading.error.is_some() => ReadState::Failed,
+            None => ReadState::Skipped,
             _ => ReadState::Done,
         })
     }
 
     /// Lets a document that could not be read wait once more – read by a newer version, or with more memory, it may
-    /// work. One that was read is left as it is. Whoever asks wakes the [`Worker`].
+    /// work – or one that was not to be read. One that was read is left as it is. Whoever asks wakes the [`Worker`].
     pub fn read_again(&mut self, space: &SpaceId, id: &DocumentId) -> Result<(), AppError> {
         self.may_write(space)?;
-        let failed = self.document(space, id)?.current().read.as_ref().is_some_and(|reading| reading.error.is_some());
-        if failed {
+        let document = self.document(space, id)?;
+        let unread = match &document.current().read {
+            None => document.skip_reading,
+            Some(reading) => reading.error.is_some(),
+        };
+        if unread {
             self.again.insert((space.clone(), id.clone()));
         }
         Ok(())
@@ -858,6 +865,41 @@ mod tests {
         assert_eq!(read_all(&workspace, &reader).unwrap(), 0, "once, not again and again");
         let nothing = workspace.lock().unwrap().read_again(&space, &DocumentId::generate(1));
         assert!(matches!(nothing, Err(AppError::NotFound(_))));
+    }
+
+    #[test]
+    fn what_nobody_is_to_read_is_read_only_when_somebody_asks() {
+        let workspace = Mutex::new(Workspace::in_memory("laptop").unwrap());
+        let reader = Reader::text_layer();
+        let (space, part) = {
+            let mut w = workspace.lock().unwrap();
+            let space = w.found_space("Home").unwrap();
+            let adding = crate::Adding { skip_reading: true, ..crate::Adding::default() };
+            let part = w.add_document_as(&space, file("flute.pdf", &pdf(&["andante"])), adding).unwrap().document;
+            (space, part)
+        };
+        let lock = || workspace.lock().unwrap();
+        let found =
+            |words: &str| lock().search(&crate::Search { words: words.into(), ..Default::default() }).unwrap().len();
+        assert_eq!(lock().read_state(&space, &part).unwrap(), ReadState::Skipped);
+        assert_eq!(read_all(&workspace, &reader).unwrap(), 0);
+        lock().add_version(&space, &part, file("flute.pdf", &pdf(&["allegro"]))).unwrap();
+        assert_eq!(read_all(&workspace, &reader).unwrap(), 0, "nor is a newer version");
+        assert_eq!((found("flute"), found("allegro")), (1, 0));
+
+        // An export says it as well, so that what is imported is not read either.
+        let folder = crate::tests::Scratch::new("not-read");
+        crate::export(&workspace, &space, &mut crate::Folder::create(&folder.0).unwrap()).unwrap();
+        let copy =
+            crate::import(&workspace, &mut crate::FolderFiles::open(&folder.0).unwrap(), Some("Copy")).unwrap().space;
+        let copied = lock().documents(&copy).unwrap()[0].id.clone();
+        assert_eq!(lock().read_state(&copy, &copied).unwrap(), ReadState::Skipped);
+
+        lock().read_again(&space, &part).unwrap();
+        assert_eq!(lock().read_state(&space, &part).unwrap(), ReadState::Waiting);
+        assert_eq!(read_all(&workspace, &reader).unwrap(), 1);
+        assert_eq!(lock().read_state(&space, &part).unwrap(), ReadState::Done);
+        assert_eq!(found("allegro"), 1);
     }
 
     #[test]

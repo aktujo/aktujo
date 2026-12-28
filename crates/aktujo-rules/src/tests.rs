@@ -188,6 +188,7 @@ fn writes_suggestions_only_where_they_add_something() {
                 original,
                 owner: Owner::Space,
                 audience: Audience::space(),
+                skip_reading: false,
             },
         ),
         // A person gave the total; OCR suggested the same number the rules find.

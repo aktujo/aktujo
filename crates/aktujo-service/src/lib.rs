@@ -257,6 +257,10 @@ pub struct Adding {
     pub audience: Option<Audience>,
     /// A folder to file it into.
     pub folder: Option<StreamId>,
+    /// Its text is not to be read, on no device and in no version: it says nothing that is not elsewhere, as with a single
+    /// part cut out of a document that was read. It is found by its title, kind and fields, and
+    /// [`Workspace::read_again`] has it read after all.
+    pub skip_reading: bool,
 }
 
 /// What adding a file did.
@@ -272,6 +276,7 @@ pub struct Added {
 struct Belonging {
     owner: Owner,
     audience: Audience,
+    skip_reading: bool,
 }
 
 /// What is to be done to add a file.
@@ -1371,7 +1376,7 @@ impl Workspace {
             // A device could still open what it added; a person a server acts for would lose sight of it.
             return Err(AppError::NotAllowed("a document you add to the space is shown to you as well".into()));
         }
-        Ok(Planning::New(Belonging { owner, audience }))
+        Ok(Planning::New(Belonging { owner, audience, skip_reading: adding.skip_reading }))
     }
 
     /// A stream of its own for a document, below what shows it first; the rest is linked once the document is there.
@@ -1396,13 +1401,14 @@ impl Workspace {
     ) -> Result<Added, AppError> {
         let document = DocumentId::generate(now_ms());
         let title = title_of_file(file.name);
-        let Belonging { owner, audience } = planned;
+        let Belonging { owner, audience, skip_reading } = planned;
         let event = DocumentEvent::DocumentAdded {
             document: document.clone(),
             title,
             original: file.original(),
             owner,
             audience,
+            skip_reading,
         };
         self.put(space, stream, &event)?;
         self.refresh(space)?;

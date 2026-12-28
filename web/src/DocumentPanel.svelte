@@ -236,7 +236,7 @@
           {#if v.read?.unread}· {t("reading.unread", { unread: v.read.unread, pages: v.read.pages })}{/if}
           {#if v.read?.error}<span class="error"> · {v.read.error}</span>{/if}
         {/each}
-        {#if document.reading === "failed"}<button onclick={readAgain}>{t("reading.again")}</button>{/if}
+        {#if document.reading === "failed" || document.reading === "skipped"}<button onclick={readAgain}>{t("reading.again")}</button>{/if}
       </dd>
     </dl>
 

@@ -242,6 +242,7 @@ impl Workspace {
                 "fields": fields,
                 "folders": self.folders_of(space, &document.id)?.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
                 "trashed": document.trashed,
+                "skip_reading": document.skip_reading,
                 "added": document.added.wall_ms,
                 "changed": document.changed.wall_ms,
                 "versions": versions,

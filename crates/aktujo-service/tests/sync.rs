@@ -165,12 +165,12 @@ fn audiences_groups_locks_and_purges_reach_every_device() {
 
     // A document of the space shown to the teacher alone: the pupil learns nothing of it.
     let only_teacher = Audience { grants: [Grant::to(To::Person { person: teacher_id.clone() })].into() };
-    let adding = Adding { owner: Some(Owner::Space), audience: Some(only_teacher), folder: None };
+    let adding = Adding { owner: Some(Owner::Space), audience: Some(only_teacher), folder: None, skip_reading: false };
     let marks = laptop.add_document_as(&space, pdf("Marks.pdf", b"%PDF-1.7 marks"), adding).unwrap().document;
     // A part shown to a group the pupil is in.
     let class = laptop.make_group(&space, "Class 3", std::slice::from_ref(&pupil_id), true).unwrap();
     let to_class = Audience { grants: [Grant::to(To::Group { group: class.clone() })].into() };
-    let adding = Adding { owner: Some(Owner::Space), audience: Some(to_class), folder: None };
+    let adding = Adding { owner: Some(Owner::Space), audience: Some(to_class), folder: None, skip_reading: false };
     let part = laptop.add_document_as(&space, pdf("Part.pdf", b"%PDF-1.7 part"), adding).unwrap().document;
     // Shown to the space first, then narrowed: what was written before stays readable to the space (kernoid renews
     // a stream's key lazily), what is written after is not.

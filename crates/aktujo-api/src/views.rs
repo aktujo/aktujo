@@ -156,6 +156,8 @@ pub enum ReadStateView {
     Done,
     /// Reading failed; the error is with the version.
     Failed,
+    /// Not to be read.
+    Skipped,
 }
 
 impl From<ReadState> for ReadStateView {
@@ -165,6 +167,7 @@ impl From<ReadState> for ReadStateView {
             ReadState::Reading => ReadStateView::Reading,
             ReadState::Done => ReadStateView::Done,
             ReadState::Failed => ReadStateView::Failed,
+            ReadState::Skipped => ReadStateView::Skipped,
         }
     }
 }

@@ -8,6 +8,14 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Added
+
+- **A document nobody has to read**: `POST …/documents?…&read=false`, `Adding::skip_reading` in `aktujo-service`. For what says
+  nothing that is not elsewhere, as a single part cut out of a document that was read. Its text is not read, on no
+  device and in no version; it is found by its title, kind and fields, and its state is `skipped`. *Read again* has it
+  read after all. Without the parameter everything is read, as before. An aktujo of 0.9 in the same space does not know
+  of it and reads the document.
+
 ### Changed
 
 - **Large spaces: a change costs the same however many documents there are.** After each change the relay was asked about

@@ -804,6 +804,14 @@ struct FileName {
     /// A folder to file it into.
     #[serde(default)]
     folder: Option<String>,
+    /// `false`: nobody is to read the text of this new document, because it says nothing that is not elsewhere.
+    #[serde(default = "yes")]
+    #[param(default = true)]
+    read: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn media_type(headers: &HeaderMap) -> &str {
@@ -829,6 +837,7 @@ async fn add_document(
         owner: file.owner.as_deref().map(|o| o.trim().parse().map_err(|_| invalid("such owner"))).transpose()?,
         audience: file.private.then(aktujo_service::Audience::private),
         folder: file.folder.as_deref().map(|f| f.trim().parse().map_err(|_| not_found("such folder"))).transpose()?,
+        skip_reading: !file.read,
     };
     let added = aktujo_service::add_document_with(|| shared.lock(), &space(&id)?, new_file, adding)?;
     shared.wake();
@@ -1120,8 +1129,8 @@ async fn restore(
     answer
 }
 
-/// Reads a document once more that could not be read – after an update, or with more memory, it may work. One that was
-/// read is left as it is.
+/// Reads a document once more that could not be read – after an update, or with more memory, it may work –, or one that was
+/// not to be read. One that was read is left as it is.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/documents/{document}/read",
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
     responses((status = 200, body = DocumentView), (status = 403, body = Problem), (status = 404, body = Problem)))]

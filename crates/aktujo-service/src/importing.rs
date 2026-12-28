@@ -20,7 +20,7 @@ use aktujo_core::doc::{DocumentId, Kind, TemplateRef, Value};
 use kernoid_codec::{deflate, zip::crc32::crc32};
 use serde::Deserialize;
 
-use crate::{AppError, NewFile, SpaceId, Workspace, exporting::FORMAT};
+use crate::{Adding, AppError, NewFile, SpaceId, Workspace, exporting::FORMAT};
 
 /// Files of an export, by their path inside it (`/` between folders).
 pub trait Files {
@@ -256,6 +256,8 @@ struct StateDocument {
     folders: Vec<String>,
     #[serde(default)]
     trashed: bool,
+    #[serde(default)]
+    skip_reading: bool,
     versions: Vec<StateVersion>,
 }
 
@@ -324,7 +326,10 @@ pub fn import(workspace: &Mutex<Workspace>, files: &mut dyn Files, name: Option<
             let file = NewFile { name: &version.name, media_type: &version.media_type, bytes: &bytes };
             let mut workspace = lock();
             match &id {
-                None => id = Some(workspace.add_document(&space, file)?.document),
+                None => {
+                    let adding = Adding { skip_reading: document.skip_reading, ..Adding::default() };
+                    id = Some(workspace.add_document_as(&space, file, adding)?.document);
+                }
                 Some(id) => workspace.add_version(&space, id, file)?,
             }
         }

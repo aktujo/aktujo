@@ -233,6 +233,9 @@ pub enum DocumentEvent {
         owner: Owner,
         /// Whom it is shown to besides its owner.
         audience: Audience,
+        /// Its text is not to be read ([`Document::skip_reading`]).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        skip_reading: bool,
     },
     /// A further version: a new scan, a corrected file.
     DocumentVersion {
@@ -528,6 +531,9 @@ pub struct Document {
     pub locks: BTreeMap<String, Held>,
     /// Whether it is in the bin.
     pub trashed: bool,
+    /// Whether it was added as one whose text nobody is to read, whichever version: its text says nothing that is not
+    /// elsewhere, as with a single part cut out of a document that was read.
+    pub skip_reading: bool,
     /// When it was added.
     pub added: Hlc,
     /// When it last changed.
@@ -758,7 +764,7 @@ impl Documents {
     /// Applies one event written at `at`.
     pub fn apply(&mut self, event: EventHash, at: &Hlc, payload: DocumentEvent) -> Result<(), Skipped> {
         payload.check().map_err(|reason| Skipped::BadValue { event, reason })?;
-        if let DocumentEvent::DocumentAdded { document, title, original, owner, audience } = payload {
+        if let DocumentEvent::DocumentAdded { document, title, original, owner, audience, skip_reading } = payload {
             if self.documents.contains_key(&document) {
                 return Err(Skipped::AddedTwice { event, document });
             }
@@ -776,6 +782,7 @@ impl Documents {
                     audience,
                     locks: BTreeMap::new(),
                     trashed: false,
+                    skip_reading,
                     added: at.clone(),
                     changed: at.clone(),
                 },
@@ -918,6 +925,24 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn only_a_document_not_to_be_read_says_so() {
+        let added = |skip_reading| DocumentEvent::DocumentAdded {
+            document: DocumentId::generate(1),
+            title: "Flute 2".into(),
+            original: original(b"flute"),
+            owner: Owner::Space,
+            audience: Audience::space(),
+            skip_reading,
+        };
+        for skip_reading in [false, true] {
+            let event = serde_json::to_value(added(skip_reading)).unwrap();
+            assert_eq!(event.get("skip_reading"), skip_reading.then_some(&serde_json::Value::Bool(true)));
+            let read: DocumentEvent = serde_json::from_value(event).unwrap();
+            assert!(matches!(read, DocumentEvent::DocumentAdded { skip_reading: read, .. } if read == skip_reading));
+        }
+    }
+
     fn clock(name: &str) -> Clock {
         Clock::new(name.parse::<DeviceId>().unwrap())
     }
@@ -987,6 +1012,7 @@ mod tests {
                 original: original(b"a"),
                 owner: Owner::Space,
                 audience: Audience::space(),
+                skip_reading: false,
             },
             DocumentEvent::DocumentVersion { document: id.clone(), original: original(b"b") },
             DocumentEvent::DocumentTitle { document: id.clone(), title: "t".into() },
@@ -1017,6 +1043,7 @@ mod tests {
             original: original(b"x"),
             owner: Owner::Space,
             audience: Audience::space(),
+            skip_reading: false,
         };
         log.append(&mut laptop, 1, &added).unwrap();
         log.append(&mut laptop, 2, &field(&id, "total", money("110.00"), Origin::Suggested { source: Source::Ocr }))
@@ -1050,6 +1077,7 @@ mod tests {
             original: original(b"x"),
             owner: Owner::Space,
             audience: Audience::space(),
+            skip_reading: false,
         };
         let kind = |kind: Option<&str>, origin: Origin| DocumentEvent::DocumentKind {
             document: id.clone(),
@@ -1085,6 +1113,7 @@ mod tests {
             original: original(b"x"),
             owner: Owner::Space,
             audience: Audience::space(),
+            skip_reading: false,
         };
         a.append(&mut laptop, 1, &added).unwrap();
         let mut b = a.clone();
@@ -1122,6 +1151,7 @@ mod tests {
             original: original(b"x"),
             owner: Owner::Space,
             audience: Audience::space(),
+            skip_reading: false,
         };
         a.append(&mut laptop, 1, &added).unwrap();
         let mut b = a.clone();
@@ -1169,6 +1199,7 @@ mod tests {
             original: original(b"x"),
             owner: Owner::Space,
             audience: Audience::space(),
+            skip_reading: false,
         };
         log.append(&mut laptop, 1, &added).unwrap();
         log.append(&mut laptop, 2, &field(&id, "total", money("9.00"), Origin::Confirmed)).unwrap();
@@ -1201,6 +1232,7 @@ mod tests {
             original: original(b"x"),
             owner: Owner::Space,
             audience: Audience::space(),
+            skip_reading: false,
         };
         log.append(&mut laptop, 1, &added).unwrap();
         log.append(&mut laptop, 2, &DocumentEvent::DocumentTrashed { document: id.clone() }).unwrap();
@@ -1228,6 +1260,7 @@ mod tests {
             original: original(b"x"),
             owner: Owner::Space,
             audience: Audience::space(),
+            skip_reading: false,
         };
         log.append(&mut laptop, 3, &added).unwrap();
         let twice = log.append(&mut laptop, 4, &added).unwrap();
@@ -1257,6 +1290,7 @@ mod tests {
             original: original(b"x"),
             owner: Owner::Space,
             audience: Audience::space(),
+            skip_reading: false,
         };
         log.append(&mut laptop, 1, &added).unwrap();
         log.append(&mut laptop, 2, &DocumentEvent::DocumentVersion { document: id.clone(), original: original(b"y") })

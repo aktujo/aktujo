@@ -518,8 +518,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reads a document once more that could not be read – after an update, or with more memory, it may work. One that was
-         *     read is left as it is.
+         * Reads a document once more that could not be read – after an update, or with more memory, it may work –, or one that was
+         *     not to be read. One that was read is left as it is.
          */
         post: operations["read_again"];
         delete?: never;
@@ -2037,7 +2037,7 @@ export interface components {
          * @description Where a document is in reading.
          * @enum {string}
          */
-        ReadStateView: "waiting" | "reading" | "done" | "failed";
+        ReadStateView: "waiting" | "reading" | "done" | "failed" | "skipped";
         /** @description What reading a version gave. */
         ReadingView: {
             /** @description Why reading failed, if it did. */
@@ -3147,6 +3147,8 @@ export interface operations {
                 private?: boolean;
                 /** @description A folder to file it into. */
                 folder?: string | null;
+                /** @description `false`: nobody is to read the text of this new document, because it says nothing that is not elsewhere. */
+                read?: boolean;
             };
             header?: never;
             path: {
@@ -4118,6 +4120,8 @@ export interface operations {
                 private?: boolean;
                 /** @description A folder to file it into. */
                 folder?: string | null;
+                /** @description `false`: nobody is to read the text of this new document, because it says nothing that is not elsewhere. */
+                read?: boolean;
             };
             header?: never;
             path: {
