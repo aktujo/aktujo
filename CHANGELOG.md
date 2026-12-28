@@ -35,6 +35,7 @@ stays as it is: replace the program and start it.
 
 ### Fixed
 
+- The packages for Linux on x86-64 start on Debian 13 and Ubuntu 24.04 again: those of 0.9.0 ask for a newer C library.
 - `aktujo licenses` and `licenses.txt` name SQLCipher, LibTomCrypt and OpenSSL, too, which are in the program.
 
 ## [0.9.0] – 2026-12-28
