@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock};
 
 use aktujo_extract::Extraction;
 use aktujo_rules::{Found, Guess, Recogniser, Recognition};
-use aktujo_server::{Caller, Organisations, Program};
+use aktujo_server::{Brand, Caller, Organisations, Program};
 use aktujo_service::{Kind, NewFile, Reader, Value as Known};
 use axum::{
     Json, Router,
@@ -139,6 +139,7 @@ fn program() -> Program {
         .holder(|organisations| Arc::new(Players(organisations.clone())))
         .reader(Reader::text_layer().with_recogniser(Box::new(Parts)))
         .web_app("/music/")
+        .brand(Brand::new("Music School").unwrap())
 }
 
 /// Adds a file to the space `Library` as whoever asks, and founds it if it is not there.
@@ -225,6 +226,11 @@ async fn a_program_with_everything_of_its_own() {
     }
     assert_eq!(running.send("GET", "/aktujo/api/v1/spaces", &ada, Value::Null).await.0, StatusCode::OK);
     assert_eq!(leads_to(&running, "/healthz").await.0, StatusCode::OK, "kernoid's");
+
+    // People sign in to the program, not to kernoid.
+    let (status, page) = running.send_bytes("GET", "/login/", "", "", Vec::new()).await;
+    let page = String::from_utf8(page).unwrap();
+    assert!(status == StatusCode::OK && page.contains("Music School"), "{status} {page}");
 
     // Its routes know who asks, and answer nobody else.
     let me = async |token: &str| running.send_bytes("GET", "/music/api/me", token, "", Vec::new()).await;

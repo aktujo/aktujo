@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! What another program adds to the server when it is built on it: tables, jobs, holders of personal data, a reader and
-//! a web app of its own. Its routes come when the server runs ([`Server::router_with`](crate::Server::router_with)).
+//! What another program adds to the server when it is built on it: tables, jobs, holders of personal data, a reader,
+//! a web app and a brand of its own. Its routes come when the server runs ([`Server::router_with`](crate::Server::router_with)).
 
 use std::sync::Arc;
 
 use aktujo_service::Reader;
 use kernoid_db::Part;
 use kernoid_platform::{jobs::worker::Handlers, privacy::kernoid_privacy::holder::Holder};
+use kernoid_server::embedded::Brand;
 
 use crate::{Accounts, Organisations, Result, ServerError, Settings};
 
@@ -52,6 +53,7 @@ pub struct Program {
     pub(crate) holders: Vec<Made<Arc<dyn Holder>>>,
     pub(crate) reader: Option<Arc<Reader>>,
     pub(crate) home: Option<String>,
+    pub(crate) brand: Option<Brand>,
     pub(crate) in_process: bool,
     pub(crate) without_own_spaces: bool,
 }
@@ -64,6 +66,7 @@ impl std::fmt::Debug for Program {
             .field("holders", &self.holders.len())
             .field("reader", &self.reader)
             .field("home", &self.home)
+            .field("brand", &self.brand)
             .field("in_process", &self.in_process)
             .field("without_own_spaces", &self.without_own_spaces)
             .finish()
@@ -110,6 +113,14 @@ impl Program {
     /// to `/` or has signed in is sent there. aktujo's API and the pages of guest links stay.
     pub fn web_app(mut self, home: impl Into<String>) -> Self {
         self.home = Some(home.into());
+        self
+    }
+
+    /// The program's name, logo, icon and accent colour in place of kernoid's: where people sign in, on the page of their
+    /// account and in the mail they get. aktujo's own web app and the pages of guest links stay as they are. With
+    /// `[provider]` people sign in at the provider, and it changes nothing.
+    pub fn brand(mut self, brand: Brand) -> Self {
+        self.brand = Some(brand);
         self
     }
 

@@ -40,6 +40,7 @@ use crate::{caller::Asking, organisations::Ground, signing_in::SigningIn};
 
 pub use api::{AddedPerson, NewAccount, PATH, description, openapi};
 pub use caller::Caller;
+pub use kernoid_server::embedded::{Brand, BrandError};
 pub use organisations::{Organisation, Organisations};
 pub use persons::{Account, Left};
 pub use program::Program;
@@ -147,7 +148,7 @@ impl Server {
     /// As [`start`](Self::start), with what the `program` built on this server gives.
     pub async fn start_with(settings: Settings, program: Program, shutdown: CancellationToken) -> Result<Self> {
         program.check(&settings)?;
-        let Program { tables, jobs, holders, reader, home, in_process: _, without_own_spaces } = program;
+        let Program { tables, jobs, holders, reader, home, brand, in_process: _, without_own_spaces } = program;
         let (ground, lease) = match &settings.accounts {
             Accounts::Kernoid(config) => Ground::kernoid(prepare(config, &tables).await?, shutdown.clone()).await?,
             Accounts::Provider(provided) => {
@@ -167,6 +168,9 @@ impl Server {
                     // organisations are there before.
                     let holder = holder::Accounts { organisations: organisations.clone(), identity: identity.clone() };
                     let mut program = embedded::Program::new();
+                    if let Some(brand) = brand {
+                        program = program.brand(brand);
+                    }
                     for make in jobs {
                         program = program.jobs(make(&organisations));
                     }

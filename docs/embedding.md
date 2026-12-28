@@ -249,7 +249,7 @@ search, guest links, aktujo's API – can be built on [aktujo's server](server.m
 is AGPL-3.0-or-later, and so is what is built on it.
 
 ```rust
-use aktujo_server::{Caller, Program, run_with};
+use aktujo_server::{Brand, Caller, Program, run_with};
 use axum::{Router, routing::{get, post}};
 
 let reader = Reader::builtin()?.with_recogniser(Box::new(recogniser));   // the chain above
@@ -258,7 +258,8 @@ let program = Program::new()
     .jobs(|organisations| handlers(organisations.clone()))               // kernoid_platform::jobs::worker::Handlers
     .holder(|organisations| Arc::new(Players(organisations.clone())))    // a Holder of kernoid_privacy
     .reader(reader)
-    .web_app("/music/");
+    .web_app("/music/")
+    .brand(Brand::new("Music School")?);                                  // people sign in to your program
 run_with(Path::new("server.toml"), program, |server| {
     let quick = Router::new().route("/music/", get(app)).route("/music/api/works", get(works));
     let transfers = Router::new().route("/music/api/scans", post(scan)).layer(DefaultBodyLimit::max(64 << 20));
@@ -269,7 +270,7 @@ run_with(Path::new("server.toml"), program, |server| {
 
 - **Files of others.** Call `aktujo_service::work_apart()` first in `main`: then files are read and drawn in processes
   of their own, with limits, and one made to break the server only fails itself
-  ([below](#files-you-did-not-make)). Without it the server warns at its start.
+  ([above](#files-you-did-not-make)). Without it the server does not start.
 - **Routes.** A handler that takes a `Caller` answers whoever is signed in, over both ways of signing in; anyone else
   gets `401`. `caller.act(|workspace| …)` works in the workspace as that account sees it, and writes in its name;
   afterwards wake `caller.organisation.syncer()`, and `worker()` for a new file. A handler without a `Caller` is open to all.
@@ -290,6 +291,9 @@ run_with(Path::new("server.toml"), program, |server| {
   account is in the spaces. They may be asked again for what they have erased already.
 - **A web app of your own** takes the place of aktujo's: `/` and signing in lead to it. The API below `/aktujo/api/v1`
   and the pages of guest links stay; without `web_app`, aktujo's web app stays beside your routes.
+- **Your brand** – name, logo, icon and accent colour – stands in place of kernoid's where people sign in, on the page of
+  their account and in the mail they get: [`Brand`](https://kernoid.dev/building-on-kernoid/#the-programs-brand) says what
+  the pictures and colours have to be. With `[provider]` people sign in there, and it changes nothing.
 - **Spaces of their own.** Everyone who is signed in may found spaces through aktujo's API. Where your program decides
   which spaces there are – one for each choir, say –, `Program::without_own_spaces()` leaves it to administrators:
   `POST /aktujo/api/v1/spaces` answers `403` to everyone else, `may_found` in `/status` says so beforehand, and aktujo's
