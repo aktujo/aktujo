@@ -417,7 +417,8 @@ mod tests {
         let has = |name: &str| all.lines().any(|line| line == name);
         assert!(has("Rust's standard library") && has("pdf.js (in hayro)") && has("tokio"));
         assert_eq!(has("tract-core"), cfg!(any(feature = "ocr", feature = "server")));
-        assert_eq!(has("svelte"), aktujo_web::WEB_APP.get("index.html").is_some());
+        // Its font: only aktujo's own web app has it, while kernoid's pages in the server are made with Svelte, too.
+        assert_eq!(has("Space Mono"), aktujo_web::WEB_APP.get("index.html").is_some());
     }
 
     fn read(line: &str) -> Result<Command, u8> {

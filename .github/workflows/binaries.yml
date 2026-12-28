@@ -124,7 +124,7 @@ jobs:
             cp out/$edition/* LICENSE README.md "pack/$folder/"
             # Of what others made and is in it, the web app included.
             "out/$edition/$program" licenses > "pack/$folder/licenses.txt"
-            grep -qx svelte "pack/$folder/licenses.txt"
+            grep -qx "Space Mono" "pack/$folder/licenses.txt"
             if [ "${{ runner.os }}" = Windows ]; then
               (cd pack && 7z a -tzip "$folder.zip" "$folder" >/dev/null)
             else
