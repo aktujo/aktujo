@@ -240,6 +240,7 @@ mod tests {
         let sqlite = kernoid_db::sqlite::SqliteDb::open(folder.join("test.db")).await.unwrap();
         Db::from(sqlite.clone()).migrate(crate::tables::part()).await.unwrap();
         the_first_writes_nothing_more(Arc::new(sqlite)).await;
-        std::fs::remove_dir_all(&folder).unwrap();
+        // The renewals still have it open, and Windows removes no open file.
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }
