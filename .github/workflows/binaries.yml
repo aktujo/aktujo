@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # The program for each platform: `aktujo` (everything) and `aktujo-minimal` (without scanning, OCR and object stores –
-# decision 6 of RFC 0004), each with the licence and README – the platforms of falkOSS (starterpack, docs/practices.md):
+# decision 6 of RFC 0004), each with its licence, those of what others made, and README – the platforms of falkOSS (starterpack, docs/practices.md):
 # Linux on x86-64 and ARM64, macOS on Apple silicon (Intel is never built), Windows on x64 (ARM64 once the community
 # asks; then aktujo-minimal only for now: tract's assembly does not link with MSVC there). `editions` lets a target build
 # one of the two. Called by release.yml, or started by hand to try the builds without a release: it publishes nothing, the
@@ -110,7 +110,7 @@ jobs:
           if [ "$account" != runner ] && left=$(LC_ALL=C grep -rlawF "$account" out); then
             echo "::error::these name the account: $left"; exit 1
           fi
-      - name: Pack, with the licence and README
+      - name: Pack, with the licences and README
         run: |
           version="${GITHUB_REF_NAME#v}"
           [ "$GITHUB_REF_TYPE" = tag ] || version="$(git rev-parse --short HEAD)"
@@ -122,6 +122,9 @@ jobs:
             folder="$program-$version-${{ matrix.name }}"
             mkdir -p "pack/$folder"
             cp out/$edition/* LICENSE README.md "pack/$folder/"
+            # Of what others made and is in it, the web app included.
+            "out/$edition/$program" licenses > "pack/$folder/licenses.txt"
+            grep -qx svelte "pack/$folder/licenses.txt"
             if [ "${{ runner.os }}" = Windows ]; then
               (cd pack && 7z a -tzip "$folder.zip" "$folder" >/dev/null)
             else

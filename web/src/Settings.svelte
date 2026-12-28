@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { api, atServer, send, type Schemas } from "./lib/api";
+  import { api, at, atServer, send, type Schemas } from "./lib/api";
   import { choose, i18n, languages, t } from "./lib/i18n.svelte";
 
   let {
@@ -145,7 +145,7 @@
     busy = true;
     importNote = "";
     const query = importName.trim() ? `?name=${encodeURIComponent(importName.trim())}` : "";
-    // Fetch, not openapi-fetch: the body is the ZIP as it is.
+    // Fetch, not the typed client: the body is the ZIP as it is.
     const response = await send(`/api/v1/space-import${query}`, {
       method: "POST",
       headers: { "Content-Type": "application/zip" },
@@ -319,5 +319,6 @@
       <dt>{t("settings.ocr")}</dt>
       <dd>{status.ocr ? t("value.yes") : t("value.no")}</dd>
     </dl>
+    <p><a href={at("/licenses.txt")} target="_blank" rel="noopener">{t("settings.licenses")}</a></p>
   {/if}
 </article>

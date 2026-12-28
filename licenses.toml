@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The licences of what others made, for each program aktujo gives out: what it is built of, and the file its texts go to.
+# scripts/licenses.py – kernoid's, copied as it is – reads this and explains it; CI compares each file with `--check`.
+
+# The systems the programs are for (.github/workflows/binaries.yml).
+targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+# The licences of the repository's own crates; another one is an error.
+ours = ["AGPL-3.0-or-later", "MIT"]
+
+# The web app in both has a file of its own.
+[programs.aktujo]
+file = "crates/aktujo/licenses.txt"
+crates = [{ manifest = "Cargo.toml", package = "aktujo" }]
+works = ["kurbo", "pdfjs", "unicode"]
+head = """
+aktujo is free software under the GNU Affero General Public License, version 3 or later: https://github.com/aktujo/aktujo
+In it are the works of others below, each with its licence.
+"""
+
+[programs.minimal]
+file = "crates/aktujo/licenses-minimal.txt"
+crates = [{ manifest = "Cargo.toml", package = "aktujo", default-features = false }]
+works = ["kurbo", "pdfjs", "unicode"]
+head = """
+aktujo is free software under the GNU Affero General Public License, version 3 or later: https://github.com/aktujo/aktujo
+In aktujo-minimal are the works of others below, each with its licence.
+"""
+
+# Needs the build (`pnpm build` in web/), which takes the file along from public/.
+[programs.web-app]
+file = "web/public/licenses.txt"
+npm = [{ bundle = "crates/aktujo-web/web" }]
+works = ["space-mono", "vite"]
+head = """
+aktujo is free software under the GNU Affero General Public License, version 3 or later: https://github.com/aktujo/aktujo
+In its web app are the works of others below, each with its licence.
+"""
+
+# What is no crate and no package of npm, or is in a crate that does not bring its text.
+[works]
+kurbo = { name = "kurbo (in hayro)", file = "scripts/licenses/kurbo.txt" }
+pdfjs = { name = "pdf.js (in hayro)", file = "scripts/licenses/apache-2.0.txt", before = "Copyright 2012 Mozilla Foundation\n\nChanged: ported to Rust for hayro.\n\n" }
+space-mono = { name = "Space Mono", file = "web/public/fonts/OFL.txt" }
+unicode = { name = "Unicode's data (in kernoid's tables)", file = "scripts/licenses/unicode.txt" }
+# A few lines of its own in what it builds.
+vite = { name = "Vite", file = "scripts/licenses/vite.txt" }
+
+# Of crates that bring none, beside those of scripts/licenses/texts.toml: from their repository.
+[texts]
+nom-language = "scripts/licenses/nom.txt"

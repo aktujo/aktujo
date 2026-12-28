@@ -40,6 +40,7 @@ asks once: *More info → Run anyway*.
 aktujo serve                   # the archive in the browser, on http://127.0.0.1:8071
 aktujo serve --guests 0.0.0.0:8073   # and the pages of guest links, for people outside the space
 aktujo tui                     # the same archive in the terminal
+aktujo licenses                # the licences of what others made and is in the program
 aktujo --help                  # every command
 ```
 
@@ -104,7 +105,7 @@ An export is **not encrypted**: keep it as safe as the papers in it.
 
 ## Updating
 
-Before 1.0 the data folder may change without a way over. This version opens the folders of aktujo 0.6, and 0.6
+Before 1.0 the data folder may change without a way over. This version opens the folders of aktujo 0.6 and later, and 0.6
 opens its own. It does not open those of 0.5 and before: they are refused and left as they are. For them, start with a
 new folder (`--data <folder>`), and keep the old program for the old one.
 

@@ -15,6 +15,12 @@ use kernoid_runtime::{
     format_err,
 };
 
+/// The licences of what others made and is in the program (`scripts/licenses.py`); the web app brings its own.
+#[cfg(any(feature = "ocr", feature = "server"))]
+const LICENSES: &str = include_str!("../licenses.txt");
+#[cfg(not(any(feature = "ocr", feature = "server")))]
+const LICENSES: &str = include_str!("../licenses-minimal.txt");
+
 /// How often synchronised spaces are synchronised, besides after every change.
 const SYNC_EVERY: Duration = Duration::from_secs(60);
 /// How often the watched folders are looked at; a file is taken at the second look that finds it unchanged.
@@ -157,6 +163,13 @@ fn import(from: &std::path::Path, name: Option<&str>, data: &Data) -> Result<()>
     Ok(())
 }
 
+/// The licences of the program and of the web app in it.
+fn licenses() -> String {
+    // Without a build of web/ there is nothing of it in the program either.
+    let web = aktujo_web::WEB_APP.get("licenses.txt").and_then(|file| std::str::from_utf8(file.data()).ok());
+    web.map_or(LICENSES.to_owned(), |web| format!("{LICENSES}{}\n{web}", "-".repeat(80)))
+}
+
 /// Lists the templates of a catalog – read now.
 fn list_templates(source: &str) -> Result<()> {
     let catalog = aktujo_service::fetch_catalog(source)?;
@@ -238,6 +251,8 @@ kernoid_runtime::commands! {
             #[arg(long)]
             server: bool,
         },
+        /// Prints the licences of what others made and is in the program and its web app.
+        Licenses,
         /// Exports a space – or every space – in aktujo's own open form: the state of every document as JSON, every
         /// version as it was added, what was read, and the events as they are. Nothing in it is encrypted.
         Export {
@@ -380,6 +395,7 @@ fn main() -> Result<()> {
         }
         Command::Openapi { server: false } => println!("{}", aktujo_api::openapi()),
         Command::Openapi { server: true } => println!("{}", server::openapi()?),
+        Command::Licenses => kernoid_runtime::cli::print_text(&licenses()),
         Command::Export { space, to, zip, data } => export(space.as_deref(), &to, zip, &data)?,
         Command::Spaces { found, data } => spaces(found.as_deref(), &data)?,
         Command::Import { from, name, data } => import(&from, name.as_deref(), &data)?,
@@ -393,7 +409,16 @@ fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cli, Command};
+    use super::{Cli, Command, licenses};
+
+    #[test]
+    fn it_brings_the_licences_of_what_is_in_it() {
+        let all = licenses();
+        let has = |name: &str| all.lines().any(|line| line == name);
+        assert!(has("Rust's standard library") && has("pdf.js (in hayro)") && has("tokio"));
+        assert_eq!(has("tract-core"), cfg!(any(feature = "ocr", feature = "server")));
+        assert_eq!(has("svelte"), aktujo_web::WEB_APP.get("index.html").is_some());
+    }
 
     fn read(line: &str) -> Result<Command, u8> {
         kernoid_runtime::cli::read::<Cli>("aktujo", "0", line.split_whitespace(), |_| None)

@@ -81,6 +81,7 @@
   "settings.version": "Version",
   "settings.device": "Gerät",
   "settings.ocr": "Liest Seiten ohne Text (OCR)",
+  "settings.licenses": "Lizenzen der Teile von anderen",
   "theme": "Farbschema",
   "theme.auto": "Wie das System",
   "theme.light": "Hell",

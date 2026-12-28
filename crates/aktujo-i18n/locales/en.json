@@ -81,6 +81,7 @@
   "settings.version": "Version",
   "settings.device": "Device",
   "settings.ocr": "Reads pages without text (OCR)",
+  "settings.licenses": "Licences of what others made",
   "theme": "Colour scheme",
   "theme.auto": "Like the system",
   "theme.light": "Light",

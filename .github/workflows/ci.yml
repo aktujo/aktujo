@@ -97,6 +97,10 @@ jobs:
         run: |
           cargo tree --locked -p aktujo-service --all-features -e normal,build --prefix none --format '{p} {l}' | sort -u > service-licences.txt
           if grep -E 'GPL|MPL|EUPL|CDDL' service-licences.txt; then echo "::error::aktujo-service reaches a copyleft crate"; exit 1; fi
+      # After the build of the web app, whose source maps say what is in it.
+      - if: runner.os == 'Linux'
+        name: The licences the programs and the web app bring along are current
+        run: python3 scripts/licenses.py --check
       - name: aktujo and aktujo-minimal share the data folder
         run: |
           exe=""; [ "${{ runner.os }}" = Windows ] && exe=.exe
