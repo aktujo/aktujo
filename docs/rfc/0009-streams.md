@@ -108,7 +108,15 @@ The relay stores streams by identity and knows nothing else of them:
   as today.
 - **Following**: a device sends the identities of the streams it follows with its positions and gets what is new.
   Containers say when something in them changed (`changed {stream, position}`), so a device need not ask every
-  document of a large library each time.
+  document of a large library each time. OPEN: not built. With kernoid 0.12 a synchronisation asks for all streams, a
+  thousand in a request, and the relay looks each of them up; a relay that numbers what it took and names the streams
+  with news is a wish to kernoid.
+- **Nobody waits for it.** A workspace is shared by everybody a server answers. What is new is asked for while nobody
+  holds it; it is held to take that in, some 50 records at a time (`crates/aktujo-service/src/courier.rs`, with why nothing is lost). What somebody
+  writes meanwhile stays out of the answers, and what others wrote into the same document comes with the next
+  synchronisation. Who can no longer write is refused as soon as the change of their role came. OPEN: the
+  workspace is still held while something waits to be sent, and while the relay is asked once for each stream that is new to
+  a device.
 - **Originals** belong to a document stream and are fetched with its token – **on demand**, or all of a folder ahead of
   time ("available offline", as notenwart has it per ensemble).
 - **Purging** a document removes its stream at the relay, with its originals and branches.
@@ -218,5 +226,6 @@ Streams change sync, the relay and the store at once. They come with [0007](0007
 ## Open
 
 - **Following many streams**: the cost for a device following tens of thousands of documents, and whether containers'
-  `changed` hints are enough: to be measured.
+  `changed` hints are enough. Measured is up to 5,000 (`crates/aktujo-server/tests/size.rs`,
+  [a server for many people](../server.md#what-it-does-not-do-yet)).
 - **Group key chains and new generations** on large spaces: to be measured, before deciding on a tree within groups.

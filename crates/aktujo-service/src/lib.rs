@@ -36,7 +36,7 @@ use kernoid_spaces::{
     store::Store as EventStore,
     store::streams::{Parent, StreamBackend},
     streams::{PART, Streams},
-    transport::Transport,
+    transport::{Transport, default_transport},
 };
 use serde::{Deserialize, Serialize};
 
@@ -472,6 +472,8 @@ pub struct Workspace {
     seen: BTreeMap<(SpaceId, PersonId), (String, View)>,
     /// In a server: what goes between it and its relay, so that nobody waits for an original of somebody else.
     courier: Option<Arc<Courier>>,
+    /// The way to the relays; in a server the same courier.
+    wire: Arc<Courier>,
     /// Texts read from documents, at hand – in a server, whose relay has them.
     texts: Mutex<Texts>,
     /// The texts the search index waits for, which are to be fetched first.
@@ -507,8 +509,9 @@ impl Workspace {
             device.parse().map_err(|_| AppError::Folder(format!("{device:?} is not a device name")))?;
         let store = EventStore::in_memory()?;
         let blobs: Arc<dyn Blobs> = Arc::new(MemoryBlobs::new());
-        let streams = Streams::open(CRYPT_DOMAIN, device.clone(), Kept::from(store)).with_blobs(blobs.clone());
-        Self::on(streams, Some(blobs), None, device)
+        let wire = Arc::new(Courier::new(default_transport()));
+        let streams = Streams::with_transport(CRYPT_DOMAIN, device.clone(), Kept::from(store), wire.clone());
+        Self::on(streams.with_blobs(blobs.clone()), Some(blobs), wire, device)
     }
 
     /// The workspace in the data folder `folder`, made if it is not there: the database encrypted with SQLCipher,
@@ -563,8 +566,9 @@ impl Workspace {
         let store = EventStore::open_encrypted(&folder.join(DATABASE), &derived.database)?;
         // kernoid seals every original with its stream's key; the folder holds them as they are.
         let blobs: Arc<dyn Blobs> = Arc::new(FolderBlobs::open(&folder.join(ORIGINALS))?);
-        let streams = Streams::open(CRYPT_DOMAIN, info.device.clone(), Kept::from(store)).with_blobs(blobs.clone());
-        Self::on(streams, Some(blobs), None, info.device)
+        let wire = Arc::new(Courier::new(default_transport()));
+        let streams = Streams::with_transport(CRYPT_DOMAIN, info.device.clone(), Kept::from(store), wire.clone());
+        Self::on(streams.with_blobs(blobs.clone()), Some(blobs), wire, info.device)
     }
 
     /// The workspace of a server's node (`docs/rfc/0011-servers-and-accounts.md`): its spaces kept in `spaces`, their
@@ -580,15 +584,17 @@ impl Workspace {
         let kept = Kept::on_server(spaces)?;
         let courier = Arc::new(Courier::new(relay));
         let streams = Streams::with_transport(CRYPT_DOMAIN, device.clone(), kept, courier.clone()).as_server();
-        Self::on(streams, None, Some(courier), device)
+        Self::on(streams, None, courier, device)
     }
 
     fn on(
         streams: Streams<Kept>,
         blobs: Option<Arc<dyn Blobs>>,
-        courier: Option<Arc<Courier>>,
+        wire: Arc<Courier>,
         device: DeviceId,
     ) -> Result<Self, AppError> {
+        // Who keeps no originals asks the relay for them.
+        let courier = blobs.is_none().then(|| wire.clone());
         let mut workspace = Workspace {
             streams,
             blobs,
@@ -603,6 +609,7 @@ impl Workspace {
             acting: None,
             seen: BTreeMap::new(),
             courier,
+            wire,
             texts: Mutex::default(),
             wanted: BTreeMap::new(),
             waiting: BTreeMap::new(),
@@ -1640,7 +1647,13 @@ impl Workspace {
     /// Synchronises a space with its relay – first what waits here; how it went is kept for [`Workspace::spaces`].
     pub fn sync(&mut self, space: &SpaceId) -> Result<SyncReport, AppError> {
         self.view(space)?;
-        match self.streams.sync(space) {
+        let report = self.streams.sync(space);
+        self.note_sync(space, report)
+    }
+
+    /// Notes how a synchronisation went and takes in what came – also with one that failed, up to where it did.
+    fn note_sync(&mut self, space: &SpaceId, report: Result<SyncReport, SyncError>) -> Result<SyncReport, AppError> {
+        match report {
             Ok(report) => {
                 self.note_synced(space, None);
                 self.refresh(space)?;
@@ -1648,20 +1661,37 @@ impl Workspace {
             }
             Err(error) => {
                 self.note_synced(space, Some(error.to_string()));
+                if self.streams.store().has_changes(space) {
+                    self.refresh(space)?;
+                }
                 Err(error.into())
             }
         }
     }
 
+    /// The spaces that are kept at a relay.
+    pub(crate) fn spaces_at_a_relay(&self) -> Result<Vec<SpaceId>, AppError> {
+        let mut spaces = Vec::new();
+        for space in self.views.keys() {
+            if self.streams.relay(space)?.is_some() {
+                spaces.push(space.clone());
+            }
+        }
+        Ok(spaces)
+    }
+
+    /// Whether a space has something to bring to its relay, or has to try again, or did not hear from it yet.
+    pub(crate) fn has_to_synchronise(&self, space: &SpaceId) -> bool {
+        self.synced.get(space).is_none_or(|synced| synced.problem.is_some())
+            || self.streams.queued(space).is_ok_and(|queued| queued > 0)
+    }
+
     /// Synchronises every space kept at a relay, each on its own: one that fails does not stop the others.
     pub fn sync_all(&mut self) -> Result<BTreeMap<SpaceId, Result<SyncReport, AppError>>, AppError> {
         let mut reports = BTreeMap::new();
-        let spaces: Vec<SpaceId> = self.views.keys().cloned().collect();
-        for space in spaces {
-            if self.streams.relay(&space)?.is_some() {
-                let report = self.sync(&space);
-                reports.insert(space, report);
-            }
+        for space in self.spaces_at_a_relay()? {
+            let report = self.sync(&space);
+            reports.insert(space, report);
         }
         Ok(reports)
     }

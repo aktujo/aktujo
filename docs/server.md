@@ -286,9 +286,12 @@ main_key = "…"
 - **Many who write at once** wait for each other: an organisation does one thing at a time. A change to a document or a
   folder takes as long in a large space as in a small one: in `aktujo-service` alone, everything in memory, on a busy Mac with ten
   cores, some 6 ms for a title and 25 ms for a tiny file, with 50 documents in a space as with 2,000. A change of roles,
-  settings, kinds or persons goes through all of the space again: 110 ms with 2,000 documents. Over HTTP with PostgreSQL
-  that is not measured again yet; before, with 600 small files in a space, one person waited up to a quarter of a second
-  for an upload. Scans, OCR and tens of thousands of documents are not measured (OPEN).
+  settings, kinds or persons goes through all of the space again: 110 ms with 2,000 documents. Through the HTTP API with
+  PostgreSQL on the same Mac, one person alone, a new title takes some 25 ms and a tiny file 80 to 100 ms, with 100
+  documents in a space as with 5,000. Scans, OCR and tens of thousands of documents are not measured (OPEN).
+- **Once a minute** a server asks its relay what is new. Everybody else goes on meanwhile, but for moments: 0.1 s with
+  5,000 documents if nothing is new, up to 1.3 s after some 200 were added in that minute. For then kernoid's engine
+  reads again what it has of the space's own stream, which names each document (OPEN, a wish to kernoid).
 - **Many changes at once** (`POST …/changes`) are checked together and the space is folded once, but every one is still
   an event signed and brought to the relay on its own, while nobody else gets at the organisation: 60 documents took
   0.3 to 0.7 s in most rounds, against 0.35 to 1 s one by one (1,000 documents in the space, everything in memory, a

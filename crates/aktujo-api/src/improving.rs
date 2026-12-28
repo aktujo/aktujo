@@ -276,6 +276,5 @@ async fn combine(
     let written = work(move || aktujo_service::combined(&files, &improve)).await?;
     aktujo_service::add_combined_with(|| shared.lock(), &space, &documents, &name, &written)?;
     shared.wake();
-    shared.changed();
     document_view(&shared, &language, &space, &documents[0])
 }

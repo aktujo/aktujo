@@ -273,7 +273,8 @@ run_with(Path::new("server.toml"), program, |server| {
   ([above](#files-you-did-not-make)). Without it the server does not start.
 - **Routes.** A handler that takes a `Caller` answers whoever is signed in, over both ways of signing in; anyone else
   gets `401`. `caller.act(|workspace| …)` works in the workspace as that account sees it, and writes in its name;
-  afterwards wake `caller.organisation.syncer()`, and `worker()` for a new file. A handler without a `Caller` is open to all.
+  afterwards call `caller.organisation.syncer().written()`, and `worker().wake()` for a new file. `syncer().wake()` asks the
+  relay about every document: for changes to who is in a space, not after each change to a document. A handler without a `Caller` is open to all.
   `quick` has kernoid's bounds, 2 MiB and 30 seconds; `transfers` set their own. `/aktujo` is aktujo's, and kernoid has
   paths of its own (`/v1`, `/app`, `/login`, `/oauth` …): keep yours below one name. A path that is taken stops the
   program at its start.

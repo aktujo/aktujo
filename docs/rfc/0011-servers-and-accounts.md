@@ -232,8 +232,8 @@ What kernoid has is taken from it:
   not.
 - **The network outside the lock**: files and texts are fetched and brought while nobody holds the workspace
   (`aktujo_service::fetching`, `add_document_with`): kernoid's engine signs the requests while it is held, and they are sent
-  afterwards. Large snapshots – of locks and of links to a fixed state – are still brought with it held, and
-  synchronising holds it while the relay's database is asked.
+  afterwards. Large snapshots – of locks and of links to a fixed state – are still brought with it held.
+  Synchronising asks for news while nobody holds it ([0009](0009-streams.md), section 3).
 - **Memory**: files are taken into memory whole, up to 256 MiB each; how many people read scans at once is not limited
   by the server.
 - **The server's keys** in a key management service or hardware.

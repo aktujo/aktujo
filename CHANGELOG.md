@@ -8,6 +8,17 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Changed
+
+- **Large spaces: a change costs the same however many documents there are.** After each change the relay was asked about
+  every document of the space, and everybody else waited for it. Now what is written goes to the relay with the change, as
+  before, and nothing is asked after it. On a server with 5,000 documents in a space a new title takes 26 ms instead of
+  4.4 s, a new document 0.1 s instead of 5.3 s.
+- **What others wrote comes once a minute**, no longer with one's own changes as well. It is asked for while the
+  workspace is free, and taken in by steps, so that nobody waits for the relay.
+- `Syncer::written`, for programs on `aktujo-service` or `aktujo-server`: call it after a change to a document in place of
+  `Syncer::wake`, which asks about all documents.
+
 ### Fixed
 
 - `aktujo licenses` and `licenses.txt` name SQLCipher, LibTomCrypt and OpenSSL, too, which are in the program.

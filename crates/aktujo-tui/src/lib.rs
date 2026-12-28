@@ -468,7 +468,7 @@ impl App {
 
     fn changed(&self) {
         if let Some(syncer) = &self.syncer {
-            syncer.wake();
+            syncer.written();
         }
     }
 

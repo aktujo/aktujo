@@ -289,12 +289,12 @@ impl Shared {
         aktujo_service::fetching(|| self.lock(), look)
     }
 
-    /// Reads what was added and synchronises.
+    /// Reads what was added.
     fn wake(&self) {
         if let Some(worker) = &self.background.worker {
             worker.wake();
         }
-        self.changed();
+        self.written();
     }
 
     /// Looks at the watched folders now.
@@ -304,7 +304,14 @@ impl Shared {
         }
     }
 
-    /// Synchronises what changed.
+    /// After a change to documents or their kinds: brings to the relay what did not get there with it.
+    fn written(&self) {
+        if let Some(syncer) = &self.background.syncer {
+            syncer.written();
+        }
+    }
+
+    /// After a change to who is there and what they may: synchronises all.
     fn changed(&self) {
         if let Some(syncer) = &self.background.syncer {
             syncer.wake();
@@ -432,7 +439,7 @@ async fn rename_space(
     Json(new): Json<SpaceName>,
 ) -> Result<StatusCode, ApiError> {
     shared.lock().rename_space(&space(&id)?, &new.name)?;
-    shared.changed();
+    shared.written();
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -452,7 +459,7 @@ async fn add_kind(shared: Shared, Path(s): Path<String>, Json(new): Json<NewKind
     let space = space(&s)?;
     let mut workspace = shared.lock();
     let id = workspace.add_kind(&space, &new.name)?;
-    shared.changed();
+    shared.written();
     Ok(Json(workspace.kind(&space, &id)?.clone().into()))
 }
 
@@ -472,7 +479,7 @@ async fn define_kind(
     let mut workspace = shared.lock();
     workspace.kind(&space, &k)?;
     workspace.define_kind(&space, kind.into())?;
-    shared.changed();
+    shared.written();
     Ok(Json(workspace.kind(&space, &k)?.clone().into()))
 }
 
@@ -482,7 +489,7 @@ async fn define_kind(
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
 async fn remove_kind(shared: Shared, Path((s, k)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     shared.lock().remove_kind(&space(&s)?, &k)?;
-    shared.changed();
+    shared.written();
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -495,7 +502,7 @@ async fn remove_kind(shared: Shared, Path((s, k)): Path<(String, String)>) -> Re
     responses((status = 200, body = Imported), (status = 403, body = Problem), (status = 404, body = Problem), (status = 422, body = Problem)))]
 async fn import_kinds(shared: Shared, Path(s): Path<String>, bytes: Bytes) -> Answer<Imported> {
     let changed = shared.lock().import_file(&space(&s)?, &bytes)?;
-    shared.changed();
+    shared.written();
     Ok(Json(Imported { changed }))
 }
 
@@ -546,7 +553,6 @@ async fn import_space(
     let _ = std::fs::remove_file(&path);
     let imported = imported??;
     shared.wake();
-    shared.changed();
     Ok((StatusCode::CREATED, Json(imported.into())))
 }
 
@@ -710,7 +716,7 @@ async fn take_template(shared: Shared, Path(s): Path<String>, Json(choice): Json
         let plan = workspace.plan(&space, origin(&choice)?, &template)?;
         workspace.apply(&space, &plan, &choices)?
     };
-    shared.changed();
+    shared.written();
     Ok(Json(Imported { changed }))
 }
 
@@ -1031,7 +1037,7 @@ fn change(
 ) -> Answer<DocumentView> {
     let (space, id) = ids(&s, &d)?;
     command(&mut shared.lock(), &space, &id)?;
-    shared.changed();
+    shared.written();
     document_view(shared, language, &space, &id)
 }
 

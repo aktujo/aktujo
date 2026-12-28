@@ -60,6 +60,9 @@ struct Held {
     roster: Option<(Domain, Roster)>,
     streams: Option<BTreeMap<StreamId, StreamState>>,
     parents: BTreeMap<StreamId, Vec<Parent>>,
+    /// The keys and the last record of a stream, which a synchronisation asks for of every stream.
+    keys: BTreeMap<StreamId, BTreeMap<u32, StreamKey>>,
+    last: BTreeMap<StreamId, Option<(i64, Vec<u8>)>>,
 }
 
 impl Held {
@@ -168,6 +171,11 @@ impl Kept {
         self.changes().remove(space).unwrap_or_default()
     }
 
+    /// Whether something was written to a space since then.
+    pub(crate) fn has_changes(&self, space: &SpaceId) -> bool {
+        self.changes().contains_key(space)
+    }
+
     /// Notes that all of a space is to be folded again.
     pub(crate) fn note_all(&self, space: &SpaceId) {
         self.changes().entry(space.clone()).or_default().all = true;
@@ -243,15 +251,18 @@ impl StreamBackend for Kept {
         records: &[RosterRecord],
         due: bool,
     ) -> Result<(), StoreError> {
-        self.note_all(space);
         let added = self.spaces_mut().add_roster_records(domain, space, records, due);
+        // A synchronisation writes none if there is nothing new: then nothing is folded again.
+        if due || !records.is_empty() || added.is_err() {
+            self.note_all(space);
+        }
         if let Some(server) = &self.server {
             match &added {
                 Ok(()) => server.held(space, |held| {
-                    // A synchronisation writes none if there is nothing new.
                     held.follow(records);
-                    // With `due`, its streams changed as well.
-                    held.streams = None;
+                    if due {
+                        held.streams = None;
+                    }
                 }),
                 Err(_) => server.forget(space),
             }
@@ -264,10 +275,13 @@ impl StreamBackend for Kept {
     }
 
     fn add_stream(&self, space: &SpaceId, stream: &StreamId, inbox: bool) -> Result<bool, StoreError> {
-        self.note(space, stream);
         let added = self.spaces().add_stream(space, stream, inbox);
-        if let Some(server) = &self.server {
-            server.held(space, |held| held.streams = None);
+        // Every synchronisation adds the space stream and the person's, which are there.
+        if !matches!(added, Ok(false)) {
+            self.note(space, stream);
+            if let Some(server) = &self.server {
+                server.held(space, |held| held.streams = None);
+            }
         }
         added
     }
@@ -323,6 +337,8 @@ impl StreamBackend for Kept {
             server.held(space, |held| {
                 held.streams = None;
                 held.parents.remove(stream);
+                held.keys.remove(stream);
+                held.last.remove(stream);
             });
         }
         removed
@@ -335,11 +351,23 @@ impl StreamBackend for Kept {
         generation: u32,
         key: &StreamKey,
     ) -> Result<(), StoreError> {
-        self.spaces().put_stream_key(space, stream, generation, key)
+        let written = self.spaces().put_stream_key(space, stream, generation, key);
+        if let Some(server) = &self.server {
+            server.held(space, |held| held.keys.remove(stream));
+        }
+        written
     }
 
     fn stream_keys(&self, space: &SpaceId, stream: &StreamId) -> Result<BTreeMap<u32, StreamKey>, StoreError> {
-        self.spaces().stream_keys(space, stream)
+        let Some(server) = &self.server else { return self.beside.stream_keys(space, stream) };
+        server.held(space, |held| {
+            if let Some(keys) = held.keys.get(stream) {
+                return Ok(keys.clone());
+            }
+            let keys = server.store.stream_keys(space, stream)?;
+            held.keys.insert(stream.clone(), keys.clone());
+            Ok(keys)
+        })
     }
 
     fn add_parent(&self, space: &SpaceId, stream: &StreamId, parent: &Parent) -> Result<(), StoreError> {
@@ -382,7 +410,11 @@ impl StreamBackend for Kept {
         position: i64,
         canonical: &[u8],
     ) -> Result<(), StoreError> {
-        self.spaces().put_stream_record(space, stream, position, canonical)
+        let written = self.spaces().put_stream_record(space, stream, position, canonical);
+        if let Some(server) = &self.server {
+            server.held(space, |held| held.last.remove(stream));
+        }
+        written
     }
 
     fn stream_records(&self, space: &SpaceId, stream: &StreamId) -> Result<Vec<(i64, Vec<u8>)>, StoreError> {
@@ -390,7 +422,15 @@ impl StreamBackend for Kept {
     }
 
     fn last_stream_record(&self, space: &SpaceId, stream: &StreamId) -> Result<Option<(i64, Vec<u8>)>, StoreError> {
-        self.spaces().last_stream_record(space, stream)
+        let Some(server) = &self.server else { return self.beside.last_stream_record(space, stream) };
+        server.held(space, |held| {
+            if let Some(last) = held.last.get(stream) {
+                return Ok(last.clone());
+            }
+            let last = server.store.last_stream_record(space, stream)?;
+            held.last.insert(stream.clone(), last.clone());
+            Ok(last)
+        })
     }
 
     fn stream_events(&self, space: &SpaceId, stream: &StreamId) -> Result<Vec<Vec<u8>>, StoreError> {
@@ -467,6 +507,14 @@ mod tests {
                 assert_eq!(kept.stream(&space, stream).unwrap(), store.stream(&space, stream).unwrap());
                 assert_eq!(kept.has_stream(&space, stream).unwrap(), store.has_stream(&space, stream).unwrap());
                 assert_eq!(kept.parents(&space, stream).unwrap(), store.parents(&space, stream).unwrap());
+                let keys =
+                    |keys: BTreeMap<u32, StreamKey>| keys.into_iter().map(|(n, key)| (n, key.0)).collect::<Vec<_>>();
+                assert_eq!(
+                    keys(kept.stream_keys(&space, stream).unwrap()),
+                    keys(store.stream_keys(&space, stream).unwrap())
+                );
+                let last = kept.last_stream_record(&space, stream).unwrap();
+                assert_eq!(last, store.last_stream_record(&space, stream).unwrap());
             }
         };
         same(&kept);
@@ -489,6 +537,14 @@ mod tests {
         assert_eq!(kept.parents(&space, &one).unwrap(), std::slice::from_ref(&parent));
         kept.remove_parent(&space, &one, &parent).unwrap();
         same(&kept);
+        for generation in 0..2 {
+            kept.put_stream_key(&space, &one, generation, &StreamKey::generate()).unwrap();
+            same(&kept);
+        }
+        for (position, record) in [(1, b"one"), (3, b"two"), (2, b"new")] {
+            kept.put_stream_record(&space, &one, position, record).unwrap();
+            same(&kept);
+        }
         kept.add_parent(&space, &one, &parent).unwrap();
         kept.remove_stream(&space, &one).unwrap();
         same(&kept);

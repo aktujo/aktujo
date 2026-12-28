@@ -28,6 +28,8 @@ struct Way {
 struct State {
     shut: bool,
     refused: bool,
+    /// The relay is out of reach altogether.
+    left: bool,
     waiting: usize,
     fetched: usize,
 }
@@ -44,6 +46,10 @@ impl Way {
 
     fn refuse(&self, refused: bool) {
         self.state.lock().unwrap().refused = refused;
+    }
+
+    fn leave(&self, left: bool) {
+        self.state.lock().unwrap().left = left;
     }
 
     /// How many originals, or parts of them, were asked for since the last time.
@@ -68,6 +74,9 @@ impl Transport for Way {
         headers: &[(&str, &str)],
         body: Option<Vec<u8>>,
     ) -> Result<(u16, Vec<u8>), String> {
+        if self.state.lock().unwrap().left {
+            return Err("out of reach".into());
+        }
         if url.contains("/originals/") {
             let mut state = self.state.lock().unwrap();
             if state.refused {
@@ -304,4 +313,42 @@ fn a_server_that_starts_does_not_wait_for_texts() {
     drop(syncer);
     drop(workspace);
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_change_that_was_sent_is_not_followed_by_a_synchronisation() {
+    let server = server();
+    let one = server.add("one.pdf", b"%PDF one");
+    let syncer = Syncer::start(server.workspace.clone(), None, Duration::from_secs(3600));
+    let synced = || server.lock().spaces().unwrap()[0].synced.as_ref().map(|synced| synced.at);
+    let until = |done: &dyn Fn() -> bool| {
+        for _ in 0..400 {
+            if done() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        false
+    };
+    let before = synced();
+    assert!(until(&|| synced() != before), "the first round is there at once");
+    let at = synced();
+
+    server.lock().set_title(&server.space, &one, "changed").unwrap();
+    assert_eq!(server.lock().spaces().unwrap()[0].queued, 0, "it was sent with the change");
+    syncer.written();
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(synced(), at);
+
+    // What could not be sent is, once the relay is there again.
+    server.way.leave(true);
+    server.lock().set_title(&server.space, &one, "changed again").unwrap();
+    assert!(server.lock().spaces().unwrap()[0].queued > 0);
+    server.way.leave(false);
+    syncer.written();
+    assert!(until(&|| server.lock().spaces().unwrap()[0].queued == 0));
+    let at = synced();
+    thread::sleep(Duration::from_millis(5));
+    syncer.wake();
+    assert!(until(&|| synced() != at), "asked for all, it asks for all");
 }
