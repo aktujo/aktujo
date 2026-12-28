@@ -11,7 +11,7 @@ ours = ["AGPL-3.0-or-later", "MIT"]
 [programs.aktujo]
 file = "crates/aktujo/licenses.txt"
 crates = [{ manifest = "Cargo.toml", package = "aktujo" }]
-works = ["kurbo", "pdfjs", "unicode"]
+works = ["kurbo", "libtomcrypt", "openssl", "pdfjs", "sqlcipher", "unicode"]
 head = """
 aktujo is free software under the GNU Affero General Public License, version 3 or later: https://github.com/aktujo/aktujo
 In it are the works of others below, each with its licence.
@@ -20,7 +20,7 @@ In it are the works of others below, each with its licence.
 [programs.minimal]
 file = "crates/aktujo/licenses-minimal.txt"
 crates = [{ manifest = "Cargo.toml", package = "aktujo", default-features = false }]
-works = ["kurbo", "pdfjs", "unicode"]
+works = ["kurbo", "libtomcrypt", "openssl", "pdfjs", "sqlcipher", "unicode"]
 head = """
 aktujo is free software under the GNU Affero General Public License, version 3 or later: https://github.com/aktujo/aktujo
 In aktujo-minimal are the works of others below, each with its licence.
@@ -39,6 +39,10 @@ In its web app are the works of others below, each with its licence.
 # What is no crate and no package of npm, or is in a crate that does not bring its text.
 [works]
 kurbo = { name = "kurbo (in hayro)", file = "scripts/licenses/kurbo.txt" }
+# The sources of these come in crates that only the build needs (`openssl-src`, `sqlcipher-src`), which the script leaves out.
+libtomcrypt = { name = "LibTomCrypt (in SQLCipher)", file = "scripts/licenses/libtomcrypt.txt" }
+openssl = { name = "OpenSSL", file = "scripts/licenses/apache-2.0.txt", before = "Copyright The OpenSSL Project Authors. All Rights Reserved.\n\n" }
+sqlcipher = { name = "SQLCipher (with SQLite, which is in the public domain)", file = "scripts/licenses/sqlcipher.txt" }
 pdfjs = { name = "pdf.js (in hayro)", file = "scripts/licenses/apache-2.0.txt", before = "Copyright 2012 Mozilla Foundation\n\nChanged: ported to Rust for hayro.\n\n" }
 space-mono = { name = "Space Mono", file = "web/public/fonts/OFL.txt" }
 unicode = { name = "Unicode's data (in kernoid's tables)", file = "scripts/licenses/unicode.txt" }

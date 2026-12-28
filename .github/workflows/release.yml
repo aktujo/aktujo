@@ -201,7 +201,7 @@ jobs:
           packages=(*.tar.gz *.zip)
           sha256sum "${packages[@]}" > SHA256SUMS
           test "$(wc -l < SHA256SUMS)" -eq 8 || { echo "::error::8 packages expected:"; cat SHA256SUMS; exit 1; }
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "aktujo ${GITHUB_REF_NAME#v}" \
             --notes "aktujo ${GITHUB_REF_NAME#v} – the program as \`aktujo\` (everything) and \`aktujo-minimal\` (without scanning, OCR and object stores). Check a download against SHA256SUMS." \
             "${packages[@]}" SHA256SUMS

@@ -8,6 +8,10 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Fixed
+
+- `aktujo licenses` and `licenses.txt` name SQLCipher, LibTomCrypt and OpenSSL, too, which are in the program.
+
 ## [0.9.0] – 2026-12-28
 
 A file that takes too much memory or time no longer stops the program, a server that was replaced writes nothing more, and
