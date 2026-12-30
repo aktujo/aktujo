@@ -9,7 +9,7 @@ nav_order: 10
 State: draft. Builds on [0007](0007-erasure-and-locks.md) (revisions, locks), [0008](0008-visibility.md) (audiences,
 guest links) and [0009](0009-streams.md) (streams, persons, a server). Workflows – A approves, B signs – get a document
 of their own; this one says what a signature is, so that they can use it. The direction comes from the whitepaper
-(section 7) and the maintainer, who also settled the questions of the first draft on 2026-11-19.
+(0.3, section 7) and the maintainer, who also settled the questions of the first draft on 2026-11-19.
 
 ## Summary
 
@@ -25,7 +25,7 @@ stays end to end: to sign qualified, only a hash leaves the device, never the do
 
 ## Decided
 
-From the plan (whitepaper, section 7) and the maintainer:
+From the plan (whitepaper 0.3, section 7) and the maintainer:
 
 1. Signatures come in three steps – checking, then simple and advanced signatures, then qualified ones.
 2. Qualified signatures only through qualified trust service providers and the EU Digital Identity Wallet; aktujo is

@@ -8,7 +8,8 @@ aktujo – your documents, kept safe – end to end. A falkOSS project for the w
 document – capture (upload, scan, later the phone camera), improve (perspective, crop, black and white), read (text
 layer, OCR, e-invoices), label, version, keep, find, share, workflows (A approves, B signs) with an audit log, sign – on a **core** of libraries others build in (originals by hash on
 any storage, an event log with sync, end-to-end encryption, relay). It runs from one computer to Kubernetes
-(PostgreSQL, S3, an operator). The plan is in the whitepaper (`aktujo/whitepaper`).
+(PostgreSQL, S3, an operator). Why aktujo exists is in the whitepaper
+(`aktujo/whitepaper`), what is planned in `docs/roadmap.md`.
 
 - **Licences:** on kernoid's foundation (`kernoid-core`, `-blob`, `-codec`, `-crypt`, `-spaces`, `-search`, `-http`
   from crates.io, MIT – `docs/rfc/0012-on-kernoid.md`), the document crates

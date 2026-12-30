@@ -11,7 +11,7 @@ State: draft. Scope decided by the maintainer on 2026-11-05.
 ## Summary
 
 Version 0.1 of the program aktujo is the archive of **one person, on their devices**: capture, improve, read, label,
-version, keep and find documents – step 3 of the roadmap in the whitepaper – and, brought forward from step 4,
+version, keep and find documents – step 3 of the roadmap in the whitepaper of that time (0.3) – and, brought forward from step 4,
 **sync** between devices through a relay and **sharing** a space with other people (maintainer, 2026-11-05). It is
 built on what is there: the core (0001), documents (`aktujo_core::doc`) and `aktujo-extract` (0002) and
 `aktujo-rules` (0003). What the program has today – `aktujo-service`, the API, the web app and the terminal interface – is
