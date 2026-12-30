@@ -8,6 +8,10 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+## [0.11.0] – 2026-12-30
+
+On kernoid 0.13.2, and the server ends in order. A data folder stays as it is: replace the program and start it.
+
 Upgrading a server with accounts of its own (`[kernoid]`): stop the old one first, as always; its tables are updated at the
 start, and the way back is the backup. What changes in kernoid itself – SAML and SCIM above all – is in
 [its changelog](https://github.com/kernoid/kernoid/blob/main/CHANGELOG.md).
@@ -204,7 +208,8 @@ program that builds on the crates:**
 - For those who work on aktujo: the tests take their relay from `kernoid-relay`, feature `testing`; the crate
   `aktujo-test-relay` is gone, and `KERNOID_TEST_RELAY` replaces `AKTUJO_TEST_RELAY`.
 
-[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/aktujo/aktujo/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/aktujo/aktujo/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/aktujo/aktujo/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/aktujo/aktujo/compare/v0.7.0...v0.8.0
