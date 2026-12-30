@@ -68,6 +68,13 @@ impl Organisation {
         &self.syncer
     }
 
+    /// Ends the work in the background; what is being read is read to its end. On a thread that may block: it waits for
+    /// others, which wait for the database.
+    fn stop(&self) {
+        self.syncer.stop();
+        self.worker.stop();
+    }
+
     /// What the API works with, for nobody yet.
     pub(crate) fn api(&self) -> &Shared {
         &self.api
@@ -258,7 +265,8 @@ impl Organisations {
         self.db.remove(tables::organisations().at([name])).await?;
         let mut open = self.open.lock().await;
         let closed = open.as_mut().and_then(|open| open.remove(name));
-        tokio::task::spawn_blocking(move || drop((closed, organisation))).await?;
+        drop(closed);
+        tokio::task::spawn_blocking(move || organisation.stop()).await?;
         Ok(())
     }
 
@@ -315,8 +323,8 @@ impl Organisations {
     /// Ends the work in the background; what is being read is read to its end.
     pub(crate) async fn close(&self) -> Result<()> {
         let open = self.open.lock().await.take();
-        // Dropping them waits for their threads, which wait for the database: not on a worker of the runtime.
-        tokio::task::spawn_blocking(move || drop(open)).await?;
+        // Told to and not only dropped: an answer under way may still hold one.
+        tokio::task::spawn_blocking(move || open.iter().flat_map(BTreeMap::values).for_each(|one| one.stop())).await?;
         Ok(())
     }
 }

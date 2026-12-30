@@ -25,7 +25,7 @@ use std::{
 use kernoid_spaces::store::rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use crate::{AppError, NewFile, SpaceId, Worker, Workspace};
+use crate::{AppError, NewFile, SpaceId, Worker, Workspace, background::Threads};
 
 /// The setting with the watched folders of this device.
 const WATCHES: &str = "watch.folders";
@@ -368,13 +368,10 @@ fn move_away(folder: &Path, path: &str) -> std::io::Result<()> {
     fs::rename(folder.join(path), free)
 }
 
-/// Looking at the watched folders on a thread of its own: every `every` and whenever it is woken. It stops when
-/// dropped, after the look it is in.
+/// Looking at the watched folders on a thread of its own: every `every` and whenever it is woken. It stops when told to
+/// or dropped, after the look it is in. Dropped where a runtime of tokio runs, that is not waited for.
 #[derive(Debug)]
-pub struct Watcher {
-    wake: Option<mpsc::Sender<()>>,
-    thread: Option<thread::JoinHandle<()>>,
-}
+pub struct Watcher(Threads<()>);
 
 impl Watcher {
     /// Starts looking at the watched folders of `workspace`; `worker` is woken when a file was taken.
@@ -398,23 +395,17 @@ impl Watcher {
                 }
             })
             .expect("a thread starts");
-        Watcher { wake: Some(wake), thread: Some(thread) }
+        Watcher(Threads::new(wake, vec![thread]))
     }
 
     /// Looks now.
     pub fn wake(&self) {
-        if let Some(wake) = &self.wake {
-            let _ = wake.send(());
-        }
+        self.0.wake(());
     }
-}
 
-impl Drop for Watcher {
-    fn drop(&mut self) {
-        self.wake = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+    /// Ends it, and waits until the look it is in is over.
+    pub fn stop(&self) {
+        self.0.stop();
     }
 }
 

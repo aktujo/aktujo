@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{SpaceId, Worker, Workspace, courier::synchronise};
+use crate::{SpaceId, Worker, Workspace, background::Threads, courier::synchronise};
 
 /// What a round synchronises.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -27,13 +27,10 @@ enum Round {
     All,
 }
 
-/// Synchronising on a thread of its own: at once, then every `every` and whenever it is woken. It stops when dropped,
-/// after the synchronisation it is in.
+/// Synchronising on a thread of its own: at once, then every `every` and whenever it is woken. It stops when told
+/// to or dropped, after the synchronisation it is in. Dropped where a runtime of tokio runs, that is not waited for.
 #[derive(Debug)]
-pub struct Syncer {
-    wake: Option<mpsc::Sender<Round>>,
-    thread: Option<thread::JoinHandle<()>>,
-}
+pub struct Syncer(Threads<Round>);
 
 impl Syncer {
     /// Starts synchronising `workspace`; `worker` is woken when something arrived.
@@ -61,24 +58,23 @@ impl Syncer {
                 }
             })
             .expect("a thread starts");
-        Syncer { wake: Some(wake), thread: Some(thread) }
+        Syncer(Threads::new(wake, vec![thread]))
     }
 
     /// Synchronises every space now: something is new at the relay, or may be.
     pub fn wake(&self) {
-        self.ask(Round::All);
+        self.0.wake(Round::All);
     }
 
     /// After a change here: synchronises the spaces where something waits for the relay, and applies the rules. This
     /// costs next to nothing if all was sent, however many documents there are.
     pub fn written(&self) {
-        self.ask(Round::Waiting);
+        self.0.wake(Round::Waiting);
     }
 
-    fn ask(&self, round: Round) {
-        if let Some(wake) = &self.wake {
-            let _ = wake.send(round);
-        }
+    /// Ends it, and waits until the synchronisation it is in is over.
+    pub fn stop(&self) {
+        self.0.stop();
     }
 }
 
@@ -99,13 +95,4 @@ fn synchronise_all(workspace: &Mutex<Workspace>, round: Round) -> bool {
     let mut workspace = lock();
     let _ = workspace.apply_all_rules();
     received || !workspace.wanted.is_empty()
-}
-
-impl Drop for Syncer {
-    fn drop(&mut self) {
-        self.wake = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
 }

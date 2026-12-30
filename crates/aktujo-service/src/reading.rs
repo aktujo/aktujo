@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppError, DocumentId, Sha256Hash, SpaceId, StreamId, Workspace,
     apart::{Failed, Request, ask_until, works_apart},
+    background::Threads,
     courier, fetching,
 };
 
@@ -605,12 +606,12 @@ fn fetch_texts(workspace: &Mutex<Workspace>, missing: &mut BTreeSet<Sha256Hash>)
 }
 
 /// Reading on a thread of its own: it reads what waits when it starts and whenever it is woken – after adding, after
-/// a sync. What takes long is read on another, so that the others need not wait for it. It stops when dropped, where
-/// files are read apart in the middle of one, otherwise after it.
+/// a sync. What takes long is read on another, so that the others need not wait for it. It stops when told to or
+/// dropped, where files are read apart in the middle of one, otherwise after it. Dropped where a runtime of tokio runs,
+/// that is not waited for.
 #[derive(Debug)]
 pub struct Worker {
-    wake: Option<mpsc::Sender<()>>,
-    threads: Vec<thread::JoinHandle<()>>,
+    threads: Threads<()>,
     problem: Arc<Mutex<Option<String>>>,
     stop: Arc<AtomicBool>,
 }
@@ -655,14 +656,18 @@ impl Worker {
                 }
             })
             .expect("a thread starts");
-        Worker { wake: Some(wake), threads: vec![thread, long], problem, stop }
+        Worker { threads: Threads::new(wake, vec![thread, long]), problem, stop }
     }
 
     /// Reads what waits now.
     pub fn wake(&self) {
-        if let Some(wake) = &self.wake {
-            let _ = wake.send(());
-        }
+        self.threads.wake(());
+    }
+
+    /// Ends it, and waits until it has.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.threads.stop();
     }
 
     /// Why the last round of reading stopped, if it failed.
@@ -673,11 +678,8 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
+        // The threads are told to stop as they are dropped.
         self.stop.store(true, Ordering::Relaxed);
-        self.wake = None;
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
-        }
     }
 }
 

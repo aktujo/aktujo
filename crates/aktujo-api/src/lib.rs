@@ -211,6 +211,15 @@ pub struct Background {
     pub ocr: bool,
 }
 
+impl Background {
+    /// Ends all of it, and waits until it has.
+    pub fn stop(&self) {
+        self.watcher.iter().for_each(|watcher| watcher.stop());
+        self.syncer.iter().for_each(|syncer| syncer.stop());
+        self.worker.iter().for_each(|worker| worker.stop());
+    }
+}
+
 /// What a request works with, and for whom: an extension of each request.
 #[derive(Clone)]
 pub struct Shared {

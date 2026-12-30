@@ -8,10 +8,22 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Added
+
+- `Syncer::stop`, `Worker::stop` and `Watcher::stop` in `aktujo-service`, `Background::stop` in `aktujo-api`: end what runs in
+  the background and wait until it has.
+
+### Changed
+
+- `Syncer`, `Worker` and `Watcher`, dropped where a runtime of tokio runs, are only told to stop; whoever has to wait for them
+  calls `stop`. Dropped anywhere else they are waited for as before.
+
 ### Fixed
 
 - Whoever asked for something of an organisation in the moment it was deleted could get an error instead of the answer
   that it is not there.
+- A program built on `aktujo-server` could hang at its end: where its runtime ended while a connection still held an
+  organisation, the runtime waited for the thread that synchronises, and that thread for the runtime.
 
 ## [0.10.0] – 2026-12-28
 

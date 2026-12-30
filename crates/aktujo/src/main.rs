@@ -380,8 +380,8 @@ fn main() -> Result<()> {
             let (workspace, background) = data.open()?;
             let ready = |address: std::net::SocketAddr| println!("aktujo at http://{address} – Ctrl-C ends");
             let guest_pages = aktujo_api::guest_routes(workspace.clone());
-            let app = aktujo_web::around(aktujo_api::routes(workspace, background));
-            tokio::runtime::Runtime::new()?.block_on(async {
+            let app = aktujo_web::around(aktujo_api::routes(workspace, background.clone()));
+            let served = tokio::runtime::Runtime::new()?.block_on(async {
                 let api = aktujo_api::serve(app, port, ready);
                 match guests {
                     None => api.await,
@@ -391,7 +391,9 @@ fn main() -> Result<()> {
                         api.and(guests)
                     }
                 }
-            })?;
+            });
+            background.stop();
+            served?;
         }
         Command::Openapi { server: false } => println!("{}", aktujo_api::openapi()),
         Command::Openapi { server: true } => println!("{}", server::openapi()?),

@@ -48,6 +48,7 @@ use reading::Texts;
 mod access;
 mod acting;
 mod apart;
+mod background;
 mod catalog;
 mod changes;
 mod changing;
