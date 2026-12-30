@@ -8,6 +8,11 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Fixed
+
+- Whoever asked for something of an organisation in the moment it was deleted could get an error instead of the answer
+  that it is not there.
+
 ## [0.10.0] – 2026-12-28
 
 A change costs the same however many documents a space has, and a document can be added that nobody has to read. The data

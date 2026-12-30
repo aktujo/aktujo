@@ -230,8 +230,14 @@ async fn a_deleted_organisation_leaves_nothing() {
     let path = format!("/v1/instance/tenants/{tenant}");
     let (status, answer) = running.send("PATCH", &path, &token, json!({"active": false})).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
+    // Whoever asks for it meanwhile finds it or does not; nobody makes it again, and nobody gets an error.
+    let asking = {
+        let (organisations, name) = (organisations.clone(), tenant.to_string());
+        tokio::spawn(async move { while organisations.known(&name).await.unwrap().is_some() {} })
+    };
     let (status, answer) = running.send("DELETE", &format!("{path}?with_content=true"), &token, Value::Null).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    tokio::time::timeout(std::time::Duration::from_secs(30), asking).await.expect("it is gone in time").unwrap();
     let pool = running.server.kernoid().unwrap().state().db.clone();
     until("the organisation's erasure", async || organisations.known(&tenant.to_string()).await.unwrap().is_none())
         .await;

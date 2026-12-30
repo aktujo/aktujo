@@ -196,17 +196,30 @@ impl Organisations {
             return Ok(organisation.clone());
         }
         let founder = self.founder(name).await?;
+        self.open_in(open, name, founder).await
+    }
+
+    /// The organisation of a tenant, if it has been here. One that is being removed is not made again.
+    pub async fn known(&self, name: &str) -> Result<Option<Arc<Organisation>>> {
+        let mut open = self.open.lock().await;
+        let Some(open) = open.as_mut() else { return Err(ServerError::Node("the server is stopping".into())) };
+        let Some(founder) = self.founded(name).await? else { return Ok(None) };
+        if let Some(organisation) = open.get(name) {
+            return Ok(Some(organisation.clone()));
+        }
+        self.open_in(open, name, founder).await.map(Some)
+    }
+
+    /// Opens an organisation and keeps it among those that are open.
+    async fn open_in(
+        &self,
+        open: &mut BTreeMap<String, Arc<Organisation>>,
+        name: &str,
+        founder: Founder,
+    ) -> Result<Arc<Organisation>> {
         let organisation = Arc::new(self.open(name, founder).await?);
         open.insert(name.to_owned(), organisation.clone());
         Ok(organisation)
-    }
-
-    /// The organisation of a tenant, if it has been here.
-    pub async fn known(&self, name: &str) -> Result<Option<Arc<Organisation>>> {
-        if self.db.get(tables::organisations().at([name])).await?.is_none() {
-            return Ok(None);
-        }
-        self.get(name).await.map(Some)
     }
 
     /// The organisation whose guest links are answered below `tenant`: it has been here, and is not deactivated.
@@ -220,7 +233,7 @@ impl Organisations {
         {
             return Ok(None);
         }
-        self.get(&row.get::<String>("organisation")?).await.map(Some)
+        self.known(&row.get::<String>("organisation")?).await
     }
 
     /// Whether an account founds the spaces of its organisation.
@@ -252,8 +265,8 @@ impl Organisations {
     /// Who founds an organisation's spaces at the relay: a service account, since a space goes with the account of its
     /// founder.
     async fn founder(&self, name: &str) -> Result<Founder> {
-        if let Some(row) = self.db.get(tables::organisations().at([name])).await? {
-            return Ok(Founder { tenant: row.get("tenant")?, account: row.get("founder")? });
+        if let Some(founder) = self.founded(name).await? {
+            return Ok(founder);
         }
         let (tenant, account) = match &self.ground {
             Ground::Kernoid(_, identity, _) => {
@@ -266,6 +279,12 @@ impl Organisations {
         let row = Object::new().set("organisation", name).set("tenant", tenant).set("founder", account);
         self.db.insert(tables::organisations(), row).await?;
         Ok(Founder { tenant, account })
+    }
+
+    /// The founder of an organisation that has been here.
+    async fn founded(&self, name: &str) -> Result<Option<Founder>> {
+        let Some(row) = self.db.get(tables::organisations().at([name])).await? else { return Ok(None) };
+        Ok(Some(Founder { tenant: row.get("tenant")?, account: row.get("founder")? }))
     }
 
     async fn open(&self, name: &str, founder: Founder) -> Result<Organisation> {
