@@ -27,7 +27,7 @@
 //! stream goes as soon as something is written into it, or the engine would miss there what was written after the
 //! relay was asked, and say that the relay lost it.
 //!
-//! This rests on the engine of kernoid 0.12 keeping nothing but positions of what it read. One that notes that it has read
+//! This rests on the engine of kernoid 0.13 keeping nothing but positions of what it read. One that notes that it has read
 //! *everything* up to a place must not be told nothing: with it, [`News::follow`] goes.
 
 use std::{

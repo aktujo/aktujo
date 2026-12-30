@@ -250,7 +250,7 @@ everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cann
 **From 0.8 to 0.9**, with `[kernoid]`, end once the logins that programs on people's devices hold, kernoid's own apps
 included: up to 0.8 a program on the device could get such a login without the person's word, and the update leaves
 those that are there. The browser's sessions stay. It takes the command line of
-[kernoid](https://kernoid.dev/cli/) 0.12, and its configuration: what is below `[kernoid]`, one level up, with the schema
+[kernoid](https://kernoid.dev/cli/) 0.13, and its configuration: what is below `[kernoid]`, one level up, with the schema
 of the tables:
 
 ```sh

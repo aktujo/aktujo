@@ -8,6 +8,10 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+Upgrading a server with accounts of its own (`[kernoid]`): stop the old one first, as always; its tables are updated at the
+start, and the way back is the backup. What changes in kernoid itself – SAML and SCIM above all – is in
+[its changelog](https://github.com/kernoid/kernoid/blob/main/CHANGELOG.md).
+
 ### Added
 
 - `Syncer::stop`, `Worker::stop` and `Watcher::stop` in `aktujo-service`, `Background::stop` in `aktujo-api`: end what runs in
@@ -15,6 +19,7 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ### Changed
 
+- aktujo builds on kernoid 0.13.2.
 - `Syncer`, `Worker` and `Watcher`, dropped where a runtime of tokio runs, are only told to stop; whoever has to wait for them
   calls `stop`. Dropped anywhere else they are waited for as before.
 
