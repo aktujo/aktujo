@@ -572,7 +572,6 @@ mod tests {
         sync::{OnceLock, Weak},
     };
 
-    use aktujo_core::CRYPT_DOMAIN;
     use kernoid_crypt::stream::Permission;
     use kernoid_spaces::{store::Store, transport::default_transport};
 
@@ -683,7 +682,7 @@ mod tests {
 
     /// Two servers of one space with documents shown to all in it; `way` is the second's.
     fn two(store: Store, another_person: bool) -> Two {
-        let relay = kernoid_relay::testing::start(CRYPT_DOMAIN.scheme);
+        let relay = crate::test_relay();
         let (first, _) = server("first", Store::in_memory().unwrap());
         let (second, way) = server("second", store);
         let space = held(&first).found_at("Papers", &relay).unwrap();

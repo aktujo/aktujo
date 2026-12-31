@@ -558,7 +558,7 @@ pub(crate) mod tests {
 
     /// A server with a space of an admin, Ada, and a user, Bob.
     pub(crate) fn server() -> (Workspace, SpaceId, PersonId, PersonId) {
-        let relay = kernoid_relay::testing::start(crate::CRYPT_DOMAIN.scheme);
+        let relay = crate::test_relay();
         let store = Box::new(Store::in_memory().unwrap());
         let mut server = Workspace::on_server(store, default_transport(), "server").unwrap();
         let space = server.found_at("School", &relay).unwrap();

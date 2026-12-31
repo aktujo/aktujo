@@ -1704,6 +1704,14 @@ impl Workspace {
     }
 }
 
+/// A relay for a test. It opens a database of its own, maybe while another test opens the first encrypted archive of the
+/// process: SQLite is started before it.
+#[cfg(test)]
+pub(crate) fn test_relay() -> String {
+    kernoid_spaces::store::start_sqlite().unwrap();
+    kernoid_relay::testing::start(CRYPT_DOMAIN.scheme)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::PathBuf;

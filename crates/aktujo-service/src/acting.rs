@@ -541,7 +541,7 @@ mod tests {
         let way = Arc::new(Refusing(default_transport(), AtomicUsize::new(usize::MAX)));
         let store = Box::new(Store::in_memory().unwrap());
         let mut w = Workspace::on_server(store, way.clone(), "server").unwrap();
-        let space = w.found_at("School", &kernoid_relay::testing::start(crate::CRYPT_DOMAIN.scheme)).unwrap();
+        let space = w.found_at("School", &crate::test_relay()).unwrap();
         let ada = w.add_person(&space, "Ada", ADMIN).unwrap();
         let before = there(&w, &space);
         way.1.store(3, Ordering::SeqCst);

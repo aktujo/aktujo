@@ -27,24 +27,24 @@ aktujo-web = { path = "crates/aktujo-web", version = "0.11.0" }
 aktujo-i18n = { path = "crates/aktujo-i18n", version = "0.11.0" }
 aktujo-server = { path = "crates/aktujo-server", version = "0.11.0" }
 # kernoid's foundation (docs/rfc/0012-on-kernoid.md): releases of the same maintainer, like the models.
-kernoid-accounts = "0.13.2"
-kernoid-auth = { version = "0.13.2", default-features = false }
-kernoid-core = "0.13.2"
-kernoid-db = "0.13.2"
-kernoid-platform = { version = "0.13.2", default-features = false }
-kernoid-relay = { version = "0.13.2", default-features = false }
-kernoid-runtime = "0.13.2"
-kernoid-blob = "0.13.2"
-kernoid-codec = "0.13.2"
-kernoid-config = "0.13.2"
-kernoid-crypt = "0.13.2"
-kernoid-embed = "0.13.2"
-kernoid-http = "0.13.2"
-kernoid-markup = "0.13.2"
-kernoid-search = "0.13.2"
-kernoid-server = { version = "0.13.2", default-features = false }
-kernoid-spaces = { version = "0.13.2", default-features = false }
-kernoid-store = "0.13.2"
+kernoid-accounts = "0.13.3"
+kernoid-auth = { version = "0.13.3", default-features = false }
+kernoid-core = "0.13.3"
+kernoid-db = "0.13.3"
+kernoid-platform = { version = "0.13.3", default-features = false }
+kernoid-relay = { version = "0.13.3", default-features = false }
+kernoid-runtime = "0.13.3"
+kernoid-blob = "0.13.3"
+kernoid-codec = "0.13.3"
+kernoid-config = "0.13.3"
+kernoid-crypt = "0.13.3"
+kernoid-embed = "0.13.3"
+kernoid-http = "0.13.3"
+kernoid-markup = "0.13.3"
+kernoid-search = "0.13.3"
+kernoid-server = { version = "0.13.3", default-features = false }
+kernoid-spaces = { version = "0.13.3", default-features = false }
+kernoid-store = "0.13.3"
 # The OCR models, from aktujo/models – a version of their own.
 aktujo-extract-det = "1.0.0"
 aktujo-extract-latin = "1.0.0"
@@ -59,7 +59,7 @@ ratatui = "0.30.2"
 rustix = { version = "1.1.6", features = ["process"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
-sha2 = "0.11.1"
+sha2 = "0.11.0"
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 thiserror = "2.0.21"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "io-util"] }
