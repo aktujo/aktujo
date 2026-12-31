@@ -248,7 +248,7 @@ The server then starts, which takes up to two minutes: it waits for the one the 
 The test in virtual machines – a kernoid, the server and a browser: signing in, a scan that is read, a backup, a loss and
 the way back – is `nix build .#checks.<system>.nixos`, on Linux with KVM or on a Mac with a Linux builder.
 
-**OPEN:** the program on x86-64, which is only evaluated so far; the test in CI; accounts of the server's own (`[kernoid]`),
+**OPEN:** the tests in CI; accounts of the server's own (`[kernoid]`),
 which the module does not have.
 
 ### On uflosc

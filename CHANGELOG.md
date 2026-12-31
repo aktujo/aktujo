@@ -14,7 +14,8 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   restic, the key to a place of its own, and `aktujo-restore` for the way back
   ([how to](https://aktujo.dev/server.html#on-nixos)).
 - **aktujo as a virtual machine of uflosc**: `lib.machine` of the flake makes the image and the system for updates
-  ([how to](https://aktujo.dev/server.html#on-uflosc)). Tried on ARM64, not yet under uflosc (OPEN).
+  ([how to](https://aktujo.dev/server.html#on-uflosc)). Tested on x86-64 with uflosc 0.2.0, which is also the first time the
+  program for NixOS ran there.
 
 ## [0.11.1] – 2026-12-31
 
