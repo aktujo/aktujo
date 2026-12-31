@@ -8,6 +8,14 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Added
+
+- **Backups on NixOS** (`services.aktujo.backup`): every night, while the server runs, encrypted to another machine with
+  restic, the key to a place of its own, and `aktujo-restore` for the way back
+  ([how to](https://aktujo.dev/server.html#on-nixos)).
+- **aktujo as a virtual machine of uflosc**: `lib.machine` of the flake makes the image and the system for updates
+  ([how to](https://aktujo.dev/server.html#on-uflosc)). Tried on ARM64, not yet under uflosc (OPEN).
+
 ## [0.11.1] – 2026-12-31
 
 A module for NixOS, and kernoid 0.13.3. A data folder stays as it is: replace the program and start it.

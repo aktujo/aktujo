@@ -6,27 +6,8 @@
 { lib, ... }:
 
 let
-  # The certificates of a private authority, which all machines trust.
-  certificates =
-    pkgs:
-    pkgs.runCommand "certificates" { nativeBuildInputs = [ pkgs.minica ]; } ''
-      mkdir $out && cd $out
-      for name in login docs; do
-        minica --ca-cert ca.pem --ca-key ca.key --domains $name.example.org
-      done
-      chmod -R a+rX .
-    '';
-
-  proxy = pkgs: name: port: {
-    services.caddy = {
-      enable = true;
-      virtualHosts."https://${name}".extraConfig = ''
-        tls ${certificates pkgs}/${name}/cert.pem ${certificates pkgs}/${name}/key.pem
-        reverse_proxy 127.0.0.1:${toString port}
-      '';
-    };
-    networking.firewall.allowedTCPPorts = [ 443 ];
-  };
+  shared = import ./test-lib.nix { inherit lib; };
+  inherit (shared) certificates proxy;
 in
 {
   name = "aktujo";
@@ -41,31 +22,7 @@ in
       );
     };
 
-  nodes.login =
-    { pkgs, ... }:
-    {
-      imports = [ (proxy pkgs "login.example.org" 8080) ];
-      virtualisation.memorySize = 2048;
-      # For this test only.
-      environment.etc."kernoid/secrets.env" = {
-        mode = "0400";
-        text = "KERNOID__ENCRYPTION__MAIN_KEY=000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n";
-      };
-      services.kernoid = {
-        enable = true;
-        environmentFiles = [ "/etc/kernoid/secrets.env" ];
-        bootstrap = {
-          host = "login.example.org";
-          domain = "example.org";
-          administrator = "ada@example.org";
-        };
-        settings = {
-          blob.kind = "folder";
-          # The machines' addresses are private ones, which kernoid does not reach otherwise.
-          outbound.allow_private_networks = true;
-        };
-      };
-    };
+  nodes.login = shared.login;
 
   nodes.docs =
     { pkgs, ... }:
@@ -86,22 +43,19 @@ in
         };
         # Only here: kernoid has a private address.
         settings.provider.allow_private = true;
+        backup = {
+          enable = true;
+          keep = 2;
+          elsewhere.repository = "rest:http://desk:8000/aktujo";
+          elsewhere.passwordFile = "/run/secrets/restic";
+          key.repository = "rest:http://desk:8000/key";
+          key.passwordFile = "/run/secrets/restic-key";
+        };
       };
       # Started once the application is registered, whose id is not known before.
       systemd.services.aktujo = {
         wantedBy = lib.mkForce [ ];
         serviceConfig.EnvironmentFile = "/run/client-id";
-      };
-
-      # As in docs/server.md.
-      services.restic.backups.aktujo = {
-        repository = "/var/backup/aktujo";
-        passwordFile = "/run/secrets/restic";
-        initialize = true;
-        paths = [ "/var/lib/aktujo" ];
-        backupPrepareCommand = "systemctl stop aktujo";
-        backupCleanupCommand = "systemctl start aktujo";
-        timerConfig = null;
       };
 
       # The new machine after a loss; machines of tests cannot change to another configuration otherwise.
@@ -113,6 +67,14 @@ in
     { pkgs, ... }:
     {
       virtualisation.memorySize = 2048;
+      # Where the backups are copied to.
+      services.restic.server = {
+        enable = true;
+        appendOnly = true;
+        listenAddress = "8000";
+        extraFlags = [ "--no-auth" ];
+      };
+      networking.firewall.allowedTCPPorts = [ 8000 ];
       programs.firefox = {
         enable = true;
         policies.Certificates.Install = [ "${certificates pkgs}/ca.pem" ];
@@ -124,59 +86,7 @@ in
               -pointsize 56 -annotate +100+250 'The lease of the lighthouse' $out
           '';
       environment.systemPackages = [
-        # Signs in as Ada and prints the cookies.
-        (pkgs.writers.writePython3Bin "sign-in"
-          {
-            libraries = [ pkgs.python3Packages.selenium ];
-            flakeIgnore = [ "E501" ];
-          }
-          ''
-            import sys
-            from selenium import webdriver
-            from selenium.common.exceptions import StaleElementReferenceException
-            from selenium.webdriver.common.by import By
-            from selenium.webdriver.firefox.options import Options
-            from selenium.webdriver.firefox.service import Service
-            from selenium.webdriver.support.ui import WebDriverWait
-
-            options = Options()
-            options.add_argument("--headless")
-            options.binary_location = "/run/current-system/sw/bin/firefox"
-            browser = webdriver.Firefox(options=options, service=Service("${lib.getExe pkgs.geckodriver}"))
-
-
-            def until(what, condition):
-                print(what, file=sys.stderr)
-                WebDriverWait(browser, 60, ignored_exceptions=[StaleElementReferenceException]).until(lambda _: condition(), what)
-
-
-            def use(css, action):
-                """Waits for an element and clicks or fills it."""
-                def used():
-                    found = [e for e in browser.find_elements(By.CSS_SELECTOR, css) if e.is_displayed() and e.is_enabled()]
-                    if found:
-                        action(found[0])
-                    return bool(found)
-                until(css, used)
-
-
-            try:
-                # The web app sends whoever is not signed in to kernoid.
-                browser.get("https://docs.example.org/")
-                use("input[name=address]", lambda e: e.send_keys("ada@example.org"))
-                assert browser.current_url.startswith("https://login.example.org/"), browser.current_url
-                use("button[type=submit]", lambda e: e.click())
-                use("input[name=password]", lambda e: e.send_keys("correct horse battery staple"))
-                use("button[type=submit]", lambda e: e.click())
-                until("back at aktujo", lambda: browser.current_url.startswith("https://docs.example.org/"))
-                print("; ".join(f"{c['name']}={c['value']}" for c in browser.get_cookies()))
-            except Exception:
-                print(browser.current_url, browser.find_element(By.TAG_NAME, "body").text, file=sys.stderr)
-                raise
-            finally:
-                browser.quit()
-          ''
-        )
+        (shared.signIn pkgs)
       ];
     };
 
@@ -195,15 +105,7 @@ in
     desk.wait_until_succeeds("curl -sSf https://login.example.org/.well-known/openid-configuration")
 
 
-    def kernoid(command, given=""):
-        return login.succeed(f"printf %s '{given}' | kernoid-admin {command}")
-
-
-    def id_in(text):
-        found = re.search(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", text)
-        assert found, text
-        return found.group()
-
+    ${shared.python}
 
     def give(path, text):
         """A file with a secret, for root alone."""
@@ -225,6 +127,11 @@ in
         return desk.succeed(f"curl -sSf -b '{cookies}' https://docs.example.org/aktujo/api/v1{path}")
 
 
+    def big_there():
+        path = f"{space}/documents/{big}/versions/1/file"
+        desk.succeed(f"curl -sSf -o back.bin -b '{cookies}' https://docs.example.org/aktujo/api/v1{path} && cmp big.bin back.bin")
+
+
     def text_of(document):
         """What was read of a scan, once it was."""
         path = f"https://docs.example.org/aktujo/api/v1{space}/documents/{document}"
@@ -234,18 +141,11 @@ in
 
 
     with subtest("aktujo is registered at kernoid as docs/server.md says"):
-        login.wait_until_succeeds("test -s /var/lib/kernoid/bootstrap")
-        tenant = id_in(kernoid(f"tenant list {id_in(kernoid('instance list'))}"))
-        ada = id_in(next(l for l in kernoid(f"account list {tenant}").splitlines() if "ada@example.org" in l))
-        kernoid(f"account password {ada}", "correct horse battery staple")
-        project = id_in(kernoid(f"project add {tenant} --name aktujo"))
-        app = id_in(kernoid(
-            f"app add {project} --name aktujo --secret-stdin --redirect-uri https://docs.example.org/auth/callback", SECRET
-        ))
-        kernoid(f"app set-options {app} --backchannel-logout-uri https://docs.example.org/auth/backchannel-logout")
+        app, ada = registered(SECRET)
         give("/run/client-id", f"AKTUJO__PROVIDER__CLIENT_ID={app}")
         give("/run/secrets/aktujo-oidc", SECRET)
-        give("/run/secrets/restic", "for this test only")
+        give("/run/secrets/restic", "for the documents")
+        give("/run/secrets/restic-key", "for the key")
         docs.succeed("systemctl start aktujo")
         docs.wait_for_open_port(8074)
 
@@ -263,6 +163,9 @@ in
         scan = add("scan.png", "image/png", "@/etc/scan.png")
         assert content_of(note) == "A note of Ada"
         assert "lighthouse" in text_of(scan)
+        # Only what is larger than 64 KiB is a file beside the database.
+        desk.succeed("head -c 1000000 /dev/urandom > big.bin")
+        big = add("big.bin", "application/octet-stream", "@big.bin")
 
     with subtest("a process that takes all of the memory is ended, and not the server"):
         server = docs.succeed("systemctl show -P MainPID aktujo")
@@ -281,21 +184,43 @@ in
         docs.wait_for_open_port(8074)
         assert content_of(note) == "A note of Ada"
 
-    with subtest("a backup, and the server runs again after it"):
-        docs.succeed("systemctl start restic-backups-aktujo.service")
-        docs.wait_for_open_port(8074)
+    with subtest("a backup while the server runs: whole, without room for the originals, and elsewhere unreadable"):
+        server = docs.succeed("systemctl show -P MainPID aktujo")
+        for times in (1, 2, 3):
+            docs.succeed("sleep 1; systemctl start aktujo-backup")
+            for repository in ("aktujo", "key"):
+                desk.wait_until_succeeds(f"test $(ls /var/lib/restic/{repository}/snapshots | wc -l) = {times}", timeout=60)
+            for unit in ("restic-backups-aktujo", "restic-backups-aktujo-key"):
+                docs.wait_until_succeeds(f"systemctl show -P ActiveState {unit} | grep -x inactive", timeout=60)
+                docs.succeed(f"systemctl show -P Result {unit} | grep -x success")
+        assert docs.succeed("systemctl show -P MainPID aktujo") == server
+        assert docs.succeed("ls /var/backup/aktujo | wc -l").strip() == "2"
+        assert docs.succeed("stat -c '%U %a' /var/backup/aktujo").strip() == "aktujo 700"
+        docs.succeed("find /var/backup/aktujo/latest/originals -type f | grep .")
+        docs.fail("find /var/backup/aktujo/latest/originals -type f -links 1 | grep .")
         key = docs.succeed(f"cat {KEY}").strip()
+        desk.fail(f"grep -rE '{key}|aktujo.db' /var/lib/restic")
+        docs.fail("restic-aktujo ls latest | grep key")
 
     with subtest("everything is lost, and comes back with the key from a file"):
-        docs.succeed("systemctl stop aktujo && rm -r /var/lib/aktujo /var/lib/aktujo-key")
-        give("/run/secrets/aktujo-key", key)
+        docs.succeed("systemctl stop aktujo && rm -r /var/lib/aktujo /var/lib/aktujo-key /var/backup/aktujo/*")
+        docs.succeed("restic-aktujo restore latest --target /var/tmp/back")
+        said = docs.fail("aktujo-restore --yes /var/tmp/back/var/backup/aktujo/latest 2>&1")
+        assert "without the key" in said, said
+        docs.succeed("restic-aktujo-key restore latest --target /")
+        assert docs.succeed(f"cat {KEY}").strip() == key
+        docs.succeed("aktujo-restore --yes /var/tmp/back/var/backup/aktujo/latest >&2 && rm -r /var/tmp/back")
+        docs.wait_for_open_port(8074)
+        assert content_of(note) == "A note of Ada"
+        assert "lighthouse" in text_of(scan)
+        big_there()
+        docs.succeed(f"mv {KEY} /run/secrets/aktujo-key && rm -r /var/lib/aktujo-key")
         docs.succeed("/run/booted-system/specialisation/again/bin/switch-to-configuration test")
-        docs.succeed("systemctl stop aktujo && restic-aktujo restore latest --target /")
-        docs.succeed("systemctl start aktujo")
         docs.wait_for_open_port(8074)
         docs.fail(f"test -e {KEY}")
         assert content_of(note) == "A note of Ada"
         assert "lighthouse" in text_of(scan)
+        big_there()
 
     with subtest("kernoid ends the session, and aktujo's ends with it"):
         kernoid(f"account password {ada}", "another horse battery staple")

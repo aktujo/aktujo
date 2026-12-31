@@ -33,6 +33,8 @@ let
   '';
 in
 {
+  imports = [ ./backup.nix ];
+
   options.services.aktujo = {
     enable = mkEnableOption "aktujo, a server for documents";
 

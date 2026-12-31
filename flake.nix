@@ -18,6 +18,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.rust-overlay.follows = "rust-overlay";
     };
+    # For a virtual machine on its hypervisor (`lib.machine`) and the test of that: its files alone.
+    uflosc = {
+      url = "https://github.com/uflosc/uflosc/archive/refs/tags/v0.1.0.tar.gz";
+      flake = false;
+    };
   };
 
   outputs =
@@ -26,6 +31,7 @@
       nixpkgs,
       rust-overlay,
       kernoid,
+      uflosc,
     }:
     let
       inherit (nixpkgs) lib;
@@ -62,19 +68,51 @@
           services.aktujo.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.aktujo;
         };
 
-      # On a Mac the machines run there too; a Linux builder has to build them.
-      checks = each (system: {
-        nixos = nixpkgs.legacyPackages.${system}.testers.runNixOSTest {
-          imports = [ ./nix/test.nix ];
-          node.pkgs =
-            lib.mkForce
-              nixpkgs.legacyPackages.${builtins.replaceStrings [ "darwin" ] [ "linux" ] system};
-          defaults.imports = [
+      # A server as a virtual machine on a hypervisor of uflosc: `machine "x86_64-linux" [ modules ]`, a system for
+      # nixosConfigurations. In its config.system.build are uflosc-image, what the hypervisor makes the machine from, and
+      # toplevel, for its updates.
+      lib.machine =
+        platform: modules:
+        lib.nixosSystem {
+          modules = [
+            { nixpkgs.hostPlatform = platform; }
+            "${uflosc}/nix/image.nix"
+            "${uflosc}/nix/guest.nix"
             self.nixosModules.default
-            kernoid.nixosModules.kernoid
-          ];
+            ./nix/machine.nix
+          ]
+          ++ modules;
         };
-      });
+
+      # On a Mac the machines run there too; a Linux builder has to build them.
+      checks = each (
+        system:
+        let
+          linux = builtins.replaceStrings [ "darwin" ] [ "linux" ] system;
+          test =
+            module:
+            nixpkgs.legacyPackages.${system}.testers.runNixOSTest {
+              imports = [ module ];
+              node.pkgs = lib.mkForce nixpkgs.legacyPackages.${linux};
+              defaults.imports = [
+                self.nixosModules.default
+                kernoid.nixosModules.kernoid
+              ];
+            };
+        in
+        {
+          nixos = test ./nix/test.nix;
+        }
+        // lib.optionalAttrs (system == linux) {
+          # KVM inside KVM.
+          uflosc = test (
+            import ./nix/test-uflosc.nix {
+              inherit uflosc;
+              machine = self.lib.machine linux;
+            }
+          );
+        }
+      );
 
       formatter = each (system: nixpkgs.legacyPackages.${system}.nixfmt);
     };

@@ -210,35 +210,100 @@ kernoid-admin app set-options <APP> --backchannel-logout-uri https://docs.exampl
 - **Memory:** `systemd.services.aktujo.serviceConfig.MemoryMax = "4G"` holds the server to a part of the machine's
   ([Files that harm](#files-that-harm)).
 
-**The module makes no backups by itself.** With [restic](https://restic.net), every night, encrypted, to another machine; the
-server is stopped while its folder is read:
+**Backups** the module makes too: every night the database and the originals, while the server runs, and then a copy
+encrypted with [restic](https://restic.net) on another machine:
 
 ```nix
-services.restic.backups.aktujo = {
-  repository = "rest:https://backup.example.org/aktujo";
-  environmentFile = "/run/secrets/restic.env";         # RESTIC_REST_USERNAME, RESTIC_REST_PASSWORD
-  passwordFile = "/run/secrets/restic";                # keep it in a third place, too
-  initialize = true;
-  paths = [ "/var/lib/aktujo" ];
-  backupPrepareCommand = "systemctl stop aktujo";
-  backupCleanupCommand = "systemctl start aktujo";     # also after a backup that failed
+services.aktujo.backup = {
+  enable = true;
+  elsewhere.repository = "rest:https://backup.example.org/aktujo";
+  elsewhere.passwordFile = "/run/secrets/restic";
+  elsewhere.environmentFile = "/run/secrets/restic.env";        # RESTIC_REST_USERNAME, RESTIC_REST_PASSWORD
+  key.repository = "rest:https://elsewhere.example.net/key";    # the key, somewhere else
+  key.passwordFile = "/run/secrets/restic-key";
 };
 ```
 
-The key is not in it, on purpose: copy `/var/lib/aktujo-key/key` once, to where the backups are not. The way back, on a machine
-with the same configuration and `keyFile` naming the copy of the key:
+- On this machine the seven newest are in `/var/backup/aktujo` (`keep`, `to`), the last one in `latest`. On the same file system
+  the originals take no room twice. `systemctl start aktujo-backup` makes one now.
+- Elsewhere everything stays unless `elsewhere.forget` says otherwise. Better let the other machine delete old copies, and this one only
+  add (restic's REST server with `--append-only`).
+- **The key never goes with the rest:** `key` takes it to a repository of its own with a password of its own; the module refuses the same
+  one twice. Without `key`, copy `/var/lib/aktujo-key/key` once by hand, to where the backups are not. Keep both passwords in a third
+  place, too.
+- Units in `onFailure` are started when one fails. Without any, only `systemctl --failed` and the journal say so.
+
+The way back, on this machine or a new one with the same configuration:
 
 ```sh
-systemctl stop aktujo
-restic-aktujo restore latest --target /
-systemctl start aktujo
+restic-aktujo-key restore latest --target /           # a new machine: the key
+restic-aktujo restore latest --target /var/tmp/back
+aktujo-restore /var/tmp/back/var/backup/aktujo/latest # asks first
+rm -r /var/tmp/back
 ```
+
+The server then starts, which takes up to two minutes: it waits for the one the backup was made of. The database from before stays as
+`before-aktujo.db` beside the new one. **A document purged since the backup is there again;** purge it once more.
 
 The test in virtual machines – a kernoid, the server and a browser: signing in, a scan that is read, a backup, a loss and
 the way back – is `nix build .#checks.<system>.nixos`, on Linux with KVM or on a Mac with a Linux builder.
 
 **OPEN:** the program on x86-64, which is only evaluated so far; the test in CI; accounts of the server's own (`[kernoid]`),
 which the module does not have.
+
+### On uflosc
+
+[uflosc](https://uflosc.org) runs virtual machines on hardware of one's own. The flake makes a whole one with aktujo: NixOS, the server,
+its nightly backup, and SSH for the keys the plan of the cloud names. In a flake of your own:
+
+```nix
+{
+  inputs.aktujo.url = "github:aktujo/aktujo";
+  outputs = { aktujo, ... }: {
+    nixosConfigurations.docs = aktujo.lib.machine "x86_64-linux" [
+      {
+        services.aktujo = {
+          publicUrl = "https://docs.example.org";
+          oidc = {
+            issuer = "https://id.example.org";
+            clientId = "…";
+            clientSecretFile = "/var/lib/secrets/oidc";
+            role = "archivist";
+          };
+          backup.elsewhere = { … };   # as above
+          backup.key = { … };
+        };
+      }
+    ];
+  };
+}
+```
+
+1. **The image** is `nixosConfigurations.docs.config.system.build.uflosc-image`. Name it in the hypervisor's configuration,
+   `uflosc.hypervisor.images."aktujo.nixos.server" = …`, and update the hypervisor.
+2. **The machine**: plan one in a network, with the image as its recipe, your SSH key, 4 GiB of memory ([at least
+   2](#files-that-harm)), a disk with room for the documents and for updates, and the web address `docs.example.org` at port 8074. TLS is
+   uflosc's. If the provider or the machine for the backups has a private address, set what the network reaches outside to everything
+   (`"outside": "all"`).
+3. **The secrets** come to the machine, never into the image: whoever can read the hypervisor's files could read it. Put that of the
+   application into its file in `/var/lib/secrets`, then `systemctl restart aktujo`. Until then the server does not start.
+4. **Who asks**: aktujo believes what the hosts of the cloud say about that (`10.201.0.0/16`, where no machine can send from). If the
+   hypervisor itself takes the requests from the internet, they come from its address in the machine's network: add that to
+   `settings.http.trusted_proxies`, such as `10.10.0.1/32`.
+
+**Updates happen in the machine.** A new image is for new machines only; one that is there keeps its disk. From the computer with
+the flake, over the hypervisor if the machine cannot be reached directly:
+
+```sh
+ssh -J root@<hypervisor> root@<machine> systemctl start aktujo-backup
+NIX_SSHOPTS="-J root@<hypervisor>" nixos-rebuild switch --flake .#docs --target-host root@<machine>
+```
+
+`nixos-rebuild switch --rollback` with the same options is the way back for the system, not for the data: restore the backup from before
+the update.
+
+**A machine from a new image**, after a loss or to start over: turn the old one off, take the web address from it and plan the new one with
+it. Put the files with the secrets there and follow [the way back](#on-nixos).
 
 ## TLS and proxies
 
@@ -312,7 +377,7 @@ its libraries, as a user without rights, on a file system that can only be read,
 
 Together: the database – with `[provider]` the whole folder `data`, while the server is stopped – and the originals. And
 **the key file, apart from both**: without it, a backup cannot be read by anyone, the server included; with it, by
-everyone. With `[kernoid]`, keep `main_key` as safe. On NixOS there is an [example](#on-nixos). One organisation alone cannot be backed up yet (OPEN).
+everyone. With `[kernoid]`, keep `main_key` as safe. On NixOS [the module](#on-nixos) does all of it. One organisation alone cannot be backed up yet (OPEN).
 
 ## Updating
 
