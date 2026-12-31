@@ -8,12 +8,29 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+## [0.11.1] – 2026-12-31
+
+A module for NixOS, and kernoid 0.13.3. A data folder stays as it is: replace the program and start it.
+
 ### Added
 
 - **On NixOS**: a flake with the program for x86-64 and ARM64 and the module `services.aktujo`, a server whose people sign in
   at a kernoid or another OpenID provider. Its secrets come from files and stay out of the Nix store.
   [How to](https://aktujo.dev/server.html#on-nixos), with an example for backups. Tried on ARM64; the program for x86-64 is
   only evaluated so far (OPEN).
+
+### Changed
+
+- aktujo builds on kernoid 0.13.3.
+
+### Fixed
+
+- A program built on `aktujo-service` that opened several archives at the same moment, as its first, could fail with “PRAGMA
+  key requires a key of one or more characters”. The archives were not harmed.
+
+### Security
+
+- js-yaml 4.3.3 in the tools the web app is built with (GHSA-2xrw-5p2q-h55j); it is not in the web app.
 
 ## [0.11.0] – 2026-12-30
 
@@ -215,7 +232,8 @@ program that builds on the crates:**
 - For those who work on aktujo: the tests take their relay from `kernoid-relay`, feature `testing`; the crate
   `aktujo-test-relay` is gone, and `KERNOID_TEST_RELAY` replaces `AKTUJO_TEST_RELAY`.
 
-[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/aktujo/aktujo/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/aktujo/aktujo/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/aktujo/aktujo/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/aktujo/aktujo/compare/v0.8.0...v0.9.0
