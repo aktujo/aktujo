@@ -20,7 +20,7 @@
     };
     # For a virtual machine on its hypervisor (`lib.machine`) and the test of that: its files alone.
     uflosc = {
-      url = "https://github.com/uflosc/uflosc/archive/refs/tags/v0.1.0.tar.gz";
+      url = "https://github.com/uflosc/uflosc/archive/refs/tags/v0.2.0.tar.gz";
       flake = false;
     };
   };
