@@ -8,6 +8,13 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Added
+
+- **On NixOS**: a flake with the program for x86-64 and ARM64 and the module `services.aktujo`, a server whose people sign in
+  at a kernoid or another OpenID provider. Its secrets come from files and stay out of the Nix store.
+  [How to](https://aktujo.dev/server.html#on-nixos), with an example for backups. Tried on ARM64; the program for x86-64 is
+  only evaluated so far (OPEN).
+
 ## [0.11.0] – 2026-12-30
 
 On kernoid 0.13.2, and the server ends in order. A data folder stays as it is: replace the program and start it.

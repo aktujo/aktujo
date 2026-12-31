@@ -166,6 +166,80 @@ belong to the user of the image: `chown -R 65532:65532 <folder>`. `X.Y.Z` is a r
 in `/usr/share/doc`, those of the program in `/usr/share/doc/aktujo`; `docker run --rm ghcr.io/aktujo/aktujo:0.11.0 licenses`
 prints them.
 
+## On NixOS
+
+The flake has the program, for x86-64 and ARM64, and a module for a server [with accounts elsewhere](#with-accounts-elsewhere):
+
+```nix
+{
+  inputs.aktujo.url = "github:aktujo/aktujo";
+  # in the machine's modules:
+  imports = [ inputs.aktujo.nixosModules.default ];
+  services.aktujo = {
+    enable = true;
+    publicUrl = "https://docs.example.org";
+    oidc = {
+      issuer = "https://id.example.org";
+      clientId = "…";                                  # a kernoid gives the application one of its own
+      clientSecretFile = "/run/secrets/aktujo-oidc";   # may belong to root alone
+      role = "archivist";                              # or everyone = true
+    };
+  };
+  services.caddy = {
+    enable = true;
+    virtualHosts."docs.example.org".extraConfig = "reverse_proxy 127.0.0.1:8074";
+  };
+  networking.firewall.allowedTCPPorts = [ 80 443 ];
+}
+```
+
+The application is registered at the provider as [above](#with-accounts-elsewhere). On a machine with kernoid's module, that is:
+
+```sh
+kernoid-admin project add <TENANT> --name aktujo
+kernoid-admin app add <PROJECT> --name aktujo --redirect-uri https://docs.example.org/auth/callback   # prints id and secret
+kernoid-admin app set-options <APP> --backchannel-logout-uri https://docs.example.org/auth/backchannel-logout
+```
+
+- **Secrets come from files**, never from `settings`: what is in there is written into the Nix store, which everyone on the
+  machine can read. systemd hands the server its secret, so that the file need not be the server's.
+- **The key** is made at the first start, in `/var/lib/aktujo-key/key`. Where you keep secrets elsewhere, name a file with
+  `keyFile` instead.
+- `settings` takes everything else of `server.toml`, such as `settings.provider.roles_claim`. The data is in `dataDir`,
+  `/var/lib/aktujo` unless you say otherwise; the options are in `nix/module.nix`.
+- **Memory:** `systemd.services.aktujo.serviceConfig.MemoryMax = "4G"` holds the server to a part of the machine's
+  ([Files that harm](#files-that-harm)).
+
+**The module makes no backups by itself.** With [restic](https://restic.net), every night, encrypted, to another machine; the
+server is stopped while its folder is read:
+
+```nix
+services.restic.backups.aktujo = {
+  repository = "rest:https://backup.example.org/aktujo";
+  environmentFile = "/run/secrets/restic.env";         # RESTIC_REST_USERNAME, RESTIC_REST_PASSWORD
+  passwordFile = "/run/secrets/restic";                # keep it in a third place, too
+  initialize = true;
+  paths = [ "/var/lib/aktujo" ];
+  backupPrepareCommand = "systemctl stop aktujo";
+  backupCleanupCommand = "systemctl start aktujo";     # also after a backup that failed
+};
+```
+
+The key is not in it, on purpose: copy `/var/lib/aktujo-key/key` once, to where the backups are not. The way back, on a machine
+with the same configuration and `keyFile` naming the copy of the key:
+
+```sh
+systemctl stop aktujo
+restic-aktujo restore latest --target /
+systemctl start aktujo
+```
+
+The test in virtual machines – a kernoid, the server and a browser: signing in, a scan that is read, a backup, a loss and
+the way back – is `nix build .#checks.<system>.nixos`, on Linux with KVM or on a Mac with a Linux builder.
+
+**OPEN:** the program on x86-64, which is only evaluated so far; the test in CI; accounts of the server's own (`[kernoid]`),
+which the module does not have.
+
 ## TLS and proxies
 
 The server does not start where passwords would travel in the open: it wants TLS of its own, a proxy it is told to trust,
@@ -238,7 +312,7 @@ its libraries, as a user without rights, on a file system that can only be read,
 
 Together: the database – with `[provider]` the whole folder `data`, while the server is stopped – and the originals. And
 **the key file, apart from both**: without it, a backup cannot be read by anyone, the server included; with it, by
-everyone. With `[kernoid]`, keep `main_key` as safe. One organisation alone cannot be backed up yet (OPEN).
+everyone. With `[kernoid]`, keep `main_key` as safe. On NixOS there is an [example](#on-nixos). One organisation alone cannot be backed up yet (OPEN).
 
 ## Updating
 

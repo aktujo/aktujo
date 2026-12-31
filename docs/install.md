@@ -56,7 +56,7 @@ the data folder and its backups: whoever has both can read everything. OPEN: the
 Ten wrong passwords for a guest link from one address close it to that address for a while.
 
 For many people with accounts, there is a [server mode](server.md): `aktujo serve --config server.toml`, also
-[in a container](server.md#in-a-container).
+[in a container](server.md#in-a-container) or [on NixOS](server.md#on-nixos).
 
 ## A relay
 
