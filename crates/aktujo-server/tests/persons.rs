@@ -202,6 +202,22 @@ async fn leaving_a_space_and_locked_documents() {
             assert_eq!(organisation.erase(&ada.id, true).unwrap().locked, 1);
         }
         assert!(organisation.lock().has_space(&space));
+
+        // So does what is not shown yet: a lock may be among it. Who is erased is out of a space all the same.
+        let other = organisation.found_for(&ada, "Archive").unwrap();
+        organisation.add(&ada, &other, &bob, USER).unwrap();
+        organisation.lock().arrives_ahead(&other, 365 * 24 * 60 * 60 * 1000).unwrap();
+        for (account, locked) in [(&bob, 0), (&ada, 1)] {
+            for _ in 0..2 {
+                let left = organisation.erase(&account.id, true).unwrap();
+                assert_eq!((left.locked, left.waiting, left.until > 0), (locked, 1, true));
+                assert!(organisation.persons(&account.id).unwrap().contains_key(&other), "asking again finds it");
+            }
+        }
+        assert!(organisation.lock().others(&other).unwrap().is_empty() && organisation.lock().has_space(&other));
+        assert_eq!(organisation.erase(&bob.id, false).unwrap().waiting, 0);
+        assert!(!organisation.lock().has_space(&other), "nobody is left to wait");
+
         assert_eq!(organisation.erase(&ada.id, false).unwrap().locked, 0);
         assert!(!organisation.lock().has_space(&space) && organisation.persons(&ada.id).unwrap().is_empty());
     })

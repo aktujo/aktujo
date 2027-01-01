@@ -196,11 +196,12 @@ async fn add_account(
 }
 
 /// Takes a person out of a space, by identity. Their documents go to the space, to another person, or – `erase` – are
-/// purged with their name; what nobody else sees is purged in any case.
+/// purged with their name; what nobody else sees is purged in any case. While the space holds something back
+/// (`held_back`) nothing is purged: `erase` is `409`, and what nobody else sees goes to the space.
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/members/{person}",
     params(("space" = String, Path, description = "the space"), ("person" = String, Path, description = "the person"),
         LeavingQuery),
-    responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
+    responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 409, body = Problem)))]
 async fn remove_person(
     Extension(caller): Extension<Caller>,
     Path((id, person)): Path<(String, String)>,

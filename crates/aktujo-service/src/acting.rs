@@ -446,7 +446,7 @@ mod tests {
                 text.replace(&stream.to_string(), &format!("name of {}", view.names[person]))
             })
         };
-        let log = w.streams.log(space, &w.streams.space_stream(space).unwrap()).unwrap();
+        let log = w.streams.log(space, &w.streams.space_stream(space).unwrap()).unwrap().shown;
         log.ordered().into_iter().map(|(_, event)| named(format!("{} {:?}", event.kind, event.members))).collect()
     }
 

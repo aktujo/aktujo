@@ -500,7 +500,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Purges a document from the bin, for good – on every device that synchronises. */
+        /**
+         * Purges a document from the bin, for good – on every device that synchronises. Not while the space holds something
+         *     back (`held_back`): then it is `409`.
+         */
         post: operations["purge"];
         delete?: never;
         options?: never;
@@ -1070,7 +1073,8 @@ export interface paths {
         post?: never;
         /**
          * Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go
-         *     to the space, to another person, or – `erase` – are purged with their name.
+         *     to the space, to another person, or – `erase` – are purged with their name; that is `409` while the space holds
+         *     something back (`held_back`).
          */
         delete: operations["remove_member"];
         options?: never;
@@ -1685,6 +1689,18 @@ export interface components {
              */
             name: string | null;
         };
+        /** @description Changes dated too far ahead by a device whose clock was wrong. They are shown once their time has come. */
+        HeldBackView: {
+            /** @description Whose devices dated them, by name, as far as they have one. */
+            by: string[];
+            /** @description How many. */
+            changes: number;
+            /**
+             * Format: int64
+             * @description When all of them are shown at the latest, in milliseconds since 1970.
+             */
+            until: number;
+        };
         /** @description How many kinds an import changed. */
         Imported: {
             /** @description The kinds new or different from before. */
@@ -2250,6 +2266,7 @@ export interface components {
         SpaceView: {
             /** @description Documents outside the bin. */
             documents: number;
+            held_back?: components["schemas"]["HeldBackView"] | null;
             /** @description The identity. */
             id: string;
             /** @description Its name, once one arrived. */
@@ -3865,6 +3882,14 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5583,6 +5608,14 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

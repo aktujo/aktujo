@@ -128,7 +128,8 @@
   async function remove(id: string, name: string, person = false) {
     if (!confirm(t(atServer ? "account.removeConfirm" : "sync.removeConfirm", { name }))) return;
     // A person's documents stay with the space – unless the person asked to be forgotten.
-    const leaving = person && confirm(t("sync.eraseConfirm", { name })) ? "erase" : "space";
+    // Nor is anything purged while the space holds something back.
+    const leaving = person && !space.held_back && confirm(t("sync.eraseConfirm", { name })) ? "erase" : "space";
     busy = true;
     const { error: problem } = await api.DELETE("/api/v1/spaces/{space}/members/{member}", {
       params: { path: { space: space.id, member: id }, query: { leaving } },

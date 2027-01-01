@@ -5,13 +5,14 @@
 use std::sync::Arc;
 
 use aktujo_service::Sink;
+use jiff::Timestamp;
 use kernoid_accounts::{Identity, IdentityError};
 use kernoid_platform::privacy::kernoid_privacy::holder::{
     ArchiveWriter, BoxFuture, DataKind, Erased, HeldBack, Holder, HolderError, Location, Scope, Subject,
 };
 use uuid::Uuid;
 
-use crate::{Organisation, Organisations, Result, ServerError};
+use crate::{Left, Organisation, Organisations, Result, ServerError};
 
 const KIND: &str = "aktujo.person";
 /// How many files wait to be written into an archive.
@@ -80,12 +81,20 @@ impl Accounts {
         }
         // What is locked is kept for the organisation; once that is deleted, for nobody.
         let left = self.with(subject, move |organisation, account| organisation.erase(account, lives)).await?;
-        let locked = left.unwrap_or_default().locked;
-        if locked == 0 {
-            return Ok(Erased { erased: vec![KIND.into()], held: Vec::new() });
+        let Left { locked, waiting, until } = left.unwrap_or_default();
+        let mut held = Vec::new();
+        if locked > 0 {
+            let reason = format!("locked documents in spaces nobody else is in ({locked})");
+            held.push(HeldBack { kind: KIND.into(), reason, until: None });
         }
-        let reason = format!("locked documents in spaces nobody else is in ({locked})");
-        Ok(Erased { erased: Vec::new(), held: vec![HeldBack { kind: KIND.into(), reason, until: None }] })
+        if waiting > 0 {
+            let reason =
+                format!("spaces with changes that are not shown yet, from a device with a wrong clock ({waiting})");
+            let until = i64::try_from(until).ok().and_then(|ms| Timestamp::from_millisecond(ms).ok());
+            held.push(HeldBack { kind: KIND.into(), reason, until });
+        }
+        let erased = if held.is_empty() { vec![KIND.into()] } else { Vec::new() };
+        Ok(Erased { erased, held })
     }
 
     async fn export_to(&self, subject: &Subject, out: &mut dyn ArchiveWriter) -> std::result::Result<(), HolderError> {

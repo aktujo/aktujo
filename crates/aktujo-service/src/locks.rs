@@ -75,7 +75,7 @@ impl Workspace {
     /// The frontier of a document's stream: for every device, the last of its events in it.
     fn frontier(&self, space: &SpaceId, stream: &StreamId) -> Result<BTreeMap<DeviceId, u64>, AppError> {
         let mut seen = BTreeMap::new();
-        for (_, event) in self.streams.log(space, stream)?.ordered() {
+        for (_, event) in self.streams.log(space, stream)?.shown.ordered() {
             let last = seen.entry(event.time.device.clone()).or_insert(0);
             *last = (*last).max(event.seq);
         }
@@ -269,6 +269,7 @@ impl Workspace {
             return Ok(applied);
         }
         let may_lock = self.may(space, Right::Lock).is_ok();
+        let held = self.held_back(space)?.is_some();
         for due in self.due(space)? {
             match due {
                 Due::Lock { document, rule } if may_lock => {
@@ -282,6 +283,8 @@ impl Workspace {
                     applied.locked.push(document);
                 }
                 Due::Lock { .. } => {}
+                // A lock may be held back, or that the document was taken out of the folder.
+                Due::Bin { .. } if held => {}
                 Due::Bin { document, .. } => {
                     if self.trash(space, &document).is_ok() {
                         applied.binned.push(document);
@@ -308,7 +311,10 @@ impl Workspace {
     /// Purges a document from the bin, for good: its stream – events, originals, links – removed at the relay and on
     /// every device that synchronises; what stays is that it was purged, by whom and when. Not while it is locked.
     /// Its own person's documents need no right but kernoid's `purge` of the device; those of the space `purge`.
+    /// Refused while the space holds something back ([`crate::HeldBack`]): a lock may be among it.
     pub fn purge(&mut self, space: &SpaceId, document: &DocumentId) -> Result<(), AppError> {
+        self.view(space)?;
+        let held = self.nothing_held_back(space);
         let doc = self.document(space, document)?;
         if !doc.trashed {
             return Err(AppError::NotAllowed("only a document in the bin is purged".into()));
@@ -323,6 +329,7 @@ impl Workspace {
             }
             Owner::Space => self.may(space, Right::Purge)?,
         }
+        held?;
         let stream = self.stream_of(space, document)?;
         self.purge_stream(space, &stream)
     }
@@ -335,9 +342,21 @@ impl Workspace {
     /// where this device can read them at all. Locked documents are never purged: they stay with the space. Needs
     /// `members`, and `purge` to forget a person.
     ///
+    /// While the space holds something back nothing is purged ([`crate::HeldBack`]): [`Leaving::Erase`] is refused then,
+    /// before anything is done, and what nobody else sees goes to the space.
+    ///
     /// What becomes of the documents is written by this device as itself, also when it acts for someone: they do not
     /// see all of them.
     pub fn remove_person(&mut self, space: &SpaceId, person: &PersonId, leaving: Leaving) -> Result<(), AppError> {
+        self.may_remove(space, person, &leaving)?;
+        if leaving == Leaving::Erase {
+            self.nothing_held_back(space)?;
+        }
+        self.take_out(space, person, &leaving)
+    }
+
+    /// Whether whoever asks may remove a person, and the documents can go where they are to.
+    fn may_remove(&self, space: &SpaceId, person: &PersonId, leaving: &Leaving) -> Result<(), AppError> {
         self.may(space, Right::Members)?;
         if *person == self.me(space)? {
             return Err(AppError::NotAllowed("a person does not remove themselves".into()));
@@ -349,19 +368,23 @@ impl Workspace {
             return Err(AppError::NotFound(format!("no person {person}")));
         }
         self.keeps_an_admin(space, person)?;
-        if let Leaving::To(other) = &leaving
+        if let Leaving::To(other) = leaving
             && (other == person || self.streams.roster(space)?.person(other).is_none())
         {
             return Err(AppError::NotFound(format!("no person {other} to give the documents to")));
         }
-        if leaving == Leaving::Erase {
+        if *leaving == Leaving::Erase {
             self.may(space, Right::Purge)?;
         }
+        Ok(())
+    }
+
+    fn take_out(&mut self, space: &SpaceId, person: &PersonId, leaving: &Leaving) -> Result<(), AppError> {
         // Removed first: handing on a person's documents is allowed for whoever removed them, once they are gone.
         self.streams.remove_person(space, person)?;
         self.refresh(space)?;
         let acting = self.acting.take();
-        let settled = self.settle(space, person, &leaving);
+        let settled = self.settle(space, person, leaving);
         self.acting = acting;
         self.look_as_acting();
         settled
@@ -369,17 +392,23 @@ impl Workspace {
 
     /// Forgets a person for good, for a server whose account was deleted: takes them out of the space if they are still
     /// in it, purges the documents they own and their name. Asked again after it failed halfway, it goes on; locked
-    /// documents stay with the space.
+    /// documents stay with the space. While the space holds something back ([`crate::HeldBack`]) it takes them out and
+    /// erases their name, leaves their documents as they are, and says so with an error: it is asked again later.
     pub fn erase_person(&mut self, space: &SpaceId, person: &PersonId) -> Result<(), AppError> {
         self.not_acting()?;
         if self.streams.roster(space)?.person(person).is_some() {
-            return self.remove_person(space, person, Leaving::Erase);
+            self.may_remove(space, person, &Leaving::Erase)?;
+            return self.take_out(space, person, &Leaving::Erase);
         }
         self.settle(space, person, &Leaving::Erase)
     }
 
     /// The documents of `person` nobody else in the space sees.
-    fn seen_by_nobody_else(&self, space: &SpaceId, person: &PersonId) -> Result<BTreeSet<DocumentId>, AppError> {
+    pub(crate) fn seen_by_nobody_else(
+        &self,
+        space: &SpaceId,
+        person: &PersonId,
+    ) -> Result<BTreeSet<DocumentId>, AppError> {
         let view = self.whole(space)?;
         let today = aktujo_core::day_of(kernoid_spaces::now_ms());
         let server = self.streams.person(space)?;
@@ -396,8 +425,19 @@ impl Workspace {
 
     /// Hands on or purges what a person who is no longer in the space owns there, as this device itself.
     fn settle(&mut self, space: &SpaceId, person: &PersonId, leaving: &Leaving) -> Result<(), AppError> {
-        // A device that may not purge hands them to the space, which shows them to nobody either.
-        let may_purge = self.may(space, Right::Purge).is_ok();
+        let held = match self.nothing_held_back(space) {
+            Ok(()) => None,
+            Err(AppError::HeldBack(held)) => Some(held),
+            Err(error) => return Err(error),
+        };
+        if *leaving == Leaving::Erase
+            && let Some(held) = held
+        {
+            self.purge_name(space, person)?;
+            return Err(AppError::HeldBack(held));
+        }
+        // What is not to be purged goes to the space, which shows it to nobody either.
+        let may_purge = held.is_none() && self.may(space, Right::Purge).is_ok();
         let private = self.seen_by_nobody_else(space, person)?;
         let owned: Vec<(DocumentId, bool)> = self
             .whole(space)?
@@ -426,13 +466,20 @@ impl Workspace {
             let stream = self.stream_of(space, &document)?;
             self.relink(space, &stream)?;
         }
-        if *leaving == Leaving::Erase
-            && let Some(stream) = self.view(space)?.access.name_streams.get(person).cloned()
-            && !self.view(space)?.access.purged.contains_key(&stream)
-        {
-            self.purge_stream(space, &stream)?;
+        if *leaving == Leaving::Erase {
+            self.purge_name(space, person)?;
         }
         Ok(())
+    }
+
+    /// Erases the name of a person, if it is still there. Also while the space holds something back: nothing but the
+    /// name is lost with it.
+    fn purge_name(&mut self, space: &SpaceId, person: &PersonId) -> Result<(), AppError> {
+        let access = &self.view(space)?.access;
+        match access.name_streams.get(person).filter(|stream| !access.purged.contains_key(stream)).cloned() {
+            Some(stream) => self.purge_stream(space, &stream),
+            None => Ok(()),
+        }
     }
 }
 

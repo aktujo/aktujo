@@ -1062,6 +1062,12 @@ impl App {
         if let Some(problem) = space.synced.as_ref().and_then(|s| s.problem.as_ref()) {
             lines.push(Line::from(texts.fill("sync.problem", &[("problem", problem)])));
         }
+        if let Some(held) = &space.held_back {
+            let names = held.by.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+            let by = if names.is_empty() { names } else { texts.fill("held.by", &[("names", &names)]) };
+            let (count, day) = (held.changes.to_string(), aktujo_service::day_of(held.until));
+            lines.push(Line::from(texts.fill("held.back", &[("count", &count), ("day", &day), ("by", &by)])));
+        }
         lines.push(Line::default());
         lines.push(Line::styled(texts.get("sync.members"), bold));
         let members = self.lock().members(&space.id);
@@ -1194,6 +1200,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             (None, _) => "",
             _ if space.waiting => " …",
             (Some(_), Some(synced)) if synced.problem.is_some() => " !",
+            _ if space.held_back.is_some() => " !",
             (Some(_), _) => " ⇅",
         };
         let text = format!(" {}{marker} ", space.name.as_deref().unwrap_or("…"));

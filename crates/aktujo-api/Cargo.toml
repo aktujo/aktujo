@@ -32,6 +32,7 @@ utoipa.workspace = true
 scan = ["aktujo-service/scan"]
 
 [dev-dependencies]
+aktujo-service = { workspace = true, features = ["testing"] }
 kernoid-relay = { workspace = true, features = ["testing"] }
 http-body-util.workspace = true
 image.workspace = true

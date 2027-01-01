@@ -286,6 +286,14 @@ A document is purged in two steps:
 What stays: the record of the purge (document identity, who, when) and the sealed events, unreadable. The number and
 size of a purged document's events stay visible to whoever holds the log.
 
+**Not while something is held back.** A device with a wrong clock can date what it writes far ahead. At a relay kernoid
+holds such an event back until its time has come, and then shows it on every device; until then a lock among them does not
+hold. So while a space holds anything back, nothing in it is purged – no document, whoever owns it –, and no retention
+rule puts a document into the bin. The interfaces say how much is not shown yet, until when, and whose device dated it.
+Removing a person goes on meanwhile: what nobody else sees of theirs goes to the space, which shows it to nobody, and
+asking for their documents to be purged is refused before anything is done. A server that erases an account takes the person
+out at once and purges what they own later. A person's name can always be erased: nothing but the name is lost with it.
+
 An invalid purge – made offline while a lock was on the way – does nothing; the device that made it brings the
 document back from the bin and says why.
 

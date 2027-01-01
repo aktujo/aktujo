@@ -881,10 +881,11 @@ async fn revision(shared: Shared, Path((s, d, r)): Path<(String, String, String)
     }))
 }
 
-/// Purges a document from the bin, for good – on every device that synchronises.
+/// Purges a document from the bin, for good – on every device that synchronises. Not while the space holds something
+/// back (`held_back`): then it is `409`.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/documents/{document}/purge",
     params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
-    responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem)))]
+    responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 409, body = Problem)))]
 async fn purge(shared: Shared, Path((s, d)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
     let (space, id) = ids(&s, &d)?;
     shared.lock().purge(&space, &id)?;

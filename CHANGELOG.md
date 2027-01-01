@@ -14,6 +14,19 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   `server.toml`, `--guest-files` beside `--guests`. Files that are neither PDFs nor pictures are refused (as without the
   setting), downloaded or shown; [what each means](https://aktujo.dev/server.html#guest-links). For programs built on
   `aktujo-server`, `Settings` has a new field.
+- **A space says what it does not show yet.** What a device with a wrong clock dated more than a day ahead is shown on every
+  device once its time has come. Until then the web app and the terminal say how many such changes there are, until when, and
+  whose device it was; in the API it is `held_back` of a space. Nothing of it is lost, but something may seem to be missing
+  until then, also right after this update.
+
+### Changed
+
+- **Nothing is deleted for good while a space holds something back**: purging a document is refused (`409`), and so is removing
+  a person with their documents purged; rules put nothing into the bin. A person can be removed all the same: what nobody else
+  sees of theirs goes to the space then, which shows it to nobody. A server that erases an account takes the person out at once
+  and purges their documents when everything is shown; kernoid names the erasure as held back until then.
+- For programs built on the crates: `AppError::HeldBack`, `SpaceInfo::held_back`, and in `aktujo-server` `Left::waiting` and
+  `Left::until`.
 
 ## [0.11.2] – 2027-01-01
 

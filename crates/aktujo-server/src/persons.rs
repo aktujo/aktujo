@@ -40,11 +40,15 @@ impl Account {
     }
 }
 
-/// What an erasure left: spaces nobody is in any more, but whose documents are locked.
+/// What an erasure left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Left {
-    /// How many such spaces.
+    /// Spaces nobody is in any more, but whose documents are locked.
     pub locked: usize,
+    /// Spaces where nothing is purged yet, as something in them is not shown yet ([`aktujo_service::HeldBack`]).
+    pub waiting: usize,
+    /// When the last of these shows everything at the latest, in milliseconds since 1970.
+    pub until: u64,
 }
 
 impl Organisation {
@@ -142,7 +146,11 @@ impl Organisation {
         if let Err(error) = self.link_all(accounts.iter().map(|(account, _)| account).zip(&added), space, &left) {
             let mut workspace = self.lock();
             for person in &added {
-                workspace.erase_person(space, person)?;
+                match workspace.erase_person(space, person) {
+                    // They have no documents yet: nothing is left of them but who they were.
+                    Ok(()) | Err(AppError::HeldBack(_)) => {}
+                    Err(error) => return Err(error.into()),
+                }
             }
             return Err(error);
         }
@@ -199,13 +207,24 @@ impl Organisation {
 
     /// Forgets an account in every space: its persons, their names and their documents. A space nobody is in then is
     /// removed – unless documents in it are locked: with `keep_locked` it stays, and so does the note of who was in it,
-    /// so that asking again finds it. Asked again after it failed halfway, it goes on.
+    /// so that asking again finds it. So it is with a space that does not show everything yet: the person is out of it, and
+    /// what they own there is purged when this is asked again after that. Asked again after it failed halfway, it goes on.
     pub fn erase(&self, account: &str, keep_locked: bool) -> Result<Left> {
         let mut left = Left::default();
         for (space, person) in self.persons(account)? {
             let mut workspace = self.lock();
             if workspace.has_space(&space) {
-                workspace.erase_person(&space, &person)?;
+                let held = match workspace.erase_person(&space, &person) {
+                    Ok(()) => None,
+                    Err(AppError::HeldBack(held)) => Some(held),
+                    Err(error) => return Err(error.into()),
+                };
+                // A lock may be among what is not shown yet. A deleted organisation waits for none.
+                if let Some(held) = held.filter(|_| keep_locked) {
+                    left.waiting += 1;
+                    left.until = left.until.max(held.until);
+                    continue;
+                }
                 if workspace.others(&space)?.is_empty() {
                     if keep_locked && workspace.has_locked(&space)? {
                         left.locked += 1;

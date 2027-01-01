@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { api, at, fileUrl, shown, upload, type DocumentView, type Kind, type Value } from "./lib/api";
+  import { api, at, fileUrl, shown, upload, type DocumentView, type Kind, type Space, type Value } from "./lib/api";
   import { byName, fieldName, kindName, nameOf, t } from "./lib/i18n.svelte";
   import DocumentAccess from "./DocumentAccess.svelte";
   import ImprovePanel from "./ImprovePanel.svelte";
 
   let {
     space,
+    held = null,
     id,
     kinds,
     readOnly = false,
@@ -15,6 +16,8 @@
     onchange,
   }: {
     space: string;
+    /** What the space does not show yet. */
+    held?: Space["held_back"];
     id: string;
     kinds: Kind[];
     readOnly?: boolean;
@@ -281,6 +284,7 @@
 
     <DocumentAccess
       {space}
+      {held}
       {document}
       {me}
       {took}

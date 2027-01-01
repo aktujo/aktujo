@@ -281,7 +281,9 @@ fn nobody_else_writes_in_anothers_name() {
         .unwrap()
         .into_iter()
         .map(|state| state.stream)
-        .find(|stream| forger.log(&joined, stream).unwrap().ordered().iter().any(|(_, e)| e.kind == "document_added"))
+        .find(|stream| {
+            forger.log(&joined, stream).unwrap().shown.ordered().iter().any(|(_, e)| e.kind == "document_added")
+        })
         .unwrap();
     let title = |title: &str, by: &str| serde_json::json!({"kind": "document_title", "document": plan.as_str(), "title": title, "for": by});
     let role = |id: &str, by: Option<String>| {

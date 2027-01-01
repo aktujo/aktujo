@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use aktujo_service::{
-    Bin, Document, Hit, Kind, Part, ReadState, Reading, Search as SearchQuery, SpaceInfo, Value, Version, date_of,
+    Bin, Document, HeldBack, Hit, Kind, Part, ReadState, Reading, Search as SearchQuery, SpaceInfo, Value, Version,
+    date_of,
 };
 
 /// An error: what was refused or went wrong.
@@ -73,6 +74,25 @@ pub struct SpaceView {
     pub synced_at: Option<u64>,
     /// Why it failed, if it did.
     pub sync_problem: Option<String>,
+    /// What is there and not shown yet, if anything is; until it is, nothing in the space is deleted for good.
+    pub held_back: Option<HeldBackView>,
+}
+
+/// Changes dated too far ahead by a device whose clock was wrong. They are shown once their time has come.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct HeldBackView {
+    /// How many.
+    pub changes: usize,
+    /// When all of them are shown at the latest, in milliseconds since 1970.
+    pub until: u64,
+    /// Whose devices dated them, by name, as far as they have one.
+    pub by: Vec<String>,
+}
+
+impl From<HeldBack> for HeldBackView {
+    fn from(held: HeldBack) -> Self {
+        HeldBackView { changes: held.changes, until: held.until, by: held.by.into_iter().collect() }
+    }
 }
 
 impl From<SpaceInfo> for SpaceView {
@@ -88,6 +108,7 @@ impl From<SpaceInfo> for SpaceView {
             queued: space.queued,
             synced_at: space.synced.as_ref().map(|s| s.at),
             sync_problem: space.synced.and_then(|s| s.problem),
+            held_back: space.held_back.map(HeldBackView::from),
         }
     }
 }

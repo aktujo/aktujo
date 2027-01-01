@@ -46,6 +46,8 @@ default = ["system-keys"]
 # SystemKeys: the key in the key store of the operating system (Keychain, Credential Manager, Secret Service). Apps
 # that keep the key themselves – on iOS and Android, through Flutter – leave it out.
 system-keys = ["kernoid-crypt/keystore"]
+# For tests of programs built on this: a space with a change from a device with a wrong clock.
+testing = []
 # OCR with the models built in, and improving scans; without it, text layers only (aktujo-minimal).
 ocr = ["aktujo-extract/pure", "scan", "dep:aktujo-extract-det", "dep:aktujo-extract-latin"]
 # Improving scans and photos (aktujo-scan).

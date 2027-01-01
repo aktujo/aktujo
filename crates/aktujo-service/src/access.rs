@@ -182,6 +182,11 @@ impl Access {
         Ok(())
     }
 
+    /// Whose device it is, if that is known – not of a server's: it writes for others.
+    pub(crate) fn person_of(&self, device: &DeviceId) -> Option<&PersonId> {
+        self.devices.get(device).filter(|known| !known.server).map(|known| &known.person)
+    }
+
     /// Whose an event is: the person of the device that wrote it – or, if it names another with [`FOR`], that person,
     /// provided the device is a server's and its person could act for others then. An event that names somebody without
     /// that is nobody's: it does not count as the device's own either.

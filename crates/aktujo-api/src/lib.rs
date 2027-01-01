@@ -169,6 +169,7 @@ impl From<AppError> for ApiError {
             | AppError::Search(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
             AppError::NotAllowed(_) => StatusCode::FORBIDDEN,
+            AppError::HeldBack(_) => StatusCode::CONFLICT,
             AppError::Sync(_) | AppError::Catalog(_) => StatusCode::BAD_GATEWAY,
             AppError::Busy(_) => StatusCode::SERVICE_UNAVAILABLE,
             AppError::Database(_)
@@ -1240,11 +1241,13 @@ async fn members(shared: Shared, Path(id): Path<String>) -> Answer<Vec<MemberVie
 }
 
 /// Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go
-/// to the space, to another person, or – `erase` – are purged with their name.
+/// to the space, to another person, or – `erase` – are purged with their name; that is `409` while the space holds
+/// something back (`held_back`).
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/members/{member}",
     params(("space" = String, Path, description = "the space"), ("member" = String, Path, description = "the identity of a person or a device's key"),
         LeavingQuery),
-    responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 502, body = Problem)))]
+    responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 409, body = Problem),
+        (status = 502, body = Problem)))]
 async fn remove_member(
     shared: Shared,
     Path((id, member)): Path<(String, String)>,

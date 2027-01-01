@@ -56,6 +56,7 @@ mod courier;
 mod exporting;
 mod folders;
 mod guests;
+mod held;
 mod importing;
 #[cfg(feature = "scan")]
 mod improving;
@@ -77,7 +78,7 @@ pub use aktujo_core::doc::{
 };
 pub use aktujo_core::{
     ADMIN, Audience, CRYPT_DOMAIN, FolderSettings, GUEST, Grant, LockRule, Offer, Owner, Owners, RetentionRule, Right,
-    Role, SERVER, Scope, Shows, Since, SpaceSettings, To, USER, kind_id,
+    Role, SERVER, Scope, Shows, Since, SpaceSettings, To, USER, day_of, kind_id,
 };
 pub use aktujo_extract::{Extraction, Line, Method, Page};
 pub use apart::{short_of_memory, work_apart, works_apart};
@@ -90,6 +91,7 @@ pub use courier::fetching;
 pub use exporting::{Exported, Folder, Sink, Zip, export, export_from, export_name, export_person};
 pub use folders::FolderView;
 pub use guests::{GuestDocument, GuestError, GuestFile, GuestView, Pass};
+pub use held::HeldBack;
 pub use importing::{Files, FolderFiles, Imported, ZipFiles, import, import_error};
 #[cfg(feature = "scan")]
 pub use improving::{
@@ -199,6 +201,13 @@ pub enum AppError {
     /// This device may not do this in the space.
     #[error("{0}")]
     NotAllowed(String),
+    /// Something in the space is dated too far ahead and not shown yet ([`HeldBack`]): until it is, nothing there is
+    /// deleted for good.
+    #[error(
+        "nothing in this space is deleted for good before {}: until then it has changes nobody sees yet, from a device whose clock was wrong",
+        aktujo_core::day_of(.0.until)
+    )]
+    HeldBack(HeldBack),
 }
 
 impl From<io::Error> for AppError {
@@ -372,6 +381,8 @@ pub struct SpaceInfo {
     pub queued: usize,
     /// How the last synchronisation since the program started went, if there was one.
     pub synced: Option<Synced>,
+    /// What is there and not shown yet, if anything is.
+    pub held_back: Option<HeldBack>,
 }
 
 /// How a synchronisation went.
@@ -667,7 +678,9 @@ impl Workspace {
         if let Ok(space_stream) = self.streams.space_stream(space) {
             let states = self.streams.streams(space)?;
             if let Some(state) = states.iter().find(|state| state.stream == space_stream) {
-                space_log = self.streams.log(space, &state.stream)?;
+                let log = self.streams.log(space, &state.stream)?;
+                parts.hold(&state.stream, &log.held_back);
+                space_log = log.shown;
             }
             access = access::Access::fold(&self.streams.roster(space)?, &space_log);
             // What was purged is forgotten here too: its key thrown away, its originals removed.
@@ -681,6 +694,8 @@ impl Workspace {
                     continue;
                 }
                 let log = self.streams.log(space, &state.stream)?;
+                parts.hold(&state.stream, &log.held_back);
+                let log = log.shown;
                 events.extend(log.ordered().into_iter().map(|(hash, _)| (hash, state.stream.clone())));
                 parts.keep(&mut originals, &state.stream, &log);
                 let sort = Sort::of(&log);
@@ -999,7 +1014,7 @@ impl Workspace {
             };
             for state in self.streams.streams(space)? {
                 if !state.inbox && seen(&state.stream) {
-                    all.merge(&self.streams.log(space, &state.stream)?);
+                    all.merge(&self.streams.log(space, &state.stream)?.all());
                 }
             }
         }
@@ -1147,6 +1162,7 @@ impl Workspace {
                 waiting: permissions.is_none(),
                 queued: self.streams.queued(id)?,
                 synced: self.synced.get(id).cloned(),
+                held_back: self.held_back(id)?,
                 relay,
                 permissions,
             });
@@ -1511,6 +1527,8 @@ impl Workspace {
             Ok(_) => {
                 self.streams.store().set_setting(Some(space), RECOVERY, "")?;
                 self.note_synced(space, None);
+                // At a relay, what is dated far ahead is held back: no stream is another, but what is shown of it.
+                self.streams.store().note_all(space);
                 self.refresh(space)?;
                 Ok(code)
             }
@@ -1704,11 +1722,9 @@ impl Workspace {
     }
 }
 
-/// A relay for a test. It opens a database of its own, maybe while another test opens the first encrypted archive of the
-/// process: SQLite is started before it.
+/// A relay for a test.
 #[cfg(test)]
 pub(crate) fn test_relay() -> String {
-    kernoid_spaces::store::start_sqlite().unwrap();
     kernoid_relay::testing::start(CRYPT_DOMAIN.scheme)
 }
 

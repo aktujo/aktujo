@@ -618,3 +618,26 @@ fn every_way_to_find_a_field_passes_the_api() {
     let view = crate::views::KindView::from(kind.clone());
     assert_eq!(aktujo_service::Kind::from(view), kind);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_space_says_what_it_does_not_show_yet_and_purges_nothing_meanwhile() {
+    let url = kernoid_relay::testing::start(aktujo_service::CRYPT_DOMAIN.scheme);
+    let workspace = Arc::new(Mutex::new(Workspace::in_memory("laptop").unwrap()));
+    let laptop = router(workspace.clone(), Background::default());
+    let (_, space) = call(&laptop, "POST", "/api/v1/spaces", Some(json!({"name": "Home"}))).await;
+    let space = space["id"].as_str().unwrap().to_owned();
+    call(&laptop, "POST", &format!("/api/v1/spaces/{space}/sync/start"), Some(json!({"relay": url}))).await;
+    let (_, added) = upload(&laptop, &format!("/api/v1/spaces/{space}/documents?name=a.pdf"), b"%PDF a").await;
+    let document = format!("/api/v1/spaces/{space}/documents/{}", added["document"].as_str().unwrap());
+    let (_, spaces) = call(&laptop, "GET", "/api/v1/spaces", None).await;
+    assert_eq!(spaces[0]["held_back"], Value::Null);
+
+    workspace.lock().unwrap().arrives_ahead(&space.parse().unwrap(), 365 * 24 * 60 * 60 * 1000).unwrap();
+    let (_, spaces) = call(&laptop, "GET", "/api/v1/spaces", None).await;
+    assert_eq!((&spaces[0]["name"], &spaces[0]["held_back"]["changes"]), (&json!("Home"), &json!(1)));
+    assert!(spaces[0]["held_back"]["until"].as_u64() > spaces[0]["synced_at"].as_u64());
+    assert_eq!(call(&laptop, "POST", &format!("{document}/trash"), None).await.0, StatusCode::OK);
+    let (status, problem) = call(&laptop, "POST", &format!("{document}/purge"), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    assert_eq!(call(&laptop, "GET", &document, None).await.1["trashed"], true, "it is still there");
+}

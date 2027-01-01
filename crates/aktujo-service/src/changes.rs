@@ -21,6 +21,7 @@ use crate::{
     AppError, DocumentId, FolderView, Sha256Hash, SpaceId, StreamId, View, Workspace,
     access::Access,
     folders::{self, Around},
+    held::Held,
     sharing,
 };
 
@@ -79,9 +80,19 @@ pub(crate) struct Parts {
     pub(crate) folders_refused: BTreeMap<StreamId, Refused>,
     /// Events about links that were not allowed.
     pub(crate) links_refused: Refused,
+    /// What each stream holds back.
+    pub(crate) held: BTreeMap<StreamId, Held>,
 }
 
 impl Parts {
+    /// Notes what a stream holds back.
+    pub(crate) fn hold(&mut self, stream: &StreamId, held_back: &Log) {
+        match Held::of(held_back) {
+            Some(held) => self.held.insert(stream.clone(), held),
+            None => self.held.remove(stream),
+        };
+    }
+
     /// Takes the originals kept in a stream as its log says.
     pub(crate) fn keep(&mut self, originals: &mut Originals, stream: &StreamId, log: &Log) {
         for hash in self.kept.remove(stream).unwrap_or_default() {
@@ -415,13 +426,14 @@ impl Workspace {
                 Some(_) if view.access.purged.contains_key(&stream) => return Ok(None),
                 Some(_) => {
                     let log = self.streams.log(space, &stream)?;
-                    changed.insert(stream, log);
+                    view.parts.hold(&stream, &log.held_back);
+                    changed.insert(stream, log.shown);
                 }
                 None => return Ok(None),
             }
         }
         let streams = &self.streams;
-        view.fold_again(&changed, |stream| Ok(streams.log(space, stream)?))
+        view.fold_again(&changed, |stream| Ok(streams.log(space, stream)?.shown))
     }
 }
 

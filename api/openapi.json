@@ -1929,7 +1929,7 @@
     "/api/v1/spaces/{space}/documents/{document}/purge": {
       "post": {
         "tags": [],
-        "summary": "Purges a document from the bin, for good – on every device that synchronises.",
+        "summary": "Purges a document from the bin, for good – on every device that synchronises. Not while the space holds something\nback (`held_back`): then it is `409`.",
         "operationId": "purge",
         "parameters": [
           {
@@ -1963,6 +1963,15 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4369,7 +4378,7 @@
     "/api/v1/spaces/{space}/members/{member}": {
       "delete": {
         "tags": [],
-        "summary": "Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go\nto the space, to another person, or – `erase` – are purged with their name.",
+        "summary": "Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go\nto the space, to another person, or – `erase` – are purged with their name; that is `409` while the space holds\nsomething back (`held_back`).",
         "operationId": "remove_member",
         "parameters": [
           {
@@ -4415,6 +4424,15 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -6344,6 +6362,35 @@
           }
         }
       },
+      "HeldBackView": {
+        "type": "object",
+        "description": "Changes dated too far ahead by a device whose clock was wrong. They are shown once their time has come.",
+        "required": [
+          "changes",
+          "until",
+          "by"
+        ],
+        "properties": {
+          "by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Whose devices dated them, by name, as far as they have one."
+          },
+          "changes": {
+            "type": "integer",
+            "description": "How many.",
+            "minimum": 0
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When all of them are shown at the latest, in milliseconds since 1970.",
+            "minimum": 0
+          }
+        }
+      },
       "Imported": {
         "type": "object",
         "description": "How many kinds an import changed.",
@@ -7762,6 +7809,17 @@
             "type": "integer",
             "description": "Documents outside the bin.",
             "minimum": 0
+          },
+          "held_back": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HeldBackView",
+                "description": "What is there and not shown yet, if anything is; until it is, nothing in the space is deleted for good."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string",

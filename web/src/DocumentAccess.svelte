@@ -1,17 +1,21 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- A document's folders, owner, audience, locks, guest links – and purging it from the bin. -->
 <script lang="ts">
-  import { api, atServer, type DocumentView, type Folder, type Link } from "./lib/api";
+  import { api, atServer, type DocumentView, type Folder, type Link, type Space } from "./lib/api";
+  import { dayOf } from "./lib/held";
   import { t } from "./lib/i18n.svelte";
 
   let {
     space,
+    held = null,
     document,
     me,
     took,
     ongone,
   }: {
     space: string;
+    /** What the space does not show yet: until it does, nothing there is purged. */
+    held?: Space["held_back"];
     document: DocumentView;
     /** The person of this device. */
     me: string | null;
@@ -208,7 +212,8 @@
 </form>
 
 {#if document.trashed && !document.locked}
-  <p><button class="danger" onclick={purge}>{t("doc.purge")}</button></p>
+  <p><button class="danger" onclick={purge} disabled={!!held}>{t("doc.purge")}</button></p>
+  {#if held}<p class="note">{t("held.purge", { day: dayOf(held.until) })}</p>{/if}
 {/if}
 
 <style>

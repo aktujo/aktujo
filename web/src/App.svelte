@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { api, at, atServer, signOut, upload, type Folder, type Kind, type Schemas, type Space, type Summary } from "./lib/api";
+  import { heldBack } from "./lib/held";
   import { byName, i18n, kindName, nameOf, t } from "./lib/i18n.svelte";
   import { setTheme, theme, type Theme } from "./lib/theme.svelte";
   import DocumentPanel from "./DocumentPanel.svelte";
@@ -417,6 +418,7 @@
       {#if !ocr}<p class="note">{t("reading.noOcr")}</p>{/if}
       {#if current?.waiting}<p class="note">{t("sync.waiting")}</p>
       {:else if readOnly}<p class="note">{t(atServer ? "account.readOnly" : "sync.readOnly")}</p>{/if}
+      {#if current?.held_back}<p class="error" role="status">{heldBack(current.held_back)}</p>{/if}
       {#if readingProblem}<p class="error">{t("reading.problem", { problem: readingProblem })}</p>{/if}
       {#if message}<p class="note">{message}</p>{/if}
       {#if error}<p class="error">{error}</p>{/if}
@@ -428,6 +430,7 @@
       {:else if chosen && current}
         <DocumentPanel
           space={current.id}
+          held={current.held_back}
           id={chosen}
           {kinds}
           {readOnly}
