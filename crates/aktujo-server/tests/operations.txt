@@ -10,6 +10,7 @@ delete /api/v1/spaces/{space}/links/{link}
 delete /api/v1/spaces/{space}/lock-rules/{rule}
 delete /api/v1/spaces/{space}/members/{person}
 delete /api/v1/spaces/{space}/roles/{role}
+get /api/v1/erasures
 get /api/v1/sources
 get /api/v1/spaces
 get /api/v1/spaces/{space}/catalog
@@ -33,6 +34,7 @@ get /api/v1/spaces/{space}/members
 get /api/v1/spaces/{space}/roles
 get /api/v1/spaces/{space}/settings
 get /api/v1/status
+post /api/v1/erasures/{account}/{space}
 post /api/v1/search
 post /api/v1/spaces
 post /api/v1/spaces/{space}/accounts
