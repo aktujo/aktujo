@@ -1754,7 +1754,7 @@ export interface components {
         LinkApiView: {
             /**
              * @description Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other
-             *     file is given.
+             *     file is given, unless whoever runs the server chose otherwise.
              */
             download: boolean;
             /** @description The last day it can be opened. */
@@ -1900,7 +1900,7 @@ export interface components {
         NewLink: {
             /**
              * @description Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other
-             *     file is given.
+             *     file is given, unless whoever runs the server chose otherwise.
              * @default false
              */
             download: boolean;

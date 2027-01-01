@@ -6542,7 +6542,7 @@
         "properties": {
           "download": {
             "type": "boolean",
-            "description": "Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other\nfile is given."
+            "description": "Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other\nfile is given, unless whoever runs the server chose otherwise."
           },
           "expires": {
             "type": [
@@ -6898,7 +6898,7 @@
         "properties": {
           "download": {
             "type": "boolean",
-            "description": "Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other\nfile is given.",
+            "description": "Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other\nfile is given, unless whoever runs the server chose otherwise.",
             "default": false
           },
           "exactly_this": {

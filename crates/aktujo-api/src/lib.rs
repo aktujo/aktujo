@@ -43,7 +43,8 @@ mod views;
 
 pub use access::*;
 pub use guests::{
-    Guests, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords, guest_pages, guest_routes, serve_guests,
+    Guests, OtherFiles, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords, guest_pages, guest_routes,
+    guest_routes_with, serve_guests,
 };
 pub use views::*;
 

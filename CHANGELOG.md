@@ -8,6 +8,13 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+### Added
+
+- **What becomes of other files in guest links to view** is for whoever runs the server to choose: `guest_files` in
+  `server.toml`, `--guest-files` beside `--guests`. Files that are neither PDFs nor pictures are refused (as without the
+  setting), downloaded or shown; [what each means](https://aktujo.dev/server.html#guest-links). For programs built on
+  `aktujo-server`, `Settings` has a new field.
+
 ## [0.11.2] – 2027-01-01
 
 Guest links to view show PDFs and pictures only, and backups on NixOS. A data folder stays as it is: replace the program and

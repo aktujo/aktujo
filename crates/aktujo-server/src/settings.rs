@@ -8,6 +8,9 @@
 //! - `[provider]`: accounts elsewhere, at an OpenID provider. The server keeps everything in the folder `data`; `[http]`
 //!   and `[log]` are beside it.
 //!
+//! Beside them, `guest_files` says what guest links that do not allow downloading do with files that are neither PDFs nor
+//! pictures: `"refuse"` them, which is so without it, `"download"` or `"show"` them.
+//!
 //! `AKTUJO__PUBLIC_URL` overrides `public_url`, `AKTUJO__PROVIDER__CLIENT_SECRET` the `client_secret` of `[provider]`,
 //! `KERNOID__DATABASE__URL` the `url` of `[kernoid.database]`.
 
@@ -16,6 +19,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use aktujo_api::OtherFiles;
 use kernoid_auth::relying;
 use kernoid_config::{Config, PublicScheme};
 use kernoid_runtime::{ForwardedHeaders, LogFormat, Secret, Tls, net::IpNet};
@@ -50,6 +54,10 @@ pub struct Settings {
     /// The file with the server's key, 64 hexadecimal digits: under it the keys of every space are sealed.
     pub key_file: PathBuf,
     pub accounts: Accounts,
+    /// What guest links that do not allow downloading do with files that are neither PDFs nor pictures.
+    pub guest_files: OtherFiles,
+    /// What the file says there, if that is none of the values: they are refused then.
+    pub(crate) unknown_guest_files: Option<String>,
 }
 
 /// Where the accounts are, and what goes with it.
@@ -131,6 +139,7 @@ pub struct Log {
 struct Raw {
     public_url: String,
     key_file: PathBuf,
+    guest_files: Option<toml::Value>,
     kernoid: Option<toml::Table>,
     provider: Option<Provider>,
     data: Option<PathBuf>,
@@ -174,7 +183,16 @@ impl Settings {
                 Accounts::Provider(Box::new(Provided { data, provider, http, log }))
             }
         };
-        let settings = Settings { public_url, key_file: raw.key_file, accounts };
+        // A mistake here must not open more than is meant, and is no reason for a server not to start.
+        let guest_files =
+            raw.guest_files.as_ref().map(|said| said.as_str().and_then(|said| said.parse().ok()).ok_or(said));
+        let (guest_files, unknown) = match guest_files {
+            Some(Err(said)) => (OtherFiles::Refuse, Some(said.to_string())),
+            Some(Ok(guest_files)) => (guest_files, None),
+            None => (OtherFiles::default(), None),
+        };
+        let settings =
+            Settings { public_url, key_file: raw.key_file, accounts, guest_files, unknown_guest_files: unknown };
         settings.check()?;
         Ok(settings)
     }
@@ -325,6 +343,24 @@ mod tests {
         let over = Settings::read(&file(), env("AKTUJO__KEY_FILE", "/k")).unwrap();
         assert_eq!(over.key_file, PathBuf::from("/k"));
         assert!(Settings::read(&format!("unknown = 1\n{}", file()), vec![]).is_err());
+    }
+
+    #[test]
+    fn what_becomes_of_other_files_of_guest_links_is_refused_unless_said() {
+        for file in [file(), ELSEWHERE.to_owned()] {
+            let read = |line: &str, env| {
+                let settings = Settings::read(&format!("{line}\n{file}"), env).unwrap();
+                (settings.guest_files, settings.unknown_guest_files.is_some())
+            };
+            assert_eq!(read("", vec![]), (OtherFiles::Refuse, false));
+            assert_eq!(read("guest_files = \"refuse\"", vec![]), (OtherFiles::Refuse, false));
+            assert_eq!(read("guest_files = \"download\"", vec![]), (OtherFiles::Download, false));
+            assert_eq!(read("guest_files = \"show\"", vec![]), (OtherFiles::Show, false));
+            assert_eq!(read("", env("AKTUJO__GUEST_FILES", "show")), (OtherFiles::Show, false));
+            for unknown in ["\"Show\"", "\"\"", "true", "1", "[\"show\"]"] {
+                assert_eq!(read(&format!("guest_files = {unknown}"), vec![]), (OtherFiles::Refuse, true), "{unknown}");
+            }
+        }
     }
 
     #[test]

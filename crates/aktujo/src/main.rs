@@ -217,7 +217,7 @@ kernoid_runtime::commands! {
         /// organisations with accounts.
         Serve {
             /// The settings of a server for many people; without them, the server is this device's.
-            #[arg(long, conflicts = "port", conflicts = "guests", conflicts = "data", conflicts = "memory")]
+            #[arg(long, conflicts = "port", conflicts = "guests", conflicts = "guest_files", conflicts = "data", conflicts = "memory")]
             config: Option<PathBuf>,
             /// The port on 127.0.0.1.
             #[arg(long, default = "8071")]
@@ -226,6 +226,12 @@ kernoid_runtime::commands! {
             /// proxy with TLS in front of it.
             #[arg(long)]
             guests: Option<std::net::SocketAddr>,
+            /// What guest links that do not allow downloading do with files that are neither PDFs nor pictures: `refuse`
+            /// them; `download` – for these files the link then does not keep guests from it; or `show` them, without
+            /// scripts – the guest's browser may then connect to other servers, and a file, perhaps of somebody else, can
+            /// look like a page the guest knows.
+            #[arg(long, default = "refuse")]
+            guest_files: aktujo_api::OtherFiles,
             #[arg(flatten)]
             data: Data,
         },
@@ -372,14 +378,14 @@ fn main() -> Result<()> {
         Command::SetUp { config, organisation, administrator, name } => {
             server::set_up(&config, organisation, administrator, name)?
         }
-        Command::Serve { config: None, port, guests, data } => {
+        Command::Serve { config: None, port, guests, guest_files, data } => {
             if let Some((memory, needs)) = aktujo_service::short_of_memory() {
                 let [memory, needs] = [memory, needs].map(|bytes| bytes >> 20);
                 eprintln!("aktujo: {memory} MiB of memory are little to read files with; there should be {needs} MiB");
             }
             let (workspace, background) = data.open()?;
             let ready = |address: std::net::SocketAddr| println!("aktujo at http://{address} – Ctrl-C ends");
-            let guest_pages = aktujo_api::guest_routes(workspace.clone());
+            let guest_pages = aktujo_api::guest_routes_with(workspace.clone(), guest_files);
             let app = aktujo_web::around(aktujo_api::routes(workspace, background.clone()));
             let served = tokio::runtime::Runtime::new()?.block_on(async {
                 let api = aktujo_api::serve(app, port, ready);
@@ -434,7 +440,7 @@ mod tests {
         assert!(matches!(read("serve --memory"), Ok(Command::Serve { port: 8071, guests: None, .. })));
         assert!(matches!(
             read("serve --guests 0.0.0.0:8073 --port 1"),
-            Ok(Command::Serve { port: 1, guests: Some(_), .. })
+            Ok(Command::Serve { port: 1, guests: Some(_), guest_files: aktujo_api::OtherFiles::Refuse, .. })
         ));
         assert!(matches!(read("serve --config server.toml"), Ok(Command::Serve { config: Some(_), .. })));
         assert_eq!(read("serve --config server.toml --port 1").unwrap_err(), 2, "the settings say where");

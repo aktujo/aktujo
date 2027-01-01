@@ -92,7 +92,8 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 `/g/{id}/{secret}` shows what a link shows, asks for its password if it has one, and gives its files. With a
 link that allows downloading every file is downloaded; with one that does not, PDFs and pictures (PNG, JPEG, WebP, GIF)
 are shown in the browser and every other file is answered with `403` and a page that says why, in the language of
-`Accept-Language`. The pages are made by the server, without scripts. A relay alone serves no guest links.
+`Accept-Language` – unless whoever runs the server chose otherwise with `--guest-files`
+([what that means](server.md#guest-links)). The pages are made by the server, without scripts. A relay alone serves no guest links.
 OPEN: TLS – put a proxy in front.
 
 Ten wrong passwords from one address, or a hundred for one link, within an hour are answered with `429` and

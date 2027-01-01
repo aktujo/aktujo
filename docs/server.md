@@ -320,7 +320,23 @@ To try it out on one machine: `public_url = "http://docs.localhost:8074"`, and w
 For people without an account: the links are made at a document or a folder and lead to
 `/aktujo/links/<organisation>/g/…` on the same address. Ten wrong passwords from one address, or a hundred for one link,
 within an hour close it to further tries – for a quarter of an hour at first, then for longer. A link that does not allow
-downloading shows PDFs and pictures (PNG, JPEG, WebP, GIF); any other file is only named there.
+downloading shows PDFs and pictures (PNG, JPEG, WebP, GIF). What becomes of every other file there is for whoever runs the
+server to say, for all organisations, depending on how far they trust those who add documents. It is a line of its
+settings, above the first section, or `AKTUJO__GUEST_FILES` in the environment, and counts after a restart:
+
+```toml
+guest_files = "refuse"   # or "download", or "show"
+```
+
+- **`refuse`** – the file is named, not given. So it is without the line and with an unknown value, which the log tells.
+- **`download`** – the file is downloaded. For these files that lifts what the link says: whoever has a link to view can
+  save them.
+- **`show`** – the browser shows the file as it is, without running scripts in it. An HTML or SVG file can make the guest's
+  browser connect to other servers, which then learn the guest's network address and the time, and it can look like a page
+  the guest knows. The risk is the guest's, and the file may come from somebody else. The page of the link says so.
+
+`aktujo serve --guests` has the same as `--guest-files`. Links that allow downloading are not concerned: there every file is
+downloaded.
 
 ## Files that harm
 

@@ -339,6 +339,8 @@
   "link.revoke": "widerrufen",
   "guest.notShown": "Diese Datei lässt sich hier nicht anzeigen",
   "guest.notShownWhy": "Dieser Link erlaubt nur das Ansehen, und ansehen lassen sich hier nur PDF-Dateien und Bilder (PNG, JPEG, WebP, GIF). Für andere Dateien braucht es einen Link, der das Herunterladen erlaubt – von der Person, die diesen Link geschickt hat.",
+  "guest.othersDownloaded": "Andere Dateien als PDF-Dateien und Bilder werden hier heruntergeladen.",
+  "guest.othersShown": "Andere Dateien als PDF-Dateien und Bilder erscheinen so, wie sie sind. Eine solche Datei kann von Dritten stammen, wie eine bekannte Seite aussehen und deinen Browser mit fremden Servern verbinden. Gib darin nichts ein.",
   "access.you": "Du in diesem Space",
   "access.rights": "Du darfst: {rights}",
   "access.myName": "Dein Name für die anderen (löschbar)",

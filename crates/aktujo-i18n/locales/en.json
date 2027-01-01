@@ -339,6 +339,8 @@
   "link.revoke": "revoke",
   "guest.notShown": "This file cannot be shown here",
   "guest.notShownWhy": "This link is for viewing only, and only PDFs and pictures (PNG, JPEG, WebP, GIF) can be viewed here. For other files, ask whoever gave you the link for one that allows downloading.",
+  "guest.othersDownloaded": "Other files than PDFs and pictures are downloaded here.",
+  "guest.othersShown": "Other files than PDFs and pictures are shown as they are. Such a file may come from somebody else, look like a page you know, and make your browser connect to other servers. Enter nothing in it.",
   "access.you": "You in this space",
   "access.rights": "You may: {rights}",
   "access.myName": "Your name others read (erasable)",

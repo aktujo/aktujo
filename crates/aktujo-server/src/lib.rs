@@ -133,6 +133,7 @@ pub struct Server {
     home: Option<Arc<str>>,
     /// Whether everyone who is signed in may found spaces, or administrators only.
     own_spaces: bool,
+    guest_files: aktujo_api::OtherFiles,
     lease: Arc<lease::Lease>,
     shutdown: CancellationToken,
 }
@@ -148,6 +149,9 @@ impl Server {
     /// As [`start`](Self::start), with what the `program` built on this server gives.
     pub async fn start_with(settings: Settings, program: Program, shutdown: CancellationToken) -> Result<Self> {
         program.check(&settings)?;
+        if let Some(said) = &settings.unknown_guest_files {
+            tracing::warn!(%said, "guest_files is one of refuse, download, show: files of guest links are refused");
+        }
         let Program { tables, jobs, holders, reader, home, brand, in_process: _, without_own_spaces } = program;
         let (ground, lease) = match &settings.accounts {
             Accounts::Kernoid(config) => Ground::kernoid(prepare(config, &tables).await?, shutdown.clone()).await?,
@@ -197,7 +201,7 @@ impl Server {
         match started.await {
             Ok((front, organisations)) => {
                 let (home, own_spaces) = (home.map(Into::into), !without_own_spaces);
-                Ok(Self { front, organisations, home, own_spaces, lease, shutdown })
+                Ok(Self { front, organisations, home, own_spaces, guest_files: settings.guest_files, lease, shutdown })
             }
             Err(error) => {
                 shutdown.cancel();
@@ -238,7 +242,7 @@ impl Server {
         let home = self.home.as_deref();
         let (api_quick, api_transfers) = api::routes(&asking, home);
         let quick = quick.layer(Extension(asking.clone())).merge(api_quick);
-        let quick = quick.merge(guests::routes(self.organisations.clone()));
+        let quick = quick.merge(guests::routes(self.organisations.clone(), self.guest_files));
         let transfers = transfers.layer(Extension(asking)).merge(api_transfers);
         match (&self.front, home) {
             (Front::Kernoid(kernoid), None) => kernoid.router_with(quick, transfers),

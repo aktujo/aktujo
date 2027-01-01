@@ -5,7 +5,7 @@
 
 use std::{net::IpAddr, sync::Arc, time::Duration};
 
-use aktujo_api::{Guests, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords};
+use aktujo_api::{Guests, OtherFiles, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords};
 use axum::{
     Router,
     extract::{Path, Request, State},
@@ -33,8 +33,8 @@ pub(crate) fn path(organisation: &str) -> String {
 }
 
 /// The pages, for `kernoid.router_with`.
-pub(crate) fn routes(organisations: Arc<Organisations>) -> Router {
-    let pages = aktujo_api::guest_pages().layer(middleware::from_fn_with_state(organisations, find));
+pub(crate) fn routes(organisations: Arc<Organisations>, others: OtherFiles) -> Router {
+    let pages = aktujo_api::guest_pages().layer(middleware::from_fn_with_state((organisations, others), find));
     Router::new().nest(&path("{organisation}"), pages)
 }
 
@@ -45,14 +45,14 @@ struct Which {
 
 /// Finds the organisation a link is of. Without one, the page says that there is no such link.
 async fn find(
-    State(organisations): State<Arc<Organisations>>,
+    State((organisations, others)): State<(Arc<Organisations>, OtherFiles)>,
     Path(Which { organisation }): Path<Which>,
     mut request: Request,
     next: Next,
 ) -> Response {
     match organisations.with_guests(&organisation).await {
         Ok(Some(found)) => {
-            request.extensions_mut().insert(found.guests());
+            request.extensions_mut().insert(found.guests().other_files(others));
         }
         Ok(None) => {}
         Err(error) => tracing::error!(%error, "a guest link was not answered"),
