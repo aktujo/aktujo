@@ -89,8 +89,10 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 ## Guest links
 
 `aktujo serve --guests 0.0.0.0:8073` serves, on an address of its own, the pages of guest links – and nothing else:
-`/g/{id}/{secret}` shows what a link shows, asks for its password if it has one, and gives its files (to download only
-where the link allows it). The pages are made by the server, without scripts. A relay alone serves no guest links.
+`/g/{id}/{secret}` shows what a link shows, asks for its password if it has one, and gives its files. With a
+link that allows downloading every file is downloaded; with one that does not, PDFs and pictures (PNG, JPEG, WebP, GIF)
+are shown in the browser and every other file is answered with `403` and a page that says why, in the language of
+`Accept-Language`. The pages are made by the server, without scripts. A relay alone serves no guest links.
 OPEN: TLS – put a proxy in front.
 
 Ten wrong passwords from one address, or a hundred for one link, within an hour are answered with `429` and

@@ -13,6 +13,7 @@ keywords = ["aktujo", "api", "openapi", "documents", "archive"]
 categories = ["web-programming::http-server"]
 
 [dependencies]
+aktujo-i18n.workspace = true
 aktujo-service.workspace = true
 kernoid-core.workspace = true
 kernoid-codec = { workspace = true, features = ["base64", "percent"] }

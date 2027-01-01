@@ -22,7 +22,7 @@ The feature `ocr` of `aktujo-service` (on by default in `aktujo`) builds the OCR
 `aktujo-extract-det` and `aktujo-extract-latin` of [aktujo/models](https://github.com/aktujo/models), fetched by cargo
 like any dependency. `pnpm build` puts the web app into `crates/aktujo-web/web`, which `aktujo-web` embeds.
 
-The texts of the web app and the terminal interface are in `crates/aktujo-i18n/locales/`, one JSON file per
+The texts of the web app, the terminal interface and some of the guests' pages are in `crates/aktujo-i18n/locales/`, one JSON file per
 language; a new text gets a key in every file (tests of `aktujo-i18n` and `aktujo-tui` check it). Colours, fonts and the logo come from `aktujo/brand` only –
 copied, never drawn or edited here. To try the program without touching the key store: `cargo run -- serve --memory`.
 

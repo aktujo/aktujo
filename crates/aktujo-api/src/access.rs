@@ -479,7 +479,8 @@ pub struct LinkApiView {
     pub expires: Option<String>,
     /// Whether it has a password.
     pub password: bool,
-    /// Whether the guest may download the files.
+    /// Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other
+    /// file is given.
     pub download: bool,
     /// The person who made it.
     pub made_by: Option<String>,
@@ -515,7 +516,8 @@ pub struct NewLink {
     pub expires: Option<String>,
     /// A password the guest must give.
     pub password: Option<String>,
-    /// Whether the guest may download the files.
+    /// Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other
+    /// file is given.
     pub download: bool,
 }
 

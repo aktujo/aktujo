@@ -7,7 +7,7 @@
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -34,7 +34,7 @@ use serde::Deserialize;
 
 use aktujo_service::{GuestError, GuestView, Pass, Workspace};
 
-use crate::ranges::Wanted;
+use crate::{Language, ranges::Wanted, shown_as};
 
 /// What every guest page may load: nothing but itself, its own style and its own files.
 const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src 'self'; \
@@ -162,6 +162,25 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response {
     response
 }
 
+/// The texts of the guests' pages that are there in every language of the interfaces (`aktujo-i18n`).
+static TEXTS: LazyLock<Vec<(&str, HashMap<String, String>)>> = LazyLock::new(|| {
+    let texts = |json| serde_json::from_str(json).expect("the texts are JSON");
+    aktujo_i18n::LANGUAGES.iter().map(|(code, json)| (*code, texts(json))).collect()
+});
+
+/// A text in the language of the guest, English without it, and the language it is in.
+fn text(language: &str, key: &str) -> (&'static str, &'static str) {
+    let of = |(code, texts): &'static (&str, HashMap<String, String>)| Some((*code, texts.get(key)?.as_str()));
+    TEXTS.iter().find(|(code, _)| *code == language).and_then(of).or_else(|| of(&TEXTS[0])).expect("a key of English")
+}
+
+/// The answer instead of a file that a link to view does not give.
+fn not_shown(language: &str) -> Response {
+    let ((code, title), (_, why)) = (text(language, "guest.notShown"), text(language, "guest.notShownWhy"));
+    let body = format!("<div lang=\"{code}\"><h1>{}</h1><p>{}</p></div>", escape(title), escape(why));
+    page(StatusCode::FORBIDDEN, title, &body)
+}
+
 fn refused(error: GuestError, wrong: bool) -> Response {
     match error {
         GuestError::Password => {
@@ -195,13 +214,14 @@ fn size(bytes: u64) -> String {
 }
 
 /// What a link shows; its files are beside its own address, wherever that is.
-fn shown(view: &GuestView, secret: &str) -> Response {
+fn shown(view: &GuestView, secret: &str, language: &str) -> Response {
     let proof = view
         .proof
         .as_deref()
         .map(|p| format!("?p={}", percent::encode(p, &percent::NOT_UNRESERVED)))
         .unwrap_or_default();
     let mut body = format!("<h1>{}</h1>", escape(&view.title));
+    let mut all = true;
     if view.documents.is_empty() {
         body.push_str("<p>Nothing here.</p>");
     }
@@ -211,15 +231,21 @@ fn shown(view: &GuestView, secret: &str) -> Response {
         }
         body.push_str("<ul>");
         for (v, file) in document.files.iter().enumerate() {
-            let address = format!("{}/{d}/{v}{proof}", escape(secret));
-            body.push_str(&format!(
-                "<li><a href=\"{address}\">{}</a> <small>{}, {}</small></li>",
-                escape(&file.name),
-                escape(&file.media_type),
-                size(file.size),
-            ));
+            let mut name = escape(&file.name).to_string();
+            if view.download || shown_as(&file.media_type).is_some() {
+                name = format!("<a href=\"{}/{d}/{v}{proof}\">{name}</a>", escape(secret));
+            } else {
+                all = false;
+            }
+            body.push_str(
+                &format!("<li>{name} <small>{}, {}</small></li>", escape(&file.media_type), size(file.size),),
+            );
         }
         body.push_str("</ul>");
+    }
+    if !all {
+        let (code, why) = text(language, "guest.notShownWhy");
+        body.push_str(&format!("<p lang=\"{code}\">{}</p>", escape(why)));
     }
     if !view.download {
         body.push_str("<p><small>The files can be viewed here, not downloaded.</small></p>");
@@ -284,14 +310,20 @@ fn proof(given: &Given) -> Pass<'_> {
     given.p.as_deref().map_or(Pass::None, Pass::Proof)
 }
 
-async fn link(guests: Guests, Path(Link { id, secret }): Path<Link>, Query(given): Query<Given>) -> Response {
+async fn link(
+    guests: Guests,
+    Language(language): Language,
+    Path(Link { id, secret }): Path<Link>,
+    Query(given): Query<Given>,
+) -> Response {
     let at = secret.clone();
     let answer = looked(guests, move |_, w| w.guest(&id, &secret, proof(&given)).map_err(Refused::Link)).await;
-    answer.map_or_else(|error| error.page(false), |view| shown(&view, &at))
+    answer.map_or_else(|error| error.page(false), |view| shown(&view, &at, &language))
 }
 
 async fn unlock(
     guests: Guests,
+    Language(language): Language,
     client: Option<Extension<forwarded::Client>>,
     Path(Link { id, secret }): Path<Link>,
     Form(typed): Form<Typed>,
@@ -308,11 +340,12 @@ async fn unlock(
         }
         answer.map_err(Refused::Link)
     });
-    answer.await.map_or_else(|error| error.page(true), |view| shown(&view, &at))
+    answer.await.map_or_else(|error| error.page(true), |view| shown(&view, &at, &language))
 }
 
 async fn file(
     guests: Guests,
+    Language(language): Language,
     Path(LinkFile { id, secret, document, version }): Path<LinkFile>,
     Query(given): Query<Given>,
     asked: HeaderMap,
@@ -321,20 +354,25 @@ async fn file(
     let answer = looked(guests, move |_, workspace| {
         let (file, download) =
             workspace.guest_original(&id, &secret, proof(&given), document, version).map_err(Refused::Link)?;
+        let shown_as = shown_as(&file.media_type);
+        if !download && shown_as.is_none() {
+            return Ok(None);
+        }
         let found = wanted.find(workspace, &file).map_err(|error| Refused::Link(error.into()))?;
-        Ok((file, found, download))
+        Ok(Some((file, found, shown_as.filter(|_| !download))))
     });
-    let (file, found, download) = match answer.await {
-        Ok(found) => found,
+    let (file, found, shown_as) = match answer.await {
+        Ok(Some(found)) => found,
+        Ok(None) => return not_shown(&language),
         Err(error) => return error.page(false),
     };
     let name: String =
         file.name.chars().map(|c| if c.is_ascii_graphic() && c != '"' || c == ' ' { c } else { '_' }).collect();
-    let disposition = if download { "attachment" } else { "inline" };
+    let disposition = if shown_as.is_some() { "inline" } else { "attachment" };
     let mut response = found.answer(&file);
     let headers = response.headers_mut();
-    let media_type =
-        HeaderValue::from_str(&file.media_type).unwrap_or(HeaderValue::from_static("application/octet-stream"));
+    let media_type = HeaderValue::from_str(shown_as.unwrap_or(&file.media_type))
+        .unwrap_or(HeaderValue::from_static("application/octet-stream"));
     headers.insert(header::CONTENT_TYPE, media_type);
     if let Ok(value) = HeaderValue::from_str(&format!("{disposition}; filename=\"{name}\"")) {
         headers.insert(header::CONTENT_DISPOSITION, value);
@@ -486,5 +524,115 @@ mod tests {
 
         assert_eq!(get_page(&router, &format!("/g/{}/00", open.link.id)).await.0, StatusCode::NOT_FOUND);
         assert_eq!(get_page(&router, "/api/v1/status").await.0, StatusCode::NOT_FOUND);
+    }
+
+    /// A file as a guest gets it: the status, the headers and the body.
+    async fn get_file(router: &Router, path: &str, range: Option<&str>) -> (StatusCode, HeaderMap, String) {
+        let mut request = axum::http::Request::get(path).header(header::ACCEPT_LANGUAGE, "de-AT,en;q=0.5");
+        if let Some(range) = range {
+            request = request.header(header::RANGE, range);
+        }
+        let response = router.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        let (status, headers) = (response.status(), response.headers().clone());
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, headers, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    #[tokio::test]
+    async fn a_link_to_view_gives_only_pdfs_and_pictures() {
+        let shown = [
+            ("application/pdf", "application/pdf"),
+            ("image/png", "image/png"),
+            ("image/jpeg", "image/jpeg"),
+            ("image/webp", "image/webp"),
+            ("image/gif", "image/gif"),
+            ("Image/PNG", "image/png"),
+            ("image/png ; charset=utf-8", "image/png"),
+            // A browser may take the last of several types: only the one found in the list is said.
+            ("image/png;a=b, text/html", "image/png"),
+        ];
+        let kept = [
+            "text/html",
+            "TEXT/HTML; charset=utf-8",
+            "application/xhtml+xml",
+            "image/svg+xml",
+            "Image/SVG+XML",
+            "text/xml",
+            "text/plain",
+            "image/png, text/html",
+            "image/",
+            "application/octet-stream",
+            "audio/mpeg",
+            "no type",
+        ];
+        let mut workspace = Workspace::in_memory("laptop").unwrap();
+        let space = workspace.found_space("Home").unwrap();
+        let folder = workspace.make_folder(&space, "Shared", aktujo_service::Owner::Space, None).unwrap();
+        let mut links = Vec::new();
+        for media_type in kept.into_iter().chain(shown.iter().map(|(given, _)| *given)) {
+            let bytes = format!("SECRET {media_type}");
+            let file = NewFile { name: "file", media_type, bytes: bytes.as_bytes() };
+            let document = workspace.add_document(&space, file).unwrap().document;
+            workspace.file(&space, &document, &folder).unwrap();
+            let target = Target::Document(document);
+            let mut link =
+                |exactly, download| workspace.make_link(&space, &target, exactly, None, None, download).unwrap().path();
+            links.push((media_type, [link(false, false), link(true, false)], link(false, true)));
+        }
+        let folder = Target::Folder(folder);
+        let folders = [false, true]
+            .map(|exactly| workspace.make_link(&space, &folder, exactly, None, None, false).unwrap().path());
+        let router = guest_routes(Arc::new(Mutex::new(workspace)));
+
+        for (media_type, to_view, to_download) in &links {
+            let said = shown.iter().find(|(given, _)| given == media_type).map(|(_, said)| *said);
+            for (link, range) in
+                to_view.iter().flat_map(|link| [None, Some("bytes=0-3"), Some("bytes=999-")].map(|range| (link, range)))
+            {
+                let (status, headers, body) = get_file(&router, &format!("{link}/0/0"), range).await;
+                let at = format!("{media_type} {range:?}: {status} {headers:?} {body}");
+                assert_eq!(headers["x-content-type-options"], "nosniff", "{at}");
+                if let Some(said) = said {
+                    assert!(status.is_success() || status == StatusCode::RANGE_NOT_SATISFIABLE, "{at}");
+                    assert_eq!(headers[header::CONTENT_TYPE], said, "{at}");
+                    assert!(headers[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("inline"), "{at}");
+                } else {
+                    assert_eq!(status, StatusCode::FORBIDDEN, "{at}");
+                    assert!(!body.contains("SECR") && !headers.contains_key(header::ETAG), "{at}");
+                    assert!(body.contains("<div lang=\"de\"><h1>Diese Datei"), "{at}");
+                }
+            }
+            // Where downloading is allowed every file is given, and never shown.
+            let (status, headers, body) = get_file(&router, &format!("{to_download}/0/0"), None).await;
+            assert_eq!((status, body), (StatusCode::OK, format!("SECRET {media_type}")));
+            assert!(headers[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("attachment"), "{media_type}");
+            assert_eq!(headers["x-content-type-options"], "nosniff");
+        }
+        // The page of a link says so instead of leading there, in the language of the guest or in English.
+        let (kept, picture) = (&links[0], links.last().unwrap());
+        for (link, language, leads, said) in [
+            (&kept.1[0], "de-AT", false, Some("<p lang=\"de\">Dieser Link")),
+            (&kept.1[0], "fr", false, Some("<p lang=\"en\">This link")),
+            (&kept.2, "de", true, None),
+            (&picture.1[0], "de", true, None),
+        ] {
+            let request = axum::http::Request::get(link).header(header::ACCEPT_LANGUAGE, language);
+            let response = router.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let html = String::from_utf8(bytes.to_vec()).unwrap();
+            assert_eq!(html.contains("<a href="), leads, "{html}");
+            assert_eq!(html.contains("<p lang="), said.is_some(), "{html}");
+            assert!(said.is_none_or(|said| html.contains(said)), "{html}");
+        }
+        // The same through a folder, as it is and as it was.
+        for link in folders {
+            let mut given = 0;
+            for document in 0..links.len() {
+                let (status, _, body) = get_file(&router, &format!("{link}/{document}/0"), None).await;
+                given += usize::from(status == StatusCode::OK);
+                assert_eq!(status == StatusCode::OK, body.starts_with("SECRET"), "{document}: {status} {body}");
+            }
+            assert_eq!(given, shown.len(), "{link}");
+        }
     }
 }

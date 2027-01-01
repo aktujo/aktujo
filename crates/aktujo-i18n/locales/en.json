@@ -337,6 +337,8 @@
   "link.password": "Password",
   "link.download": "may download",
   "link.revoke": "revoke",
+  "guest.notShown": "This file cannot be shown here",
+  "guest.notShownWhy": "This link is for viewing only, and only PDFs and pictures (PNG, JPEG, WebP, GIF) can be viewed here. For other files, ask whoever gave you the link for one that allows downloading.",
   "access.you": "You in this space",
   "access.rights": "You may: {rights}",
   "access.myName": "Your name others read (erasable)",

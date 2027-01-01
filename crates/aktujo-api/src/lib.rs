@@ -956,8 +956,16 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Media types shown in the browser; every other file is downloaded.
+/// Media types shown in the browser; every other file is downloaded – or, by a guest link that does not allow that, not
+/// given at all.
 const SHOWN: [&str; 5] = ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"];
+
+/// The media type to show a file with in the browser, if it may be shown there. What whoever added the file wrote –
+/// capitals, parameters, a second type – is never passed on.
+fn shown_as(media_type: &str) -> Option<&'static str> {
+    let essence = media_type.split(';').next().unwrap_or_default().trim();
+    SHOWN.into_iter().find(|shown| essence.eq_ignore_ascii_case(shown))
+}
 
 /// The file of a version, with its media type – all of it, or the bytes a header `Range` asks for (one range).
 #[utoipa::path(get, path = "/api/v1/spaces/{space}/documents/{document}/versions/{number}/file",
@@ -980,11 +988,12 @@ async fn original(
             number.checked_sub(1).and_then(|i| document.versions.get(i)).ok_or_else(|| not_found("such version"))?;
         Ok::<_, ApiError>((version.original.clone(), wanted.find(workspace, &version.original)?))
     })?;
-    let shown = !download.download && SHOWN.contains(&original.media_type.as_str());
-    let media_type = if SHOWN.contains(&original.media_type.as_str()) || original.media_type.starts_with("text/plain") {
-        original.media_type.clone()
-    } else {
-        "application/octet-stream".to_owned()
+    let shown_as = shown_as(&original.media_type);
+    let shown = !download.download && shown_as.is_some();
+    let media_type = match shown_as {
+        Some(shown_as) => shown_as.to_owned(),
+        None if original.media_type.starts_with("text/plain") => original.media_type.clone(),
+        None => "application/octet-stream".to_owned(),
     };
     let name = encoded_name(&original.name);
     let disposition = format!("{}; filename*=UTF-8''{name}", if shown { "inline" } else { "attachment" });

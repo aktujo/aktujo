@@ -1752,7 +1752,10 @@ export interface components {
         };
         /** @description A guest link. */
         LinkApiView: {
-            /** @description Whether the guest may download the files. */
+            /**
+             * @description Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other
+             *     file is given.
+             */
             download: boolean;
             /** @description The last day it can be opened. */
             expires?: string | null;
@@ -1896,7 +1899,8 @@ export interface components {
         /** @description A new guest link. */
         NewLink: {
             /**
-             * @description Whether the guest may download the files.
+             * @description Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other
+             *     file is given.
              * @default false
              */
             download: boolean;

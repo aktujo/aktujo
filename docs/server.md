@@ -319,7 +319,8 @@ To try it out on one machine: `public_url = "http://docs.localhost:8074"`, and w
 
 For people without an account: the links are made at a document or a folder and lead to
 `/aktujo/links/<organisation>/g/…` on the same address. Ten wrong passwords from one address, or a hundred for one link,
-within an hour close it to further tries – for a quarter of an hour at first, then for longer.
+within an hour close it to further tries – for a quarter of an hour at first, then for longer. A link that does not allow
+downloading shows PDFs and pictures (PNG, JPEG, WebP, GIF); any other file is only named there.
 
 ## Files that harm
 

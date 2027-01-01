@@ -276,7 +276,8 @@ by the maintainer on 2026-11-19:
 - **What it shows** is chosen when the link is made: **this revision**, exactly – or **always the current one**.
 - An **expiry date** and a **password** can be set.
 - **View only** is the default; **download** can be allowed. aktujo's own viewers (web, apps) keep to it; a screenshot
-  cannot be prevented, and the interfaces do not promise more.
+  cannot be prevented, and the interfaces do not promise more. Viewed are PDFs and pictures (PNG, JPEG, WebP, GIF); the
+  server gives no other file to a guest who may not download it.
 - A document always shows **whether and how it is shared**: every link with what it shows, its expiry, whether it has
   a password and whether it allows download. Any link can be **revoked** there.
 

@@ -17,6 +17,12 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   ([how to](https://aktujo.dev/server.html#on-uflosc)). Tested on x86-64 with uflosc 0.2.0, which is also the first time the
   program for NixOS ran there.
 
+### Changed
+
+- **A guest link that does not allow downloading shows PDFs and pictures** (PNG, JPEG, WebP, GIF). Any other file is named
+  there, with a note in the guest's language, but not given (`403`). For text, sound and everything else, make a link that
+  allows downloading.
+
 ## [0.11.1] – 2026-12-31
 
 A module for NixOS, and kernoid 0.13.3. A data folder stays as it is: replace the program and start it.
