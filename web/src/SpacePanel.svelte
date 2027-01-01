@@ -2,6 +2,7 @@
 <script lang="ts">
   import { addAccount, api, atServer, type Space } from "./lib/api";
   import AccessPanel from "./AccessPanel.svelte";
+  import LinksPanel from "./LinksPanel.svelte";
   import { confirmedPerson } from "./lib/held";
   import { t } from "./lib/i18n.svelte";
   import type { components } from "./lib/api-types";
@@ -291,5 +292,6 @@
     {/if}
   {/if}
 
+  {#if !space.waiting}<LinksPanel space={space.id} />{/if}
   <AccessPanel {space} {members} {onchange} />
 </article>

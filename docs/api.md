@@ -59,6 +59,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | GET | `D/revisions/{revision}` | a revision as its snapshot holds it – the one a lock fixed |
 | POST | `D/purge` | deletes a document from the bin for good, on every device – not while it is locked. While changes about it are not shown yet (`held_back` of the document) it is `409`, until it is asked with `?confirmed=` and their `code`: show a person the devices, the number and the day before |
 | GET, POST | `D/links`, `/spaces/{space}/folders/{folder}/links` | guest links: `{"exactly_this", "expires", "password", "download"}`. Each says whether it is `open` now, when it `ends`, whether a guest `may_download`, and which rule of the administration it is `closed_by`. One the rules do not allow is not made: `403` with the `policy` and its `origin` (`operator`, `tenant` or `place`) |
+| GET | `/spaces/{space}/links` | every guest link of the space to a document or folder whoever asks may see, the newest first, each with the `document` or `folder` it shows and its `title` |
 | GET | `/spaces/{space}/link-rules` | what the administration allows guest links in the space: `{"allowed", "expiry_required", "max_days", "password_required", "download"}`; without an administration everything |
 | DELETE | `/spaces/{space}/links/{link}` | revokes a guest link |
 | POST | `D/trash`, `D/restore` | puts the document in the bin, takes it out |

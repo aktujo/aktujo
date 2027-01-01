@@ -5,7 +5,8 @@
   import { t } from "./lib/i18n.svelte";
   import { rule } from "./lib/links";
 
-  let { link, onrevoke }: { link: Link; onrevoke: () => void } = $props();
+  let { link, title, onrevoke }: { link: Link; /** What it leads to, if that is not plain. */ title?: string; onrevoke: () => void } =
+    $props();
 
   /** A server knows the whole address of a link; one's own program only its path. */
   const address = $derived(atServer ? location.origin + link.path : link.path);
@@ -15,6 +16,7 @@
 </script>
 
 <span>
+  {#if title}<strong>{title}</strong> ·{/if}
   <code class="path">{address}</code>
   · {link.revision ? t("link.exactly") : t("link.current")}
   {#if link.expires}· {t("link.until", { day: link.expires })}{/if}
@@ -22,6 +24,8 @@
   {#if link.download}· {t("link.download")}{/if}
   {#if link.closed_by}
     · <strong>{t("link.closedBy", { rule: rule(link.closed_by) })}</strong>
+  {:else if link.in_bin && !link.open}
+    · <strong>{t("link.inBin")}</strong>
   {:else if !link.open}
     · <strong>{t("link.ended")}</strong>
   {:else}

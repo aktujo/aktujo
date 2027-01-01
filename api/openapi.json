@@ -4182,6 +4182,56 @@
         }
       }
     },
+    "/api/v1/spaces/{space}/links": {
+      "get": {
+        "tags": [],
+        "summary": "Every guest link of a space, the newest first: those of the documents and folders whoever asks may see.",
+        "operationId": "space_links",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpaceLinkView"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/spaces/{space}/links/{link}": {
       "delete": {
         "tags": [],
@@ -6706,7 +6756,8 @@
           "download",
           "made",
           "open",
-          "may_download"
+          "may_download",
+          "in_bin"
         ],
         "properties": {
           "closed_by": {
@@ -6740,6 +6791,10 @@
             "type": "string",
             "description": "Its identity."
           },
+          "in_bin": {
+            "type": "boolean",
+            "description": "Whether its document is in the bin. A link that always shows the current revision then shows nothing, until the\ndocument is taken out."
+          },
           "made": {
             "type": "integer",
             "format": "int64",
@@ -6759,7 +6814,7 @@
           },
           "open": {
             "type": "boolean",
-            "description": "Whether it can be opened now: it has not ended, and the rules of the administration allow it."
+            "description": "Whether it can be opened now: it has not ended, the rules of the administration allow it, and what it shows is not\nin the bin."
           },
           "password": {
             "type": "boolean",
@@ -7988,6 +8043,41 @@
             "description": "The new space."
           }
         }
+      },
+      "SpaceLinkView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LinkApiView",
+            "description": "The link."
+          },
+          {
+            "type": "object",
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "document": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The document it shows – or else a folder."
+              },
+              "folder": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The folder it shows."
+              },
+              "title": {
+                "type": "string",
+                "description": "The title of the document, or the name of the folder."
+              }
+            }
+          }
+        ],
+        "description": "A guest link in a list of all of a space, with what it leads to."
       },
       "SpaceName": {
         "type": "object",

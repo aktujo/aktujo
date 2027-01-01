@@ -1009,6 +1009,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every guest link of a space, the newest first: those of the documents and folders whoever asks may see. */
+        get: operations["space_links"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/links/{link}": {
         parameters: {
             query?: never;
@@ -1822,6 +1839,11 @@ export interface components {
             /** @description Its identity. */
             id: string;
             /**
+             * @description Whether its document is in the bin. A link that always shows the current revision then shows nothing, until the
+             *     document is taken out.
+             */
+            in_bin: boolean;
+            /**
              * Format: int64
              * @description When it was made, in milliseconds since 1970.
              */
@@ -1830,7 +1852,10 @@ export interface components {
             made_by?: string | null;
             /** @description Whether a guest may download the files now: the rules may forbid what the link allows. */
             may_download: boolean;
-            /** @description Whether it can be opened now: it has not ended, and the rules of the administration allow it. */
+            /**
+             * @description Whether it can be opened now: it has not ended, the rules of the administration allow it, and what it shows is not
+             *     in the bin.
+             */
             open: boolean;
             /** @description Whether it has a password. */
             password: boolean;
@@ -2325,6 +2350,15 @@ export interface components {
             skipped: string[];
             /** @description The new space. */
             space: string;
+        };
+        /** @description A guest link in a list of all of a space, with what it leads to. */
+        SpaceLinkView: components["schemas"]["LinkApiView"] & {
+            /** @description The document it shows – or else a folder. */
+            document?: string | null;
+            /** @description The folder it shows. */
+            folder?: string | null;
+            /** @description The title of the document, or the name of the folder. */
+            title: string;
         };
         /** @description A new space, or a new name for one. */
         SpaceName: {
@@ -5472,6 +5506,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkRulesView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    space_links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceLinkView"][];
                 };
             };
             404: {

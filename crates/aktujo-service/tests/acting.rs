@@ -139,6 +139,8 @@ fn folders_groups_and_links_are_seen_by_those_they_are_shown_to() {
     let score = as_ada.add_document_as(&space, file(b"a score"), adding(&inner)).unwrap().document;
     let link =
         as_ada.make_link(&space, &Target::Document(score.clone()), LinkTerms::default(), &SpaceRules::none()).unwrap();
+    let of_folder =
+        as_ada.make_link(&space, &Target::Folder(folder.clone()), LinkTerms::default(), &SpaceRules::none()).unwrap();
     drop(as_ada);
 
     let as_bob = server.act(&bob);
@@ -146,12 +148,15 @@ fn folders_groups_and_links_are_seen_by_those_they_are_shown_to() {
     assert_eq!(as_bob.folders(&space).unwrap().len(), 2, "down to the bottom");
     assert_eq!(as_bob.groups(&space).unwrap()[0].persons, [ada.clone(), bob.clone()].into());
     assert_eq!(as_bob.links(&space, &Target::Document(score.clone())).unwrap().len(), 1);
+    let all: Vec<_> = as_bob.all_links(&space).unwrap().into_iter().map(|link| &link.link.id).collect();
+    assert_eq!(all, [&of_folder.link.id, &link.link.id], "the newest first");
     drop(as_bob);
 
     let as_eve = server.act(&eve);
     missing(as_eve.document(&space, &score));
     assert!(as_eve.folders(&space).unwrap().is_empty() && as_eve.groups(&space).unwrap().is_empty());
     assert!(as_eve.links(&space, &Target::Document(score.clone())).unwrap().is_empty());
+    assert!(as_eve.all_links(&space).unwrap().is_empty(), "neither of the document nor of the folder");
     drop(as_eve);
 
     // A guest link is not a person's: the server answers it for whoever has it.

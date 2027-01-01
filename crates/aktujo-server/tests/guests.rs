@@ -157,3 +157,75 @@ async fn the_rules_of_the_administration_hold_for_guest_links() {
     running.server.stop().await.unwrap();
     place.remove().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn everybody_finds_the_links_to_what_they_see_in_one_list() {
+    let Some(place) = Place::new().await else { return };
+    let running = place.server().await;
+    let ada = running.sign_in("ada@one.example").await;
+    let first = running.first().await;
+    running.account(first, "bob@one.example", "Bob").await;
+    let bob = running.sign_in("bob@one.example").await;
+    let api = "/aktujo/api/v1/spaces";
+    let (_, space) = running.send("POST", api, &ada, json!({"name": "Home"})).await;
+    let space = format!("{api}/{}", space["id"].as_str().unwrap());
+    let all = format!("{space}/links");
+    assert_eq!(running.send("GET", &all, &ada, Value::Null).await, (StatusCode::OK, json!([])));
+    assert_eq!(running.send("GET", &all, &bob, Value::Null).await.0, StatusCode::NOT_FOUND, "not in the space yet");
+    let someone = json!({"address": "bob@one.example", "role": "user"});
+    assert_eq!(running.send("POST", &format!("{space}/accounts"), &ada, someone).await.0, StatusCode::CREATED);
+
+    let linked = async |name: &str, more: &str, terms: Value| {
+        let add = format!("{space}/documents?name={name}{more}");
+        let (_, added) = running.send_bytes("POST", &add, &ada, "text/plain", name.into()).await;
+        let added: Value = serde_json::from_slice(&added).unwrap();
+        let document = format!("{space}/documents/{}", added["document"].as_str().unwrap());
+        let (status, link) = running.send("POST", &format!("{document}/links"), &ada, terms).await;
+        assert_eq!(status, StatusCode::OK, "{link}");
+        (document, link["id"].as_str().unwrap().to_owned())
+    };
+    let (_, diary) = linked("diary.txt", "&private=true", json!({})).await;
+    let (_, rules) = linked("rules.txt", "", json!({"password": "sesame"})).await;
+    let (notes, kept) = linked("notes.txt", "", json!({"expires": "2999-12-31"})).await;
+    let list = async |token: &str| {
+        let (status, list) = running.send("GET", &all, token, Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        list.as_array().unwrap().clone()
+    };
+    let ids = |list: &[Value]| list.iter().map(|link| link["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    let hers = list(&ada).await;
+    assert_eq!(ids(&hers), [kept.clone(), rules.clone(), diary.clone()], "the newest first");
+    assert_eq!((&hers[0]["title"], &hers[0]["open"]), (&json!("notes"), &json!(true)), "{hers:?}");
+    let his = list(&bob).await;
+    assert_eq!(ids(&his), [kept.clone(), rules.clone()]);
+    assert!(!serde_json::to_string(&his).unwrap().contains("diary"), "nor what her own document is called");
+
+    // What a rule and the bin close says so.
+    let rule = "/v1/tenant/policies/links.password_required";
+    assert!(running.send("PUT", rule, &ada, json!({"value": true})).await.0.is_success());
+    let states = |list: &[Value]| {
+        list.iter()
+            .map(|link| (link["open"] == true, link["closed_by"].as_str().map(str::to_owned)))
+            .collect::<Vec<_>>()
+    };
+    let closed = (false, Some("links.password_required".to_owned()));
+    assert_eq!(states(&list(&bob).await), [closed, (true, None)]);
+    assert!(running.send("DELETE", rule, &ada, Value::Null).await.0.is_success());
+    assert!(running.send("POST", &format!("{notes}/trash"), &ada, Value::Null).await.0.is_success());
+    let his = list(&bob).await;
+    assert_eq!((&his[0]["in_bin"], &his[0]["open"]), (&json!(true), &json!(false)), "{his:?}");
+    let path = his[0]["path"].as_str().unwrap();
+    assert_eq!(page(&running, "GET", path, "").await.0, StatusCode::NOT_FOUND);
+
+    // Revoking needs to have made it, to own what it shows, or the right.
+    assert_eq!(running.send("DELETE", &format!("{all}/{diary}"), &bob, Value::Null).await.0, StatusCode::NOT_FOUND);
+    let (_, members) = running.send("GET", &format!("{space}/members"), &ada, Value::Null).await;
+    let person = members.as_array().unwrap().iter().find(|m| m["name"] == "Bob").unwrap()["person"].as_str().unwrap();
+    let given = running.send("PUT", &format!("{space}/members/{person}/role"), &ada, json!({"role": "guest"})).await;
+    assert!(given.0.is_success(), "{given:?}");
+    assert_eq!(running.send("DELETE", &format!("{all}/{rules}"), &bob, Value::Null).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(running.send("DELETE", &format!("{all}/{rules}"), &ada, Value::Null).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(ids(&list(&ada).await), [kept, diary]);
+    running.server.stop().await.unwrap();
+    place.remove().await;
+}

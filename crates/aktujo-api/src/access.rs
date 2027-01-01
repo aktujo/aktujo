@@ -46,6 +46,7 @@ use crate::{
         folder_links,
         make_folder_link,
         link_rules,
+        space_links,
         revoke_link,
         roles,
         define_role,
@@ -488,7 +489,8 @@ pub struct LinkApiView {
     pub made_by: Option<String>,
     /// When it was made, in milliseconds since 1970.
     pub made: u64,
-    /// Whether it can be opened now: it has not ended, and the rules of the administration allow it.
+    /// Whether it can be opened now: it has not ended, the rules of the administration allow it, and what it shows is not
+    /// in the bin.
     pub open: bool,
     /// The rule that closes it, `links.allowed` for example; it opens again when the rule is taken back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -498,6 +500,25 @@ pub struct LinkApiView {
     pub ends: Option<u64>,
     /// Whether a guest may download the files now: the rules may forbid what the link allows.
     pub may_download: bool,
+    /// Whether its document is in the bin. A link that always shows the current revision then shows nothing, until the
+    /// document is taken out.
+    pub in_bin: bool,
+}
+
+/// A guest link in a list of all of a space, with what it leads to.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct SpaceLinkView {
+    /// The document it shows – or else a folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
+    /// The folder it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// The title of the document, or the name of the folder.
+    pub title: String,
+    /// The link.
+    #[serde(flatten)]
+    pub link: LinkApiView,
 }
 
 /// What the administration allows guest links in a space.
@@ -516,9 +537,10 @@ pub struct LinkRulesView {
 }
 
 impl LinkApiView {
-    fn of(shared: &Shared, link: &aktujo_service::LinkView, rules: &SpaceRules) -> Self {
+    fn of(shared: &Shared, link: &aktujo_service::LinkView, in_bin: bool, rules: &SpaceRules) -> Self {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let open = rules.open(link, u64::try_from(now.as_millis()).unwrap_or(u64::MAX));
+        let shows = !in_bin || link.link.shows != aktujo_service::Shows::Current;
         LinkApiView {
             id: link.link.id.clone(),
             path: format!("{}{}", shared.links, link.path()),
@@ -531,10 +553,11 @@ impl LinkApiView {
             download: link.link.download,
             made_by: link.made_by.as_ref().map(ToString::to_string),
             made: link.at.wall_ms,
-            open: open.is_ok(),
+            open: open.is_ok() && shows,
             closed_by: open.err().and_then(|closed| closed.policy()).map(str::to_owned),
             ends: open.ok().and_then(|open| u64::try_from(open.expires?).ok()?.checked_mul(1000)),
-            may_download: open.is_ok_and(|open| open.download),
+            may_download: shows && open.is_ok_and(|open| open.download),
+            in_bin,
         }
     }
 }
@@ -952,7 +975,40 @@ fn links_of(shared: &Shared, space: &SpaceId, target: &Target) -> Answer<Vec<Lin
     let rules = shared.rules(space)?;
     let workspace = shared.lock();
     let links = workspace.links(space, target)?;
-    Ok(Json(links.into_iter().map(|link| LinkApiView::of(shared, link, &rules)).collect()))
+    let in_bin = target_of(&workspace, space, target)?.1;
+    Ok(Json(links.into_iter().map(|link| LinkApiView::of(shared, link, in_bin, &rules)).collect()))
+}
+
+/// The title of what a link shows, and whether it is in the bin.
+fn target_of(workspace: &Workspace, space: &SpaceId, target: &Target) -> Result<(String, bool), ApiError> {
+    Ok(match target {
+        Target::Document(document) => {
+            let document = workspace.document(space, document)?;
+            (document.title.clone(), document.trashed)
+        }
+        Target::Folder(folder) => (workspace.folder(space, folder)?.name.clone(), false),
+    })
+}
+
+/// Every guest link of a space, the newest first: those of the documents and folders whoever asks may see.
+#[utoipa::path(get, path = "/api/v1/spaces/{space}/links",
+    params(("space" = String, Path, description = "the space")),
+    responses((status = 200, body = Vec<SpaceLinkView>), (status = 404, body = Problem), (status = 503, body = Problem)))]
+async fn space_links(shared: Shared, Path(s): Path<String>) -> Answer<Vec<SpaceLinkView>> {
+    let space = space(&s)?;
+    // Only for who is in the space.
+    shared.lock().my_rights(&space)?;
+    let rules = shared.rules(&space)?;
+    let workspace = shared.lock();
+    let view = |link: &aktujo_service::LinkView| {
+        let (title, in_bin) = target_of(&workspace, &space, &link.target)?;
+        let (document, folder) = match &link.target {
+            Target::Document(document) => (Some(document.to_string()), None),
+            Target::Folder(folder) => (None, Some(folder.to_string())),
+        };
+        Ok(SpaceLinkView { document, folder, title, link: LinkApiView::of(&shared, link, in_bin, &rules) })
+    };
+    Ok(Json(workspace.all_links(&space)?.into_iter().map(view).collect::<Result<_, ApiError>>()?))
 }
 
 fn make(shared: &Shared, space: &SpaceId, target: &Target, new: NewLink) -> Answer<LinkApiView> {
@@ -963,9 +1019,12 @@ fn make(shared: &Shared, space: &SpaceId, target: &Target, new: NewLink) -> Answ
         password: new.password.as_deref(),
         download: new.download,
     };
-    let link = shared.lock().make_link(space, target, terms, &rules)?;
+    let mut workspace = shared.lock();
+    let link = workspace.make_link(space, target, terms, &rules)?;
+    let in_bin = target_of(&workspace, space, target)?.1;
+    drop(workspace);
     shared.changed();
-    Ok(Json(LinkApiView::of(shared, &link, &rules)))
+    Ok(Json(LinkApiView::of(shared, &link, in_bin, &rules)))
 }
 
 /// The guest links of a document.
@@ -1320,6 +1379,7 @@ pub(crate) fn routes(api: Router) -> Router {
         .route(&format!("{document}/links"), get(document_links).post(make_document_link))
         .route("/spaces/{space}/links/{link}", delete(revoke_link))
         .route("/spaces/{space}/link-rules", get(link_rules))
+        .route("/spaces/{space}/links", get(space_links))
         .route("/spaces/{space}/roles", get(roles))
         .route("/spaces/{space}/roles/{role}", put(define_role).delete(remove_role))
         .route("/spaces/{space}/members/{person}/role", put(give_role))

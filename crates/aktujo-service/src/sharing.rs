@@ -647,6 +647,13 @@ impl Workspace {
         Ok(links)
     }
 
+    /// Every guest link of a space, the newest first: those of the documents and folders that are seen here.
+    pub fn all_links(&self, space: &SpaceId) -> Result<Vec<&LinkView>, AppError> {
+        let mut links: Vec<&LinkView> = self.view(space)?.links.values().collect();
+        links.sort_by(|a, b| b.at.cmp(&a.at));
+        Ok(links)
+    }
+
     fn target_stream(&self, space: &SpaceId, target: &Target) -> Result<(StreamId, Owner), AppError> {
         Ok(match target {
             Target::Document(document) => {

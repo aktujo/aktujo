@@ -26,6 +26,10 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   [the rules](https://aktujo.dev/server.html#rules-for-guest-links). In the API a link has `open`, `closed_by`, `ends` and
   `may_download`, a refusal `policy` and `origin`, and `GET /spaces/{space}/link-rules` says what is allowed.
 
+- **Every guest link of a space in one list**, in the web app where the space is shared: what it leads to, whether it is open and
+  why not, and revoking it. Everybody sees the links to what they can see. In the API it is `GET /spaces/{space}/links`, and a
+  link says whether its document is `in_bin`; for programs built on the crates, `Workspace::all_links`.
+
 ### Changed
 
 - **Files that can run scripts are not shown to guests on a server with accounts of its own**, `guest_files = "show"` or not:

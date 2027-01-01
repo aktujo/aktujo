@@ -354,7 +354,8 @@ hold for the links there are, from the next request on, and when a rule is taken
 | `files.active_content` | HTML, SVG and other XML are never shown, as they can run scripts; with `hide` they are not given at all |
 
 Of these rules and `guest_files` the stricter one holds. A guest is not told of a rule: a link it closes is one that does
-not exist. The members see at a document which link is closed, and why. While the rules cannot be read, no guest link opens.
+not exist. The members see which link is closed, and why, at a document and in the list of all links of the space, where it
+is shared. While the rules cannot be read, no guest link opens.
 
 They are set in kernoid's administration (*Security › Rules*) or over its API: `PUT /v1/tenant/policies/links.max_days` with
 `{"value": 30}`. Those of a single space are set only over the API, with `?place=space:<space>`, and with the program
