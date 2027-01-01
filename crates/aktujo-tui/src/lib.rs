@@ -28,8 +28,8 @@ use ratatui::{
 
 use aktujo_service::{
     After, AppError, Audience, Bin, Document, DocumentId, Entry, FieldDef, FieldType, Kind, NewFile, Permission,
-    ReadState, Reader, Search, SpaceInfo, Standing, Syncer, Target, TemplateOrigin, Value, Watcher, Weighted, Worker,
-    Workspace, date_of, kind_id,
+    ReadState, Reader, Search, SpaceId, SpaceInfo, Standing, Syncer, Target, TemplateOrigin, Value, Watcher, Weighted,
+    Worker, Workspace, date_of, kind_id,
 };
 
 mod texts;
@@ -312,6 +312,8 @@ pub struct App {
     rows: Vec<Row>,
     selected: Option<usize>,
     input: Option<(Prompt, String)>,
+    /// The document [`Prompt::PurgeAnyway`] asks about, whatever is selected by the time it is answered.
+    purging: Option<(SpaceId, DocumentId)>,
     message: String,
     /// Whether the interface has the mouse.
     pub mouse: bool,
@@ -383,6 +385,7 @@ impl App {
             rows: Vec::new(),
             selected: None,
             input: None,
+            purging: None,
             message: String::new(),
             mouse: true,
             quit: false,
@@ -469,6 +472,34 @@ impl App {
             self.message = error.to_string();
         }
         self.changed();
+        self.reload();
+    }
+
+    /// Purges a document. While changes about it are not shown yet, they are shown and a person confirms with their code –
+    /// again, if it is another by then.
+    fn purge(&mut self, space: &SpaceId, document: &DocumentId, code: Option<&str>) {
+        let (purged, title) = {
+            let mut workspace = self.lock();
+            let title = workspace.document(space, document).map(|document| document.title.clone()).unwrap_or_default();
+            let purged = match code {
+                Some(code) => workspace.purge_confirmed(space, document, code),
+                None => workspace.purge(space, document),
+            };
+            (purged, title)
+        };
+        match purged {
+            Ok(()) => self.wake(),
+            Err(AppError::HeldBack(held)) => {
+                let asked = [("by", held_by(&self.texts, &held)), ("title", title)];
+                let asked =
+                    self.texts.fill("held.confirm", &asked.each_ref().map(|(key, value)| (*key, value.as_str())));
+                let how = self.texts.fill("held.confirmPrompt", &[("code", &held.code)]);
+                self.message = format!("{asked} – {how}");
+                self.purging = Some((space.clone(), document.clone()));
+                self.input = Some((Prompt::PurgeAnyway, String::new()));
+            }
+            Err(error) => self.message = error.to_string(),
+        }
         self.reload();
     }
 
@@ -569,8 +600,9 @@ impl App {
             }),
             Prompt::Lock => self.on_document(|w, s, d| w.lock(&s.id, &d.id, &text, None).map(|_| ())),
             Prompt::PurgeAnyway => {
-                self.on_document(|w, s, d| w.purge_confirmed(&s.id, &d.id, text.trim()));
-                self.wake();
+                if let Some((space, document)) = self.purging.take() {
+                    self.purge(&space, &document, Some(text.trim()));
+                }
             }
             Prompt::StartSync => {
                 let texts = self.texts.clone();
@@ -860,24 +892,9 @@ impl App {
                 }
             }
             KeyCode::Char('P') => {
-                let mut held = None;
-                self.on_document(|w, s, d| match w.purge(&s.id, &d.id) {
-                    Err(AppError::HeldBack(waits)) => {
-                        held = Some((waits, d.title.clone()));
-                        Ok(())
-                    }
-                    done => done,
-                });
-                match held {
-                    // Shown what it is, a person confirms it by its code.
-                    Some((held, title)) => {
-                        let by = held_by(&self.texts, &held);
-                        let asked = self.texts.fill("held.confirm", &[("by", &by), ("title", &title)]);
-                        let how = self.texts.fill("held.confirmPrompt", &[("code", &held.code)]);
-                        self.message = format!("{asked} – {how}");
-                        prompt(self, Prompt::PurgeAnyway, String::new());
-                    }
-                    None => self.wake(),
+                let chosen = self.spaces.get(self.space).zip(self.selected.and_then(|i| self.rows.get(i)));
+                if let Some((space, document)) = chosen.map(|(space, row)| (space.id.clone(), row.id.clone())) {
+                    self.purge(&space, &document, None);
                 }
             }
             KeyCode::Char('I') => prompt(self, Prompt::Improve, String::new()),
@@ -1268,7 +1285,12 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         &mut state,
     );
     app.list = list;
-    frame.render_widget(Paragraph::new(app.details()).wrap(Wrap { trim: false }).block(Block::bordered()), detail);
+    // What a person is to confirm is before them while they do.
+    let detailed = match app.input {
+        Some((Prompt::PurgeAnyway, _)) => vec![Line::from(app.message.clone())],
+        _ => app.details(),
+    };
+    frame.render_widget(Paragraph::new(detailed).wrap(Wrap { trim: false }).block(Block::bordered()), detail);
 
     let text = match &app.input {
         Some((prompt, input)) => {
@@ -1481,6 +1503,61 @@ mod tests {
         assert!(workspace.lock().unwrap().kinds(&space).unwrap().is_empty());
         app.key(KeyCode::Esc.into());
         assert!(app.input.is_none());
+    }
+
+    #[test]
+    fn what_is_not_shown_yet_is_shown_and_confirmed_before_it_is_deleted() {
+        let year = 365 * 24 * 60 * 60 * 1000;
+        let workspace = Arc::new(Mutex::new(Workspace::in_memory("laptop").unwrap()));
+        let mut app = App::new(workspace.clone(), None, None, Texts::of("en"));
+        typed(&mut app, "Home");
+        let space = app.spaces[0].id.clone();
+        let [lease, bill] = ["Lease", "Bill"].map(|name| {
+            let mut w = workspace.lock().unwrap();
+            let file = NewFile { name, media_type: "text/plain", bytes: name.as_bytes() };
+            let document = w.add_document(&space, file).unwrap().document;
+            w.trash(&space, &document).unwrap();
+            document
+        });
+        let url = kernoid_relay::testing::start(aktujo_service::CRYPT_DOMAIN.scheme);
+        workspace.lock().unwrap().start_sync(&space, &url, None).unwrap();
+        workspace.lock().unwrap().arrives_ahead(&space, Some(&lease), year).unwrap();
+        let code = || workspace.lock().unwrap().document_held_back(&space, &lease).unwrap().unwrap().code;
+        app.key(KeyCode::Char('b').into());
+        app.selected = app.rows.iter().position(|row| row.id == lease);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let mut seen = |app: &mut App| {
+            terminal.draw(|frame| draw(frame, app)).unwrap();
+            screen(&terminal)
+        };
+        app.key(KeyCode::Char('P').into());
+        let (first, asked) = (code(), seen(&mut app));
+        assert!(asked.contains("laptop: 1 until") && asked.contains(&first), "{asked}");
+        // Another change came in meanwhile: it is asked anew.
+        workspace.lock().unwrap().arrives_ahead(&space, Some(&lease), year).unwrap();
+        typed(&mut app, &first);
+        let (second, asked) = (code(), seen(&mut app));
+        assert!(second != first && asked.contains("laptop: 2 until") && asked.contains(&second), "{asked}");
+        app.key(KeyCode::Esc.into());
+        assert!(workspace.lock().unwrap().document(&space, &lease).is_ok());
+
+        // Another device takes the document out of the bin: the answer is about that one, not the one now in its place.
+        app.key(KeyCode::Char('P').into());
+        workspace.lock().unwrap().restore(&space, &lease).unwrap();
+        app.reload();
+        assert_eq!(app.rows[app.selected.unwrap()].id, bill);
+        typed(&mut app, &second);
+        assert!(workspace.lock().unwrap().document(&space, &bill).is_ok(), "nobody asked about it");
+        assert!(workspace.lock().unwrap().document(&space, &lease).is_ok(), "{}", app.message);
+
+        workspace.lock().unwrap().trash(&space, &lease).unwrap();
+        app.reload();
+        app.selected = app.rows.iter().position(|row| row.id == lease);
+        app.key(KeyCode::Char('P').into());
+        typed(&mut app, &code());
+        assert!(workspace.lock().unwrap().document(&space, &lease).is_err(), "{}", app.message);
+        assert_eq!(app.rows.len(), 1);
     }
 
     #[test]

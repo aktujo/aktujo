@@ -136,8 +136,8 @@
       const { error: problem } = await api.DELETE("/api/v1/spaces/{space}/members/{member}", {
         params: { path: { space: space.id, member: id }, query: { leaving, confirmed: code } },
       });
-      error = problem?.error ?? "";
       // What is not shown yet of their documents is shown before, and confirmed.
+      error = problem?.held_back ? "" : (problem?.error ?? "");
       code = problem?.held_back ? confirmedPerson(problem.held_back, name) : undefined;
       if (!code) break;
     }

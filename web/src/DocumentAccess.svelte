@@ -127,10 +127,13 @@
         params: { path, query: { confirmed: code } },
       });
       if (!problem) return ongone();
-      error = problem.error;
-      // Something came in meanwhile: it is shown, and asked anew.
       held = problem.held_back;
-      if (!held) return;
+      if (!held) {
+        error = problem.error;
+        return;
+      }
+      // Something came in meanwhile: it is shown, and asked anew.
+      took({ data: { ...document, held_back: held } });
     }
   }
 
