@@ -1929,7 +1929,7 @@
     "/api/v1/spaces/{space}/documents/{document}/purge": {
       "post": {
         "tags": [],
-        "summary": "Purges a document from the bin, for good – on every device that synchronises. Not while the space holds something\nback (`held_back`): then it is `409`.",
+        "summary": "Purges a document from the bin, for good – on every device that synchronises. While changes about it are not shown yet\n(`held_back`) it is `409`, until it is asked again with their `code` as `confirmed`.",
         "operationId": "purge",
         "parameters": [
           {
@@ -1948,6 +1948,18 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "confirmed",
+            "in": "query",
+            "description": "The `code` of `held_back`, once a person was shown it and confirmed.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
@@ -4378,7 +4390,7 @@
     "/api/v1/spaces/{space}/members/{member}": {
       "delete": {
         "tags": [],
-        "summary": "Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go\nto the space, to another person, or – `erase` – are purged with their name; that is `409` while the space holds\nsomething back (`held_back`).",
+        "summary": "Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go\nto the space, to another person, or – `erase` – are purged with their name; that is `409` with `held_back` while\nchanges of one of these are not shown yet, until it is asked again with its `code` as `confirmed`.",
         "operationId": "remove_member",
         "parameters": [
           {
@@ -4403,6 +4415,18 @@
             "name": "leaving",
             "in": "query",
             "description": "`space` (default), `erase` – purge them and erase the name –, or another person's identity.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "confirmed",
+            "in": "query",
+            "description": "With `erase`: the `code` of `held_back`, once a person was shown it and confirmed.",
             "required": false,
             "schema": {
               "type": [
@@ -5808,6 +5832,17 @@
                 },
                 "description": "The folders it is in that this device can read."
               },
+              "held_back": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HeldBackView",
+                    "description": "Changes about it that are not shown yet, if there are any: until they are, it is deleted for good only when that is\nconfirmed."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "kind_suggestion": {
                 "type": [
                   "string",
@@ -6368,20 +6403,58 @@
         "required": [
           "changes",
           "until",
-          "by"
+          "by",
+          "code"
         ],
         "properties": {
           "by": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/HeldByView"
             },
-            "description": "Whose devices dated them, by name, as far as they have one."
+            "description": "The devices that dated them."
           },
           "changes": {
             "type": "integer",
             "description": "How many.",
             "minimum": 0
+          },
+          "code": {
+            "type": "string",
+            "description": "Stands for exactly these changes: to delete something in spite of them, a person is shown them and the request has this\nas `confirmed`."
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When all of them are shown at the latest, in milliseconds since 1970.",
+            "minimum": 0
+          }
+        }
+      },
+      "HeldByView": {
+        "type": "object",
+        "description": "What one device dated too far ahead.",
+        "required": [
+          "device",
+          "changes",
+          "until"
+        ],
+        "properties": {
+          "changes": {
+            "type": "integer",
+            "description": "How many changes.",
+            "minimum": 0
+          },
+          "device": {
+            "type": "string",
+            "description": "The device, as events name it."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of its person, or else its own, as far as it has one."
           },
           "until": {
             "type": "integer",
@@ -7239,6 +7312,17 @@
           "error": {
             "type": "string",
             "description": "What happened, in English."
+          },
+          "held_back": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HeldBackView",
+                "description": "What waits to be shown, if that is why: whoever asked is to see it, and may confirm with its `code`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -7814,7 +7898,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/HeldBackView",
-                "description": "What is there and not shown yet, if anything is; until it is, nothing in the space is deleted for good."
+                "description": "What is there and not shown yet, if anything is."
               },
               {
                 "type": "null"

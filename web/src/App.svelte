@@ -430,7 +430,6 @@
       {:else if chosen && current}
         <DocumentPanel
           space={current.id}
-          held={current.held_back}
           id={chosen}
           {kinds}
           {readOnly}

@@ -10,7 +10,8 @@ use std::{
 };
 
 use aktujo_service::{
-    ADMIN, Acting, AppError, Leaving, Member, NewPerson, NotAdded, PersonId, Persons, Sink, SpaceId, Workspace,
+    ADMIN, Acting, AppError, HeldBack, Leaving, Member, NewPerson, NotAdded, PersonId, Persons, Sink, SpaceId,
+    Workspace,
 };
 use kernoid_db::{Isolation, Object, op::is};
 
@@ -45,10 +46,21 @@ impl Account {
 pub struct Left {
     /// Spaces nobody is in any more, but whose documents are locked.
     pub locked: usize,
-    /// Spaces where nothing is purged yet, as something in them is not shown yet ([`aktujo_service::HeldBack`]).
+    /// Spaces in which something of theirs is not purged yet, or which are not removed yet, as changes of it are not shown
+    /// yet ([`aktujo_service::HeldBack`]): [`Organisation::erasures_waiting`] says which.
     pub waiting: usize,
     /// When the last of these shows everything at the latest, in milliseconds since 1970.
     pub until: u64,
+}
+
+/// What is left of an erasure in a space, as changes of it are not shown yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiting {
+    /// The account that is erased.
+    pub account: String,
+    pub space: SpaceId,
+    /// What is not shown yet.
+    pub held_back: HeldBack,
 }
 
 impl Organisation {
@@ -207,8 +219,9 @@ impl Organisation {
 
     /// Forgets an account in every space: its persons, their names and their documents. A space nobody is in then is
     /// removed – unless documents in it are locked: with `keep_locked` it stays, and so does the note of who was in it,
-    /// so that asking again finds it. So it is with a space that does not show everything yet: the person is out of it, and
-    /// what they own there is purged when this is asked again after that. Asked again after it failed halfway, it goes on.
+    /// so that asking again finds it. So it is where changes are not shown yet: the person is out of the space, and the
+    /// documents of theirs such changes are about are purged – or the space nobody is in removed – when this is asked again after
+    /// that, or once somebody confirmed it ([`Organisation::erase_confirmed`]). Asked again after it failed halfway, it goes on.
     pub fn erase(&self, account: &str, keep_locked: bool) -> Result<Left> {
         let mut left = Left::default();
         for (space, person) in self.persons(account)? {
@@ -226,6 +239,11 @@ impl Organisation {
                     continue;
                 }
                 if workspace.others(&space)?.is_empty() {
+                    if let Some(held) = workspace.held_back(&space)?.filter(|_| keep_locked) {
+                        left.waiting += 1;
+                        left.until = left.until.max(held.until);
+                        continue;
+                    }
                     if keep_locked && workspace.has_locked(&space)? {
                         left.locked += 1;
                         continue;
@@ -242,6 +260,48 @@ impl Organisation {
         }
         self.syncer().wake();
         Ok(left)
+    }
+
+    /// What erasures wait for, as changes are not shown yet – for an administrator, who may confirm one with
+    /// [`Organisation::erase_confirmed`].
+    pub fn erasures_waiting(&self) -> Result<Vec<Waiting>> {
+        let rows = self.wait(self.db.find(tables::persons().all().when(is("organisation", self.name()))))?;
+        let workspace = self.lock();
+        let mut waiting = Vec::new();
+        for row in rows {
+            let (space, person): (SpaceId, PersonId) = (id(row.get("space")?)?, id(row.get("person")?)?);
+            if !workspace.has_space(&space) || workspace.others(&space)?.contains(&person) {
+                continue;
+            }
+            if let Some(held_back) = workspace.erasure_held_back(&space, &person)? {
+                waiting.push(Waiting { account: row.get("account")?, space, held_back });
+            }
+        }
+        Ok(waiting)
+    }
+
+    /// Goes on with the erasure of an account in a space although changes are not shown yet: an administrator was shown them
+    /// and confirmed it with their code ([`aktujo_service::HeldBack::code`]). They are lost with what is deleted. Documents
+    /// locked already stay, and with them a space nobody is in.
+    pub fn erase_confirmed(&self, account: &str, space: &SpaceId, code: &str) -> Result<()> {
+        let none = || AppError::NotFound("no erasure waits there".into());
+        let person = self.persons(account)?.remove(space).ok_or_else(none)?;
+        let mut workspace = self.lock();
+        if !workspace.has_space(space) || workspace.others(space)?.contains(&person) {
+            return Err(none().into());
+        }
+        workspace.erase_person_confirmed(space, &person, code)?;
+        let empty = workspace.others(space)?.is_empty();
+        if empty && workspace.has_locked(space)? {
+            return Ok(());
+        }
+        drop(workspace);
+        if empty {
+            self.remove_space(space)?;
+        }
+        self.wait(self.db.remove(self.one(account, space)))?;
+        self.syncer().wake();
+        Ok(())
     }
 
     /// Everything the spaces hold of an account, written to `sink`: a folder for each space, named after its id.

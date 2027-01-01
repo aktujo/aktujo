@@ -23,7 +23,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | Method | Path | What |
 |---|---|---|
 | GET | `/status` | the version, the device, whether this build reads with OCR, whether you may found spaces (`may_found`) |
-| GET | `/spaces` | every space on this device; `held_back` says what a space does not show yet, as a device with a wrong clock dated it far ahead: how many `changes`, `until` when at the latest, and `by` whom |
+| GET | `/spaces` | every space on this device; `held_back` says what a space does not show yet, as a device with a wrong clock dated it far ahead: how many `changes`, `until` when at the latest, `by` which devices, and a `code` that stands for exactly these changes |
 | POST | `/spaces` | founds a space: `{"name": "…"}` |
 | PUT | `/spaces/{space}` | renames a space: `{"name": "…"}` |
 | GET | `/spaces/{space}/kinds` | the kinds of documents the space defines – none until someone adds or imports them |
@@ -57,7 +57,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | POST | `/spaces/{space}/changes` | changes many documents at once, all or none: `{"changes": [{"documents": […], "change": {"type", "value"}}]}`, in this order; `title`, `kind`, `clear_field`, `owner`, `file` and `unfile` (a folder) with a text, `field` with `{"key", "value"}`, `audience` as above, `trash` and `restore` without a value. At most 200 – each change counted for each of its documents –, else `413`. Answers with the documents that changed; an error names the document it is about, and nothing was written |
 | POST, DELETE | `D/locks`, `D/locks/{lock}` | locks the current revision (`{"reason", "new_revisions"}`), lifts a lock |
 | GET | `D/revisions/{revision}` | a revision as its snapshot holds it – the one a lock fixed |
-| POST | `D/purge` | deletes a document from the bin for good, on every device – not while it is locked, and not while the space holds something back (`409`) |
+| POST | `D/purge` | deletes a document from the bin for good, on every device – not while it is locked. While changes about it are not shown yet (`held_back` of the document) it is `409`, until it is asked with `?confirmed=` and their `code`: show a person the devices, the number and the day before |
 | GET, POST | `D/links`, `/spaces/{space}/folders/{folder}/links` | guest links: `{"exactly_this", "expires", "password", "download"}` |
 | DELETE | `/spaces/{space}/links/{link}` | revokes a guest link |
 | POST | `D/trash`, `D/restore` | puts the document in the bin, takes it out |
@@ -69,7 +69,7 @@ Paths below are under `/api/v1`; `{space}` and `{document}` are identities, `D` 
 | POST | `/join` | joins with an invitation: `{"invitation": "…"}` |
 | POST | `/recover` | brings a space back: `{"relay", "space", "code"}` |
 | GET | `/spaces/{space}/members` | the persons with their devices and what each may do (`write`, `members`, `purge`) |
-| DELETE | `/spaces/{space}/members/{member}?leaving=…` | removes a person, or a single device, by its identity; a person's documents go to the space (`space`, the default), to another person (`<person>`), or – `erase`, when the person asked to be forgotten – are purged with their name (`409` while the space holds something back) |
+| DELETE | `/spaces/{space}/members/{member}?leaving=…` | removes a person, or a single device, by its identity; a person's documents go to the space (`space`, the default), to another person (`<person>`), or – `erase`, when the person asked to be forgotten – are purged with their name (while changes about one of these documents are not shown yet it is `409` with `held_back`, until it is asked with `&confirmed=` and its `code`) |
 | GET, POST | `/spaces/{space}/folders` | the folders this device can read; makes one: `{"name", "owner", "inside"}` |
 | PUT, DELETE | `/spaces/{space}/folders/{folder}` | renames a folder (`{"name"}`), removes it – its documents stay |
 | PUT | `/spaces/{space}/folders/{folder}/settings` | `{"audience", "default_kind", "default_owner", "retention": [{"days", "from", "key", "reason"}]}` – inherited by its documents |

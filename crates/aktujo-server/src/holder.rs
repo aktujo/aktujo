@@ -88,8 +88,9 @@ impl Accounts {
             held.push(HeldBack { kind: KIND.into(), reason, until: None });
         }
         if waiting > 0 {
-            let reason =
-                format!("spaces with changes that are not shown yet, from a device with a wrong clock ({waiting})");
+            let reason = format!(
+                "changes that are not shown yet, from a device with a wrong clock, in spaces ({waiting}): an administrator can confirm the erasure in aktujo"
+            );
             let until = i64::try_from(until).ok().and_then(|ms| Timestamp::from_millisecond(ms).ok());
             held.push(HeldBack { kind: KIND.into(), reason, until });
         }

@@ -286,13 +286,22 @@ A document is purged in two steps:
 What stays: the record of the purge (document identity, who, when) and the sealed events, unreadable. The number and
 size of a purged document's events stay visible to whoever holds the log.
 
-**Not while something is held back.** A device with a wrong clock can date what it writes far ahead. At a relay kernoid
-holds such an event back until its time has come, and then shows it on every device; until then a lock among them does not
-hold. So while a space holds anything back, nothing in it is purged – no document, whoever owns it –, and no retention
-rule puts a document into the bin. The interfaces say how much is not shown yet, until when, and whose device dated it.
-Removing a person goes on meanwhile: what nobody else sees of theirs goes to the space, which shows it to nobody, and
-asking for their documents to be purged is refused before anything is done. A server that erases an account takes the person
-out at once and purges what they own later. A person's name can always be erased: nothing but the name is lost with it.
+**Not while something about it is held back.** A device with a wrong clock can date what it writes far ahead. At a relay
+kernoid holds such an event back until its time has come, and then shows it on every device; until then a lock among them
+does not hold. So a document is not purged while an event in its stream is held back, or one that files it in a folder or takes
+it out; nor does a retention rule put it into the bin then. Every other document is purged as ever: one wrong date does not
+keep what has to be deleted in the whole space. What is about no document – the name of the space, a role – keeps none. A
+server removes a space nobody is in any more only when nothing in it is held back.
+
+**Unless a person confirms it.** A duty to delete does not wait for a date years ahead. Whoever asks is shown the devices, how
+many events each dated ahead, and until when – what they say nobody can see before –, and confirms with the code that stands
+for exactly these events; when one is added, they are asked anew. The record of the purge says how many were held back and until
+when. A lock that holds already is not confirmed away.
+
+Removing a person goes on meanwhile: what nobody else sees of theirs, and something is held back about, goes to the space, which
+shows it to nobody. Asking for their documents to be purged is refused before anything is done if something is held back about one
+of them, until it is confirmed. A server that erases an account takes the person out at once, purges the rest and the name, and
+waits with these documents; an administrator of the organisation sees what it waits for and may confirm it.
 
 An invalid purge – made offline while a lock was on the way – does nothing; the device that made it brings the
 document back from the bin and says why.

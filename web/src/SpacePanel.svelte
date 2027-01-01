@@ -2,6 +2,7 @@
 <script lang="ts">
   import { addAccount, api, atServer, type Space } from "./lib/api";
   import AccessPanel from "./AccessPanel.svelte";
+  import { confirmedPerson } from "./lib/held";
   import { t } from "./lib/i18n.svelte";
   import type { components } from "./lib/api-types";
 
@@ -128,14 +129,19 @@
   async function remove(id: string, name: string, person = false) {
     if (!confirm(t(atServer ? "account.removeConfirm" : "sync.removeConfirm", { name }))) return;
     // A person's documents stay with the space – unless the person asked to be forgotten.
-    // Nor is anything purged while the space holds something back.
-    const leaving = person && !space.held_back && confirm(t("sync.eraseConfirm", { name })) ? "erase" : "space";
+    const leaving = person && confirm(t("sync.eraseConfirm", { name })) ? "erase" : "space";
     busy = true;
-    const { error: problem } = await api.DELETE("/api/v1/spaces/{space}/members/{member}", {
-      params: { path: { space: space.id, member: id }, query: { leaving } },
-    });
+    let code: string | undefined;
+    for (;;) {
+      const { error: problem } = await api.DELETE("/api/v1/spaces/{space}/members/{member}", {
+        params: { path: { space: space.id, member: id }, query: { leaving, confirmed: code } },
+      });
+      error = problem?.error ?? "";
+      // What is not shown yet of their documents is shown before, and confirmed.
+      code = problem?.held_back ? confirmedPerson(problem.held_back, name) : undefined;
+      if (!code) break;
+    }
     busy = false;
-    error = problem?.error ?? "";
     loadMembers();
   }
 

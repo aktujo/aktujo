@@ -3,7 +3,7 @@
 
 mod common;
 
-use aktujo_server::{Account, Organisation, ServerError};
+use aktujo_server::{Account, Left, Organisation, ServerError};
 use aktujo_service::{ADMIN, Adding, AppError, Audience, Leaving, NewFile, Owner, USER};
 use axum::http::StatusCode;
 use common::{Place, blocking, delete, until};
@@ -119,6 +119,59 @@ async fn two_accounts_in_one_space_and_one_is_deleted() {
     place.remove().await;
 }
 
+/// An erasure that waits for changes nobody sees yet is an administrator's to confirm.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_administrator_confirms_an_erasure_that_waits() {
+    let Some(place) = Place::new().await else { return };
+    let running = place.server().await;
+    let token = running.sign_in("ada@one.example").await;
+    let tenant = running.first().await;
+    let organisation = running.server.organisations().get(&tenant.to_string()).await.unwrap();
+    let bob = account(running.account(tenant, "bob@one.example", "Bob").await, "Bob");
+    running.account(tenant, "cleo@one.example", "Cleo").await;
+    let cleo = running.sign_in("cleo@one.example").await;
+    let (at, b) = (organisation.clone(), bob.clone());
+    let space = blocking(move || {
+        let space = at.found_for(&b, "Bob alone").unwrap();
+        at.lock().arrives_ahead(&space, None, 365 * 24 * 60 * 60 * 1000).unwrap();
+        space
+    })
+    .await;
+    let erasures = "/aktujo/api/v1/erasures";
+    assert_eq!(running.send("GET", erasures, &token, Value::Null).await, (StatusCode::OK, json!([])));
+
+    delete(&running, &token, &bob.id).await;
+    let mut waiting = Value::Null;
+    until("Bob's erasure waiting", async || {
+        waiting = running.send("GET", erasures, &token, Value::Null).await.1;
+        waiting.as_array().is_some_and(|all| !all.is_empty())
+    })
+    .await;
+    assert_eq!((&waiting[0]["account"], &waiting[0]["space"]), (&json!(bob.id), &json!(space.to_string())));
+    assert_eq!(waiting[0]["held_back"]["changes"], 1);
+
+    let path = format!("{erasures}/{}/{space}", bob.id);
+    let code = waiting[0]["held_back"]["code"].as_str().unwrap();
+    let confirm = format!("{path}?confirmed={code}");
+    for (method, path) in [("GET", erasures), ("POST", &confirm)] {
+        assert_eq!(running.send(method, path, &cleo, Value::Null).await.0, StatusCode::FORBIDDEN, "{method}");
+    }
+    let (status, problem) = running.send("POST", &path, &token, Value::Null).await;
+    assert_eq!((status, &problem["held_back"]), (StatusCode::CONFLICT, &waiting[0]["held_back"]), "{problem}");
+    assert_eq!(running.send("POST", &confirm, &token, Value::Null).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(running.send("POST", &confirm, &token, Value::Null).await.0, StatusCode::NOT_FOUND, "it is done");
+    assert_eq!(running.send("GET", erasures, &token, Value::Null).await.1, json!([]));
+    let (at, gone) = (organisation.clone(), space.clone());
+    assert!(!blocking(move || at.lock().has_space(&gone)).await);
+
+    // What kernoid looks at again with its next run finds nothing left to do.
+    let b = bob.id.clone();
+    let left = blocking(move || organisation.erase(&b, true).unwrap()).await;
+    assert_eq!(left, Left::default());
+    running.server.stop().await.unwrap();
+    place.remove().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn many_accounts_at_once_or_none() {
     let Some(place) = Place::new().await else { return };
@@ -203,20 +256,49 @@ async fn leaving_a_space_and_locked_documents() {
         }
         assert!(organisation.lock().has_space(&space));
 
-        // So does what is not shown yet: a lock may be among it. Who is erased is out of a space all the same.
+        // So does a space with changes that are not shown yet, and a document of theirs such changes are about: until then, or
+        // until somebody confirms it. Who is erased is out of the space all the same.
+        let year = 365 * 24 * 60 * 60 * 1000;
         let other = organisation.found_for(&ada, "Archive").unwrap();
         organisation.add(&ada, &other, &bob, USER).unwrap();
-        organisation.lock().arrives_ahead(&other, 365 * 24 * 60 * 60 * 1000).unwrap();
-        for (account, locked) in [(&bob, 0), (&ada, 1)] {
-            for _ in 0..2 {
-                let left = organisation.erase(&account.id, true).unwrap();
-                assert_eq!((left.locked, left.waiting, left.until > 0), (locked, 1, true));
-                assert!(organisation.persons(&account.id).unwrap().contains_key(&other), "asking again finds it");
-            }
+        organisation.lock().arrives_ahead(&other, None, year).unwrap();
+        let theirs = |title: &str| {
+            let person = organisation.persons(&bob.id).unwrap()[&other].clone();
+            let mut workspace = organisation.act_as(&bob).unwrap();
+            let file = NewFile { name: title, media_type: "text/plain", bytes: title.as_bytes() };
+            let document = workspace.add_document(&other, file).unwrap().document;
+            workspace.set_owner(&other, &document, Owner::Person(person)).unwrap();
+            document
+        };
+        let (note, letter) = (theirs("Note"), theirs("Letter"));
+        organisation.lock().arrives_ahead(&other, Some(&note), year).unwrap();
+        assert!(organisation.erasures_waiting().unwrap().is_empty());
+        for _ in 0..2 {
+            let left = organisation.erase(&bob.id, true).unwrap();
+            assert_eq!((left.locked, left.waiting, left.until > 0), (0, 1, true));
+            assert!(organisation.persons(&bob.id).unwrap().contains_key(&other), "asking again finds it");
+            assert!(organisation.lock().document(&other, &letter).is_err());
+            assert!(organisation.lock().document(&other, &note).is_ok());
         }
-        assert!(organisation.lock().others(&other).unwrap().is_empty() && organisation.lock().has_space(&other));
-        assert_eq!(organisation.erase(&bob.id, false).unwrap().waiting, 0);
-        assert!(!organisation.lock().has_space(&other), "nobody is left to wait");
+        let waiting = organisation.erasures_waiting().unwrap();
+        assert_eq!((waiting.len(), &waiting[0].account, waiting[0].held_back.changes), (1, &bob.id, 1));
+        assert!(organisation.erase_confirmed(&bob.id, &other, "wrong").is_err());
+        assert!(
+            organisation.erase_confirmed(&ada.id, &other, &waiting[0].held_back.code).is_err(),
+            "nobody erases Ada"
+        );
+        organisation.erase_confirmed(&bob.id, &other, &waiting[0].held_back.code).unwrap();
+        assert!(organisation.lock().document(&other, &note).is_err());
+        assert_eq!(organisation.erase(&bob.id, true).unwrap(), Left::default(), "nothing is left to do");
+
+        // The last one of a space: it is removed when everything in it is shown, or that is confirmed.
+        let left = organisation.erase(&ada.id, true).unwrap();
+        assert_eq!((left.locked, left.waiting), (1, 1));
+        let waiting = organisation.erasures_waiting().unwrap();
+        assert_eq!((waiting.len(), &waiting[0].space, waiting[0].held_back.changes), (1, &other, 1));
+        assert!(organisation.lock().has_space(&other));
+        organisation.erase_confirmed(&ada.id, &other, &waiting[0].held_back.code).unwrap();
+        assert!(!organisation.lock().has_space(&other));
 
         assert_eq!(organisation.erase(&ada.id, false).unwrap().locked, 0);
         assert!(!organisation.lock().has_space(&space) && organisation.persons(&ada.id).unwrap().is_empty());

@@ -147,12 +147,12 @@ pub fn server_description() -> utoipa::openapi::OpenApi {
 
 /// An answer that went wrong: a status and what to say.
 #[derive(Debug)]
-pub struct ApiError(StatusCode, String);
+pub struct ApiError(StatusCode, String, Option<Box<HeldBackView>>);
 
 impl ApiError {
     /// With what to say to whoever asked.
     pub fn new(status: StatusCode, problem: impl Into<String>) -> Self {
-        ApiError(status, problem.into())
+        ApiError(status, problem.into(), None)
     }
 }
 
@@ -179,25 +179,27 @@ impl From<AppError> for ApiError {
             | AppError::Reading(_)
             | AppError::KeyMissing(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        ApiError(status, error.to_string())
+        let said = error.to_string();
+        let held = if let AppError::HeldBack(held) = error { Some(Box::new((*held).into())) } else { None };
+        ApiError(status, said, held)
     }
 }
 
 impl From<Refused> for ApiError {
     fn from(refused: Refused) -> Self {
         let said = refused.to_string();
-        ApiError(ApiError::from(refused.error).0, said)
+        ApiError::new(ApiError::from(refused.error).0, said)
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(Problem { error: self.1 })).into_response()
+        (self.0, Json(Problem { error: self.1, held_back: self.2.map(|held| *held) })).into_response()
     }
 }
 
 fn not_found(what: &str) -> ApiError {
-    ApiError(StatusCode::NOT_FOUND, format!("no {what}"))
+    ApiError::new(StatusCode::NOT_FOUND, format!("no {what}"))
 }
 
 /// What runs in the background beside the API.
@@ -249,7 +251,7 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Shared {
     async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, Self::Rejection> {
         // Without it, nobody said who asks: nothing is answered.
         let shared = parts.extensions.get::<Shared>().cloned();
-        shared.ok_or_else(|| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "it is not known who asks".into()))
+        shared.ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "it is not known who asks"))
     }
 }
 
@@ -336,7 +338,7 @@ impl Shared {
     ) -> Result<T, ApiError> {
         let shared = self.clone();
         let answer = tokio::task::spawn_blocking(move || command(&mut shared.lock())).await;
-        let answer = answer.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+        let answer = answer.map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
         if let Some(worker) = &self.background.worker {
             worker.wake();
         }
@@ -394,6 +396,7 @@ fn view_of(
         .map(|f| FolderRef { id: f.id.to_string(), name: f.name.clone() })
         .collect();
     let mut view = DocumentView::of(space.as_str(), document, reading, title, folders);
+    view.held_back = workspace.document_held_back(space, id)?.map(HeldBackView::from);
     view.audience = serde_json::to_value(&document.audience)
         .ok()
         .and_then(|json| serde_json::from_value(json).ok())
@@ -485,7 +488,7 @@ async fn define_kind(
 ) -> Answer<KindView> {
     let space = space(&s)?;
     if kind.id != k {
-        return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "the identity of a kind does not change".into()));
+        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "the identity of a kind does not change"));
     }
     let mut workspace = shared.lock();
     workspace.kind(&space, &k)?;
@@ -560,7 +563,7 @@ async fn import_space(
         aktujo_service::import(&workspace, &mut files, name.name.as_deref())
     })
     .await
-    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
     let _ = std::fs::remove_file(&path);
     let imported = imported??;
     shared.wake();
@@ -601,7 +604,7 @@ async fn remove_source(shared: Shared, Query(query): Query<SourceQuery>) -> Answ
 }
 
 fn blocking_failed(error: tokio::task::JoinError) -> ApiError {
-    ApiError(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
 }
 
 /// The templates of the sources that are on, read now, with how each stands in the space: new, taken over, or with
@@ -843,7 +846,7 @@ async fn add_document(
     bytes: Bytes,
 ) -> Result<(StatusCode, Json<AddedView>), ApiError> {
     let new_file = NewFile { name: &file.name, media_type: media_type(&headers), bytes: &bytes };
-    let invalid = |what: &str| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("no {what}"));
+    let invalid = |what: &str| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, format!("no {what}"));
     let adding = aktujo_service::Adding {
         owner: file.owner.as_deref().map(|o| o.trim().parse().map_err(|_| invalid("such owner"))).transpose()?,
         audience: file.private.then(aktujo_service::Audience::private),
@@ -913,7 +916,7 @@ async fn export_space(shared: Shared, Path(s): Path<String>) -> Result<Response,
         Ok(std::fs::File::open(&target)?)
     })
     .await
-    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     // Read in parts off the threads that serve requests; the file is removed once it was read.
     let stream = futures_util::stream::unfold(Some((written, path)), |state| async move {
         let (mut file, path) = state?;
@@ -1241,8 +1244,8 @@ async fn members(shared: Shared, Path(id): Path<String>) -> Answer<Vec<MemberVie
 }
 
 /// Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go
-/// to the space, to another person, or – `erase` – are purged with their name; that is `409` while the space holds
-/// something back (`held_back`).
+/// to the space, to another person, or – `erase` – are purged with their name; that is `409` with `held_back` while
+/// changes of one of these are not shown yet, until it is asked again with its `code` as `confirmed`.
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/members/{member}",
     params(("space" = String, Path, description = "the space"), ("member" = String, Path, description = "the identity of a person or a device's key"),
         LeavingQuery),
@@ -1277,7 +1280,7 @@ async fn guard(request: Request, next: Next) -> Response {
     let headers = request.headers();
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
     if !local_host(&host) {
-        return ApiError(StatusCode::MISDIRECTED_REQUEST, "this server answers on this device only".into())
+        return ApiError::new(StatusCode::MISDIRECTED_REQUEST, "this server answers on this device only")
             .into_response();
     }
     let changes = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
@@ -1286,7 +1289,7 @@ async fn guard(request: Request, next: Next) -> Response {
     let foreign = origin.is_some_and(|o| o != format!("http://{host}"))
         || site.is_some_and(|s| s == "cross-site" || s == "same-site");
     if changes && foreign {
-        return ApiError(StatusCode::FORBIDDEN, "changes are taken from this device's own pages only".into())
+        return ApiError::new(StatusCode::FORBIDDEN, "changes are taken from this device's own pages only")
             .into_response();
     }
     next.run(request).await
@@ -1358,7 +1361,7 @@ fn device_routes() -> Router {
 
 /// What answers where the API has no route.
 pub async fn no_route() -> ApiError {
-    ApiError(StatusCode::NOT_FOUND, "no such route of the API".into())
+    ApiError::new(StatusCode::NOT_FOUND, "no such route of the API")
 }
 
 /// The routes of the API under `/api/v1`, with what runs in the background – without the guard, which [`serve`]

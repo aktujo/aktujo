@@ -158,7 +158,7 @@ async fn work<T: Send + 'static>(
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(job)
         .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(ApiError::from)
 }
 
@@ -265,7 +265,7 @@ async fn combine(
         .map(|d| d.parse().map_err(|_| crate::not_found("such document")))
         .collect::<Result<_, _>>()?;
     if documents.len() < 2 {
-        return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "two documents or more are combined".into()));
+        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "two documents or more are combined"));
     }
     let files = documents
         .iter()

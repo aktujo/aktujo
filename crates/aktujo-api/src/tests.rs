@@ -620,7 +620,7 @@ fn every_way_to_find_a_field_passes_the_api() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_space_says_what_it_does_not_show_yet_and_purges_nothing_meanwhile() {
+async fn what_is_not_shown_yet_is_told_and_confirmed() {
     let url = kernoid_relay::testing::start(aktujo_service::CRYPT_DOMAIN.scheme);
     let workspace = Arc::new(Mutex::new(Workspace::in_memory("laptop").unwrap()));
     let laptop = router(workspace.clone(), Background::default());
@@ -632,12 +632,25 @@ async fn a_space_says_what_it_does_not_show_yet_and_purges_nothing_meanwhile() {
     let (_, spaces) = call(&laptop, "GET", "/api/v1/spaces", None).await;
     assert_eq!(spaces[0]["held_back"], Value::Null);
 
-    workspace.lock().unwrap().arrives_ahead(&space.parse().unwrap(), 365 * 24 * 60 * 60 * 1000).unwrap();
+    let year = 365 * 24 * 60 * 60 * 1000;
+    let (space_id, id) = (space.parse().unwrap(), added["document"].as_str().unwrap().parse().unwrap());
+    workspace.lock().unwrap().arrives_ahead(&space_id, None, year).unwrap();
     let (_, spaces) = call(&laptop, "GET", "/api/v1/spaces", None).await;
     assert_eq!((&spaces[0]["name"], &spaces[0]["held_back"]["changes"]), (&json!("Home"), &json!(1)));
     assert!(spaces[0]["held_back"]["until"].as_u64() > spaces[0]["synced_at"].as_u64());
-    assert_eq!(call(&laptop, "POST", &format!("{document}/trash"), None).await.0, StatusCode::OK);
-    let (status, problem) = call(&laptop, "POST", &format!("{document}/purge"), None).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    assert_eq!(call(&laptop, "GET", &document, None).await.1["held_back"], Value::Null, "it is not about this one");
+
+    workspace.lock().unwrap().arrives_ahead(&space_id, Some(&id), year).unwrap();
+    let (status, shown) = call(&laptop, "POST", &format!("{document}/trash"), None).await;
+    assert_eq!((status, &shown["held_back"]["changes"]), (StatusCode::OK, &json!(1)));
+    assert_eq!(shown["held_back"]["by"][0]["device"], "laptop");
+    for confirmed in ["", "?confirmed=", "?confirmed=000000000000"] {
+        let (status, problem) = call(&laptop, "POST", &format!("{document}/purge{confirmed}"), None).await;
+        assert_eq!((status, &problem["held_back"]), (StatusCode::CONFLICT, &shown["held_back"]), "{problem}");
+    }
     assert_eq!(call(&laptop, "GET", &document, None).await.1["trashed"], true, "it is still there");
+    let code = shown["held_back"]["code"].as_str().unwrap();
+    let (status, _) = call(&laptop, "POST", &format!("{document}/purge?confirmed={code}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(call(&laptop, "GET", &document, None).await.0, StatusCode::NOT_FOUND);
 }

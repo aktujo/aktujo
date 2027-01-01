@@ -140,7 +140,7 @@ impl Access {
                 SpaceEvent::PersonNameKept { person, stream } => {
                     access.name_streams.insert(person, stream);
                 }
-                SpaceEvent::Purged { stream } => {
+                SpaceEvent::Purged { stream, .. } => {
                     access.purged.entry(stream).or_insert((author.person.ok(), at));
                 }
             }

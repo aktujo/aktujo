@@ -188,7 +188,19 @@ pub enum SpaceEvent {
     Purged {
         /// The stream.
         stream: StreamId,
+        /// What was not shown yet of it, if somebody confirmed that it is purged all the same.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        despite: Option<Despite>,
     },
+}
+
+/// Changes dated too far ahead, which were lost with what was purged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Despite {
+    /// How many.
+    pub changes: usize,
+    /// The time of the last, in milliseconds since 1970.
+    pub until: u64,
 }
 
 /// The kinds of event of [`SpaceEvent`].

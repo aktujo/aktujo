@@ -5,7 +5,10 @@
 
 use std::{sync::Arc, time::Duration};
 
-use aktujo_api::{AccountView, ApiError, LeavingQuery, Problem, Shared, SpaceName, SpaceView, UPLOAD_MAX, space};
+use aktujo_api::{
+    AccountView, ApiError, Confirmed, HeldBackView, LeavingQuery, Problem, Shared, SpaceName, SpaceView, UPLOAD_MAX,
+    space,
+};
 use aktujo_service::PersonId;
 use axum::{
     Extension, Json, Router,
@@ -35,7 +38,7 @@ const TRANSFERS: Bodies = Bodies { most: UPLOAD_MAX, memory: 4 * UPLOAD_MAX, tim
 
 /// What the description of the API has only here.
 #[derive(Debug, OpenApi)]
-#[openapi(paths(found_space, add_account, remove_person), components(schemas(Problem)))]
+#[openapi(paths(found_space, add_account, remove_person, erasures, confirm_erasure), components(schemas(Problem)))]
 struct ServerDoc;
 
 /// The description of the API of a server, in OpenAPI.
@@ -61,6 +64,8 @@ pub(crate) fn routes(asking: &Asking, home: Option<&str>) -> (Router, Router) {
         .route("/spaces", post(found_space))
         .route("/spaces/{space}/accounts", post(add_account))
         .route("/spaces/{space}/members/{person}", delete(remove_person))
+        .route("/erasures", get(erasures))
+        .route("/erasures/{account}/{space}", post(confirm_erasure))
         .fallback(aktujo_api::no_route);
     let own = format!("{PATH}/");
     let sign_in = asking.signing_in.page(home.unwrap_or(&own));
@@ -196,8 +201,9 @@ async fn add_account(
 }
 
 /// Takes a person out of a space, by identity. Their documents go to the space, to another person, or – `erase` – are
-/// purged with their name; what nobody else sees is purged in any case. While the space holds something back
-/// (`held_back`) nothing is purged: `erase` is `409`, and what nobody else sees goes to the space.
+/// purged with their name; what nobody else sees is purged in any case. While changes of one of these are
+/// not shown yet, `erase` is `409` with `held_back`, until it is asked again with its `code` as `confirmed`; and what nobody else
+/// sees goes to the space.
 #[utoipa::path(delete, path = "/api/v1/spaces/{space}/members/{person}",
     params(("space" = String, Path, description = "the space"), ("person" = String, Path, description = "the person"),
         LeavingQuery),
@@ -209,5 +215,55 @@ async fn remove_person(
 ) -> Result<StatusCode, ApiError> {
     let person: PersonId = person.parse().map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "no such person"))?;
     caller.organisation.remove(&caller.account, &space(&id)?, &person, leaving.leaving()?).map_err(refusal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What is left of the erasure of an account in a space, as changes of it are not shown yet.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ErasureView {
+    /// The account that is erased, by its identity.
+    pub account: String,
+    /// The space.
+    pub space: String,
+    /// What is not shown yet.
+    pub held_back: HeldBackView,
+}
+
+async fn administers(caller: &Caller) -> Result<(), ApiError> {
+    if caller.administers().await.map_err(refusal)? {
+        return Ok(());
+    }
+    Err(ApiError::new(StatusCode::FORBIDDEN, "only an administrator of the organisation confirms an erasure"))
+}
+
+/// The erasures of accounts that wait, as changes of what is to be deleted are not shown yet. For administrators of the
+/// organisation.
+#[utoipa::path(get, path = "/api/v1/erasures",
+    responses((status = 200, body = Vec<ErasureView>), (status = 403, body = Problem)))]
+async fn erasures(Extension(caller): Extension<Caller>) -> Result<Json<Vec<ErasureView>>, ApiError> {
+    administers(&caller).await?;
+    let waiting = caller.organisation.erasures_waiting().map_err(refusal)?;
+    let view = |waiting: crate::Waiting| ErasureView {
+        account: waiting.account,
+        space: waiting.space.to_string(),
+        held_back: waiting.held_back.into(),
+    };
+    Ok(Json(waiting.into_iter().map(view).collect()))
+}
+
+/// Goes on with an erasure that waits: what is not shown yet is lost with what is deleted. A person is shown it before, and
+/// `confirmed` is its `code`; without, or if it is another by now, it is `409`.
+#[utoipa::path(post, path = "/api/v1/erasures/{account}/{space}",
+    params(("account" = String, Path, description = "the account"), ("space" = String, Path, description = "the space"), Confirmed),
+    responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 409, body = Problem)))]
+async fn confirm_erasure(
+    Extension(caller): Extension<Caller>,
+    Path((account, id)): Path<(String, String)>,
+    Query(confirmed): Query<Confirmed>,
+) -> Result<StatusCode, ApiError> {
+    administers(&caller).await?;
+    let code = confirmed.confirmed.unwrap_or_default();
+    caller.organisation.erase_confirmed(&account, &space(&id)?, &code).map_err(refusal)?;
+    tracing::info!(%account, space = id, by = caller.account.id, "an erasure went on although changes are not shown yet");
     Ok(StatusCode::NO_CONTENT)
 }

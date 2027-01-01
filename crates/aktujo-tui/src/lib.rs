@@ -218,6 +218,16 @@ const ACTIONS: [(char, &str); 33] = [
 const ACCENT: Style = Style::new().bg(Color::Rgb(0xB3, 0x26, 0x2B)).fg(Color::White);
 
 /// What is being typed.
+/// The devices that dated something too far ahead, each with how much and until when.
+fn held_by(texts: &Texts, held: &aktujo_service::HeldBack) -> String {
+    let of = |by: &aktujo_service::HeldBy| {
+        let (count, day) = (by.changes.to_string(), aktujo_service::day_of(by.until));
+        let name = by.name.as_deref().unwrap_or(&by.device);
+        texts.fill("held.by", &[("name", name), ("count", &count), ("day", &day)])
+    };
+    held.by.iter().map(of).collect::<Vec<_>>().join(", ")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Prompt {
     Search,
@@ -226,6 +236,7 @@ enum Prompt {
     File,
     Unfile,
     Lock,
+    PurgeAnyway,
     NewSpace,
     StartSync,
     Invite,
@@ -250,6 +261,7 @@ impl Prompt {
             Prompt::File => "doc.fileInto",
             Prompt::Unfile => "tui.unfilePrompt",
             Prompt::Lock => "doc.lockReason",
+            Prompt::PurgeAnyway => "tui.purgeAnyway",
             Prompt::NewSpace => "space.name",
             Prompt::StartSync => "tui.relay",
             Prompt::Invite => "tui.rights",
@@ -556,6 +568,10 @@ impl App {
                 }
             }),
             Prompt::Lock => self.on_document(|w, s, d| w.lock(&s.id, &d.id, &text, None).map(|_| ())),
+            Prompt::PurgeAnyway => {
+                self.on_document(|w, s, d| w.purge_confirmed(&s.id, &d.id, text.trim()));
+                self.wake();
+            }
             Prompt::StartSync => {
                 let texts = self.texts.clone();
                 // The address, and after a space the founding key, if the relay asks for one.
@@ -844,8 +860,25 @@ impl App {
                 }
             }
             KeyCode::Char('P') => {
-                self.on_document(|w, s, d| w.purge(&s.id, &d.id));
-                self.wake();
+                let mut held = None;
+                self.on_document(|w, s, d| match w.purge(&s.id, &d.id) {
+                    Err(AppError::HeldBack(waits)) => {
+                        held = Some((waits, d.title.clone()));
+                        Ok(())
+                    }
+                    done => done,
+                });
+                match held {
+                    // Shown what it is, a person confirms it by its code.
+                    Some((held, title)) => {
+                        let by = held_by(&self.texts, &held);
+                        let asked = self.texts.fill("held.confirm", &[("by", &by), ("title", &title)]);
+                        let how = self.texts.fill("held.confirmPrompt", &[("code", &held.code)]);
+                        self.message = format!("{asked} – {how}");
+                        prompt(self, Prompt::PurgeAnyway, String::new());
+                    }
+                    None => self.wake(),
+                }
             }
             KeyCode::Char('I') => prompt(self, Prompt::Improve, String::new()),
             KeyCode::Char('c') => {
@@ -1063,8 +1096,7 @@ impl App {
             lines.push(Line::from(texts.fill("sync.problem", &[("problem", problem)])));
         }
         if let Some(held) = &space.held_back {
-            let names = held.by.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
-            let by = if names.is_empty() { names } else { texts.fill("held.by", &[("names", &names)]) };
+            let by = held_by(texts, held);
             let (count, day) = (held.changes.to_string(), aktujo_service::day_of(held.until));
             lines.push(Line::from(texts.fill("held.back", &[("count", &count), ("day", &day), ("by", &by)])));
         }

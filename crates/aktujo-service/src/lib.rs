@@ -91,7 +91,7 @@ pub use courier::fetching;
 pub use exporting::{Exported, Folder, Sink, Zip, export, export_from, export_name, export_person};
 pub use folders::FolderView;
 pub use guests::{GuestDocument, GuestError, GuestFile, GuestView, Pass};
-pub use held::HeldBack;
+pub use held::{HeldBack, HeldBy};
 pub use importing::{Files, FolderFiles, Imported, ZipFiles, import, import_error};
 #[cfg(feature = "scan")]
 pub use improving::{
@@ -201,13 +201,12 @@ pub enum AppError {
     /// This device may not do this in the space.
     #[error("{0}")]
     NotAllowed(String),
-    /// Something in the space is dated too far ahead and not shown yet ([`HeldBack`]): until it is, nothing there is
-    /// deleted for good.
+    /// What is to be deleted for good has changes dated too far ahead and not shown yet: it waits for them, unless
+    /// somebody was shown them and confirms it ([`HeldBack::code`]).
     #[error(
-        "nothing in this space is deleted for good before {}: until then it has changes nobody sees yet, from a device whose clock was wrong",
-        aktujo_core::day_of(.0.until)
+        "this is not deleted for good yet: there are changes nobody sees so far, as a device had the wrong clock – {0}"
     )]
-    HeldBack(HeldBack),
+    HeldBack(Box<HeldBack>),
 }
 
 impl From<io::Error> for AppError {

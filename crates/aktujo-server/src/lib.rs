@@ -38,11 +38,11 @@ use uuid::Uuid;
 
 use crate::{caller::Asking, organisations::Ground, signing_in::SigningIn};
 
-pub use api::{AddedPerson, NewAccount, PATH, description, openapi};
+pub use api::{AddedPerson, ErasureView, NewAccount, PATH, description, openapi};
 pub use caller::Caller;
 pub use kernoid_server::embedded::{Brand, BrandError};
 pub use organisations::{Organisation, Organisations};
-pub use persons::{Account, Left};
+pub use persons::{Account, Left, Waiting};
 pub use program::Program;
 pub use settings::{Accounts, Http, Log, Provided, Provider, Settings, SettingsError};
 pub use setup::{First, Made, set_up};

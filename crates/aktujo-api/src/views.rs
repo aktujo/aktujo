@@ -17,6 +17,9 @@ use aktujo_service::{
 pub struct Problem {
     /// What happened, in English.
     pub error: String,
+    /// What waits to be shown, if that is why: whoever asked is to see it, and may confirm with its `code`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_back: Option<HeldBackView>,
 }
 
 /// What this program is and can do.
@@ -74,7 +77,7 @@ pub struct SpaceView {
     pub synced_at: Option<u64>,
     /// Why it failed, if it did.
     pub sync_problem: Option<String>,
-    /// What is there and not shown yet, if anything is; until it is, nothing in the space is deleted for good.
+    /// What is there and not shown yet, if anything is.
     pub held_back: Option<HeldBackView>,
 }
 
@@ -85,13 +88,35 @@ pub struct HeldBackView {
     pub changes: usize,
     /// When all of them are shown at the latest, in milliseconds since 1970.
     pub until: u64,
-    /// Whose devices dated them, by name, as far as they have one.
-    pub by: Vec<String>,
+    /// The devices that dated them.
+    pub by: Vec<HeldByView>,
+    /// Stands for exactly these changes: to delete something in spite of them, a person is shown them and the request has this
+    /// as `confirmed`.
+    pub code: String,
+}
+
+/// What one device dated too far ahead.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct HeldByView {
+    /// The device, as events name it.
+    pub device: String,
+    /// The name of its person, or else its own, as far as it has one.
+    pub name: Option<String>,
+    /// How many changes.
+    pub changes: usize,
+    /// When all of them are shown at the latest, in milliseconds since 1970.
+    pub until: u64,
 }
 
 impl From<HeldBack> for HeldBackView {
     fn from(held: HeldBack) -> Self {
-        HeldBackView { changes: held.changes, until: held.until, by: held.by.into_iter().collect() }
+        let by = held.by.into_iter().map(|by| HeldByView {
+            device: by.device,
+            name: by.name,
+            changes: by.changes,
+            until: by.until,
+        });
+        HeldBackView { changes: held.changes, until: held.until, by: by.collect(), code: held.code }
     }
 }
 
@@ -351,6 +376,9 @@ pub struct DocumentView {
     pub audience: crate::AudienceView,
     /// The locks that hold, the oldest first.
     pub locks: Vec<LockView>,
+    /// Changes about it that are not shown yet, if there are any: until they are, it is deleted for good only when that is
+    /// confirmed.
+    pub held_back: Option<HeldBackView>,
 }
 
 /// A folder by its identity and name.
@@ -418,6 +446,7 @@ impl DocumentView {
             folders,
             audience: crate::AudienceView::default(),
             locks,
+            held_back: None,
         }
     }
 }

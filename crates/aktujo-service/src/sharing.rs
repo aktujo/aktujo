@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aktujo_core::doc::{DocumentEvent, Documents};
 use aktujo_core::{
-    Audience, GROUP_KINDS, GroupEvent, LINK_KINDS, Link, LinkEvent, Owner, Owners, PersonEvent, Right, Role, Shows,
-    SpaceEvent, SpaceSettings, role_id,
+    Audience, Despite, GROUP_KINDS, GroupEvent, LINK_KINDS, Link, LinkEvent, Owner, Owners, PersonEvent, Right, Role,
+    Shows, SpaceEvent, SpaceSettings, role_id,
 };
 use kernoid_core::log::{Event, EventHash, Hlc, Log};
 use kernoid_crypt::{
@@ -24,6 +24,7 @@ use kernoid_spaces::{
 use crate::{
     AppError, Change, DocumentId, FolderView, Sha256Hash, SpaceId, StreamId, Workspace,
     access::{Access, Author},
+    held::HeldBack,
 };
 
 /// The owners each document had, in the order of their time, every change checked.
@@ -472,11 +473,22 @@ impl Workspace {
 
     /// Purges a stream at the relay and here, and records that it was purged in the space stream.
     pub(crate) fn purge_stream(&mut self, space: &SpaceId, stream: &StreamId) -> Result<(), AppError> {
+        self.purge_despite(space, stream, None)
+    }
+
+    /// As [`Workspace::purge_stream`]; the record says what was held back about it, if that was confirmed.
+    pub(crate) fn purge_despite(
+        &mut self,
+        space: &SpaceId,
+        stream: &StreamId,
+        held: Option<&HeldBack>,
+    ) -> Result<(), AppError> {
         if !self.permissions(space)?.unwrap_or_default().contains(&kernoid_crypt::stream::Permission::Purge) {
             return Err(AppError::NotAllowed("this device was not given the right to purge when it joined".into()));
         }
+        let despite = held.map(|held| Despite { changes: held.changes, until: held.until });
         self.streams.purge(space, stream)?;
-        self.write_space(space, &SpaceEvent::Purged { stream: stream.clone() })
+        self.write_space(space, &SpaceEvent::Purged { stream: stream.clone(), despite })
     }
 
     // Groups

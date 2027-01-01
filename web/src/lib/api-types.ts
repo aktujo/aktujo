@@ -501,8 +501,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Purges a document from the bin, for good – on every device that synchronises. Not while the space holds something
-         *     back (`held_back`): then it is `409`.
+         * Purges a document from the bin, for good – on every device that synchronises. While changes about it are not shown yet
+         *     (`held_back`) it is `409`, until it is asked again with their `code` as `confirmed`.
          */
         post: operations["purge"];
         delete?: never;
@@ -1073,8 +1073,8 @@ export interface paths {
         post?: never;
         /**
          * Removes a person or a single device, by identity or name; they get nothing written after. A person's documents go
-         *     to the space, to another person, or – `erase` – are purged with their name; that is `409` while the space holds
-         *     something back (`held_back`).
+         *     to the space, to another person, or – `erase` – are purged with their name; that is `409` with `held_back` while
+         *     changes of one of these are not shown yet, until it is asked again with its `code` as `confirmed`.
          */
         delete: operations["remove_member"];
         options?: never;
@@ -1508,6 +1508,7 @@ export interface components {
             fields: components["schemas"]["FieldView"][];
             /** @description The folders it is in that this device can read. */
             folders: components["schemas"]["FolderRef"][];
+            held_back?: components["schemas"]["HeldBackView"] | null;
             /** @description The kind suggested, while one is not confirmed. */
             kind_suggestion?: string | null;
             /** @description The locks that hold, the oldest first. */
@@ -1691,10 +1692,29 @@ export interface components {
         };
         /** @description Changes dated too far ahead by a device whose clock was wrong. They are shown once their time has come. */
         HeldBackView: {
-            /** @description Whose devices dated them, by name, as far as they have one. */
-            by: string[];
+            /** @description The devices that dated them. */
+            by: components["schemas"]["HeldByView"][];
             /** @description How many. */
             changes: number;
+            /**
+             * @description Stands for exactly these changes: to delete something in spite of them, a person is shown them and the request has this
+             *     as `confirmed`.
+             */
+            code: string;
+            /**
+             * Format: int64
+             * @description When all of them are shown at the latest, in milliseconds since 1970.
+             */
+            until: number;
+        };
+        /** @description What one device dated too far ahead. */
+        HeldByView: {
+            /** @description How many changes. */
+            changes: number;
+            /** @description The device, as events name it. */
+            device: string;
+            /** @description The name of its person, or else its own, as far as it has one. */
+            name?: string | null;
             /**
              * Format: int64
              * @description When all of them are shown at the latest, in milliseconds since 1970.
@@ -2033,6 +2053,7 @@ export interface components {
         Problem: {
             /** @description What happened, in English. */
             error: string;
+            held_back?: components["schemas"]["HeldBackView"] | null;
         };
         /**
          * @description The four corners of a sheet on a page, as shares of its width and height (0 to 1, y from the top): top left, top
@@ -3855,7 +3876,10 @@ export interface operations {
     };
     purge: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The `code` of `held_back`, once a person was shown it and confirmed. */
+                confirmed?: string | null;
+            };
             header?: never;
             path: {
                 /** @description the space */
@@ -5581,6 +5605,8 @@ export interface operations {
             query?: {
                 /** @description `space` (default), `erase` – purge them and erase the name –, or another person's identity. */
                 leaving?: string | null;
+                /** @description With `erase`: the `code` of `held_back`, once a person was shown it and confirmed. */
+                confirmed?: string | null;
             };
             header?: never;
             path: {

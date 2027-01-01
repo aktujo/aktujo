@@ -5,7 +5,7 @@
 
 use axum::{
     Json, Router,
-    extract::Path,
+    extract::{Path, Query},
     http::StatusCode,
     routing::{delete, get, post, put},
 };
@@ -71,8 +71,9 @@ pub struct AccessDoc;
 
 /// A value of `aktujo-core` from its mirror, or back: the JSON is the same.
 fn mirror<A: Serialize, B: DeserializeOwned>(value: &A) -> Result<B, ApiError> {
-    let json = serde_json::to_value(value).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    serde_json::from_value(json).map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))
+    let json =
+        serde_json::to_value(value).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    serde_json::from_value(json).map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))
 }
 
 fn stream(id: &str, what: &str) -> Result<StreamId, ApiError> {
@@ -84,7 +85,7 @@ fn person(id: &str) -> Result<PersonId, ApiError> {
 }
 
 fn owner(text: &str) -> Result<Owner, ApiError> {
-    text.trim().parse().map_err(|_| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("no owner {text:?}")))
+    text.trim().parse().map_err(|_| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, format!("no owner {text:?}")))
 }
 
 // What is shown and taken
@@ -602,6 +603,15 @@ pub struct AppliedView {
 pub struct LeavingQuery {
     /// `space` (default), `erase` – purge them and erase the name –, or another person's identity.
     pub leaving: Option<String>,
+    /// With `erase`: the `code` of `held_back`, once a person was shown it and confirmed.
+    pub confirmed: Option<String>,
+}
+
+/// That something is deleted for good in spite of changes that are not shown yet.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+pub struct Confirmed {
+    /// The `code` of `held_back`, once a person was shown it and confirmed.
+    pub confirmed: Option<String>,
 }
 
 impl LeavingQuery {
@@ -609,7 +619,10 @@ impl LeavingQuery {
     pub fn leaving(&self) -> Result<Leaving, ApiError> {
         Ok(match self.leaving.as_deref().map(str::trim) {
             None | Some("" | "space") => Leaving::ToSpace,
-            Some("erase") => Leaving::Erase,
+            Some("erase") => match &self.confirmed {
+                Some(code) => Leaving::EraseConfirmed(code.clone()),
+                None => Leaving::Erase,
+            },
             Some(other) => Leaving::To(person(other)?),
         })
     }
@@ -805,7 +818,7 @@ async fn set_audience(
 async fn change_documents(shared: Shared, Path(s): Path<String>, Json(new): Json<Changes>) -> Answer<Changed> {
     let space = space(&s)?;
     if new.changes.iter().map(|change| change.documents.len()).sum::<usize>() > CHANGES_MAX {
-        return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, format!("more than {CHANGES_MAX} changes at once")));
+        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("more than {CHANGES_MAX} changes at once")));
     }
     let mut changes = Vec::new();
     for ChangeOf { documents, change } in new.changes {
@@ -881,14 +894,22 @@ async fn revision(shared: Shared, Path((s, d, r)): Path<(String, String, String)
     }))
 }
 
-/// Purges a document from the bin, for good – on every device that synchronises. Not while the space holds something
-/// back (`held_back`): then it is `409`.
+/// Purges a document from the bin, for good – on every device that synchronises. While changes about it are not shown yet
+/// (`held_back`) it is `409`, until it is asked again with their `code` as `confirmed`.
 #[utoipa::path(post, path = "/api/v1/spaces/{space}/documents/{document}/purge",
-    params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document")),
+    params(("space" = String, Path, description = "the space"), ("document" = String, Path, description = "the document"),
+        Confirmed),
     responses((status = 204), (status = 403, body = Problem), (status = 404, body = Problem), (status = 409, body = Problem)))]
-async fn purge(shared: Shared, Path((s, d)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
+async fn purge(
+    shared: Shared,
+    Path((s, d)): Path<(String, String)>,
+    Query(confirmed): Query<Confirmed>,
+) -> Result<StatusCode, ApiError> {
     let (space, id) = ids(&s, &d)?;
-    shared.lock().purge(&space, &id)?;
+    match confirmed.confirmed {
+        Some(code) => shared.lock().purge_confirmed(&space, &id, &code)?,
+        None => shared.lock().purge(&space, &id)?,
+    }
     shared.changed();
     Ok(StatusCode::NO_CONTENT)
 }

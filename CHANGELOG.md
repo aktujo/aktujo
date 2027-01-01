@@ -21,12 +21,16 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ### Changed
 
-- **Nothing is deleted for good while a space holds something back**: purging a document is refused (`409`), and so is removing
-  a person with their documents purged; rules put nothing into the bin. A person can be removed all the same: what nobody else
-  sees of theirs goes to the space then, which shows it to nobody. A server that erases an account takes the person out at once
-  and purges their documents when everything is shown; kernoid names the erasure as held back until then.
-- For programs built on the crates: `AppError::HeldBack`, `SpaceInfo::held_back`, and in `aktujo-server` `Left::waiting` and
-  `Left::until`.
+- **A document is not deleted for good while changes about it are not shown yet**, unless somebody confirms it: they are shown
+  the devices, the number of changes and the day, as a lock may be among them. So it is when a person is removed with their
+  documents purged. All other documents are deleted as ever. In the API it is `409` with `held_back`, and its `code` is sent as
+  `confirmed`. Rules put no such document into the bin.
+- A server that erases an account takes the person out at once and purges their documents but for such ones; kernoid names the
+  erasure as held back until then. An administrator sees what it waits for at `GET /erasures` and can confirm it. A space nobody
+  is in any more is removed when everything in it is shown, or that is confirmed.
+- For programs built on the crates: `AppError::HeldBack`, `SpaceInfo::held_back`, `Workspace::purge_confirmed`,
+  `Leaving::EraseConfirmed`, a field `despite` of `SpaceEvent::Purged`, and in `aktujo-server` `Left::waiting`, `Left::until`,
+  `Organisation::erasures_waiting` and `erase_confirmed`.
 
 ## [0.11.2] – 2027-01-01
 

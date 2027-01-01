@@ -108,7 +108,10 @@ to persons:
   leaves", forgetting) says: kernoid deletes the account and asks aktujo to erase what it holds
   (`kernoid_server::embedded::Program::holder`). Taking an account out of one space leaves the choices made there; what
   nobody else sees is purged in either case. A space nobody is in any more is removed; if documents in it are locked, it
-  stays, and the erasure is held back until they are not. Deleting an **organisation** removes all its spaces, locked or
+  stays, and the erasure is held back until they are not. It also waits with documents about which changes are not shown yet,
+  and with an empty space that has any ([0007](0007-erasure-and-locks.md), section 4): `GET /erasures` shows an administrator
+  of the organisation which, and `POST /erasures/{account}/{space}?confirmed=…` goes on all the same. kernoid then ends the
+  erasure with its next run. Deleting an **organisation** removes all its spaces, locked or
   not.
   **Export** of everything about an
   account (GDPR, Articles 15 and 20) gathers its persons' documents, branches and records across spaces.

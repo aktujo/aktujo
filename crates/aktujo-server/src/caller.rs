@@ -55,7 +55,12 @@ impl std::fmt::Debug for Caller {
 impl Caller {
     /// Whether the account may found spaces through aktujo's API: everyone, or administrators only.
     pub(crate) async fn may_found(&self) -> Result<bool> {
-        Ok(self.own_spaces || self.signing_in.administers(self.organisation.name(), &self.account).await?)
+        Ok(self.own_spaces || self.administers().await?)
+    }
+
+    /// Whether the account administers the organisation.
+    pub(crate) async fn administers(&self) -> Result<bool> {
+        self.signing_in.administers(self.organisation.name(), &self.account).await
     }
 
     /// Does `work` in the workspace as the account sees it, writing as its persons, on a thread that may block. Nobody

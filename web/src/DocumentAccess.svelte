@@ -1,21 +1,18 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- A document's folders, owner, audience, locks, guest links – and purging it from the bin. -->
 <script lang="ts">
-  import { api, atServer, type DocumentView, type Folder, type Link, type Space } from "./lib/api";
-  import { dayOf } from "./lib/held";
+  import { api, atServer, type DocumentView, type Folder, type Link } from "./lib/api";
+  import { confirmed, heldBy } from "./lib/held";
   import { t } from "./lib/i18n.svelte";
 
   let {
     space,
-    held = null,
     document,
     me,
     took,
     ongone,
   }: {
     space: string;
-    /** What the space does not show yet: until it does, nothing there is purged. */
-    held?: Space["held_back"];
     document: DocumentView;
     /** The person of this device. */
     me: string | null;
@@ -121,12 +118,20 @@
   }
 
   async function purge() {
-    if (!confirm(t("doc.purgeConfirm", { title: document.title }))) return;
-    const { error: problem } = await api.POST("/api/v1/spaces/{space}/documents/{document}/purge", {
-      params: { path },
-    });
-    if (problem) error = problem.error;
-    else ongone();
+    if (!document.held_back && !confirm(t("doc.purgeConfirm", { title: document.title }))) return;
+    let held = document.held_back;
+    for (;;) {
+      const code = held ? confirmed(held, document.title) : undefined;
+      if (held && !code) return;
+      const { error: problem } = await api.POST("/api/v1/spaces/{space}/documents/{document}/purge", {
+        params: { path, query: { confirmed: code } },
+      });
+      if (!problem) return ongone();
+      error = problem.error;
+      // Something came in meanwhile: it is shown, and asked anew.
+      held = problem.held_back;
+      if (!held) return;
+    }
   }
 
   $effect(() => {
@@ -212,8 +217,8 @@
 </form>
 
 {#if document.trashed && !document.locked}
-  <p><button class="danger" onclick={purge} disabled={!!held}>{t("doc.purge")}</button></p>
-  {#if held}<p class="note">{t("held.purge", { day: dayOf(held.until) })}</p>{/if}
+  <p><button class="danger" onclick={purge}>{t("doc.purge")}</button></p>
+  {#if document.held_back}<p class="note">{t("held.purge", { by: heldBy(document.held_back) })}</p>{/if}
 {/if}
 
 <style>
