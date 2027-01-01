@@ -11,7 +11,7 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["aktujo", "i18n", "localization", "translations"]
 categories = ["localization"]
-include = ["src/**/*.rs", "locales/*.json", "README.md"]
+include = ["src/**/*.rs", "locales/*.json", "README.md", "LICENSE"]
 
 [dev-dependencies]
 serde_json.workspace = true

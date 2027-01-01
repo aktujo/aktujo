@@ -28,6 +28,7 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 - A server that erases an account takes the person out at once and purges their documents but for such ones; kernoid names the
   erasure as held back until then. An administrator sees what it waits for at `GET /erasures` and can confirm it. A space nobody
   is in any more is removed when everything in it is shown, or that is confirmed.
+- Every crate has the text of its licence in its package.
 - For programs built on the crates: `AppError::HeldBack`, `SpaceInfo::held_back`, `Workspace::purge_confirmed`,
   `Leaving::EraseConfirmed`, a field `despite` of `SpaceEvent::Purged`, and in `aktujo-server` `Left::waiting`, `Left::until`,
   `Organisation::erasures_waiting` and `erase_confirmed`.
