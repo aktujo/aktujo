@@ -13,7 +13,7 @@ name: aktujo
 services:
   aktujo:
     # The released image; AKTUJO_IMAGE picks another, e.g. one built from a checkout with `docker build -t aktujo:local .`.
-    image: ${AKTUJO_IMAGE:-ghcr.io/aktujo/aktujo:0.11.1}
+    image: ${AKTUJO_IMAGE:-ghcr.io/aktujo/aktujo:0.11.2}
     depends_on:
       postgres: { condition: service_healthy }
     environment:

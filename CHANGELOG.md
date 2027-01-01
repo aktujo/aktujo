@@ -8,6 +8,11 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+## [0.11.2] – 2027-01-01
+
+Guest links to view show PDFs and pictures only, and backups on NixOS. A data folder stays as it is: replace the program and
+start it.
+
 ### Added
 
 - **Backups on NixOS** (`services.aktujo.backup`): every night, while the server runs, encrypted to another machine with
@@ -247,7 +252,8 @@ program that builds on the crates:**
 - For those who work on aktujo: the tests take their relay from `kernoid-relay`, feature `testing`; the crate
   `aktujo-test-relay` is gone, and `KERNOID_TEST_RELAY` replaces `AKTUJO_TEST_RELAY`.
 
-[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/aktujo/aktujo/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/aktujo/aktujo/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/aktujo/aktujo/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/aktujo/aktujo/compare/v0.9.0...v0.10.0
