@@ -20,7 +20,7 @@
     };
     # For a virtual machine on its hypervisor (`lib.machine`) and the test of that: its files alone.
     uflosc = {
-      url = "https://github.com/uflosc/uflosc/archive/refs/tags/v0.2.0.tar.gz";
+      url = "https://github.com/uflosc/uflosc/archive/refs/tags/v0.3.0.tar.gz";
       flake = false;
     };
   };
@@ -76,19 +76,7 @@
         lib.nixosSystem {
           modules = [
             { nixpkgs.hostPlatform = platform; }
-            # It imports a file of nixpkgs by pkgs.path, which Nix copies to the store first, and `nix flake check --no-build`
-            # does not. The input itself is there.
-            (
-              { pkgs, ... }@args:
-              import "${uflosc}/nix/image.nix" (
-                args
-                // {
-                  pkgs = pkgs // {
-                    path = nixpkgs.outPath;
-                  };
-                }
-              )
-            )
+            "${uflosc}/nix/image.nix"
             "${uflosc}/nix/guest.nix"
             self.nixosModules.default
             ./nix/machine.nix
