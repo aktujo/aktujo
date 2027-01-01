@@ -33,6 +33,11 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   `Leaving::EraseConfirmed`, a field `despite` of `SpaceEvent::Purged`, and in `aktujo-server` `Left::waiting`, `Left::until`,
   `Organisation::erasures_waiting` and `erase_confirmed`.
 
+### Fixed
+
+- The terminal shows what there is to choose from while it is typed: the kinds, the folders a document is in, the watched
+  folders, how kinds are edited and what became of the last line, and what the first start asks for. The input hid it.
+
 ## [0.11.2] – 2027-01-01
 
 Guest links to view show PDFs and pictures only, and backups on NixOS. A data folder stays as it is: replace the program and

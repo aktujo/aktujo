@@ -217,7 +217,6 @@ const ACTIONS: [(char, &str); 33] = [
 /// with white text on it.
 const ACCENT: Style = Style::new().bg(Color::Rgb(0xB3, 0x26, 0x2B)).fg(Color::White);
 
-/// What is being typed.
 /// The devices that dated something too far ahead, each with how much and until when.
 fn held_by(texts: &Texts, held: &aktujo_service::HeldBack) -> String {
     let of = |by: &aktujo_service::HeldBy| {
@@ -228,6 +227,7 @@ fn held_by(texts: &Texts, held: &aktujo_service::HeldBack) -> String {
     held.by.iter().map(of).collect::<Vec<_>>().join(", ")
 }
 
+/// What is being typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Prompt {
     Search,
@@ -312,6 +312,8 @@ pub struct App {
     rows: Vec<Row>,
     selected: Option<usize>,
     input: Option<(Prompt, String)>,
+    /// Whether `message` is what one has to know for the input: then it is shown while that is open.
+    explained: bool,
     /// The document [`Prompt::PurgeAnyway`] asks about, whatever is selected by the time it is answered.
     purging: Option<(SpaceId, DocumentId)>,
     message: String,
@@ -385,6 +387,7 @@ impl App {
             rows: Vec::new(),
             selected: None,
             input: None,
+            explained: false,
             purging: None,
             message: String::new(),
             mouse: true,
@@ -396,7 +399,7 @@ impl App {
         app.reload();
         if app.spaces.is_empty() {
             app.message = app.texts.get("space.first");
-            app.input = Some((Prompt::NewSpace, String::new()));
+            app.explain(Prompt::NewSpace);
         }
         app
     }
@@ -475,6 +478,18 @@ impl App {
         self.reload();
     }
 
+    /// Asks for an input, with `text` in it already.
+    fn ask(&mut self, prompt: Prompt, text: String) {
+        self.input = Some((prompt, text));
+        self.explained = false;
+    }
+
+    /// Asks for an input with the message on the screen: what there is to choose from, or what is asked.
+    fn explain(&mut self, prompt: Prompt) {
+        self.ask(prompt, String::new());
+        self.explained = true;
+    }
+
     /// Purges a document. While changes about it are not shown yet, they are shown and a person confirms with their code –
     /// again, if it is another by then.
     fn purge(&mut self, space: &SpaceId, document: &DocumentId, code: Option<&str>) {
@@ -496,7 +511,7 @@ impl App {
                 let how = self.texts.fill("held.confirmPrompt", &[("code", &held.code)]);
                 self.message = format!("{asked} – {how}");
                 self.purging = Some((space.clone(), document.clone()));
-                self.input = Some((Prompt::PurgeAnyway, String::new()));
+                self.explain(Prompt::PurgeAnyway);
             }
             Err(error) => self.message = error.to_string(),
         }
@@ -721,7 +736,7 @@ impl App {
                 let texts = self.texts.clone();
                 self.on_space(|w, s| edit_kinds(w, &s.id, &text, &texts));
                 self.members = Some(self.kinds_panel());
-                self.input = Some((Prompt::Kinds, String::new()));
+                self.explain(Prompt::Kinds);
             }
             Prompt::ImportKinds => {
                 let texts = self.texts.clone();
@@ -763,7 +778,12 @@ impl App {
                     self.input = None;
                     self.enter(prompt, text);
                 }
-                KeyCode::Esc => self.input = None,
+                KeyCode::Esc => {
+                    self.input = None;
+                    if std::mem::take(&mut self.explained) {
+                        self.message.clear();
+                    }
+                }
                 KeyCode::Backspace => {
                     input.pop();
                 }
@@ -773,7 +793,7 @@ impl App {
             return;
         }
         let count = self.rows.len();
-        let prompt = |app: &mut App, prompt: Prompt, text: String| app.input = Some((prompt, text));
+        let prompt = App::ask;
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
             KeyCode::Char('m') => self.mouse = !self.mouse,
@@ -824,7 +844,7 @@ impl App {
             KeyCode::Char('A') if !self.spaces.is_empty() => {
                 self.members = Some(self.kinds_panel());
                 self.message = self.texts.get("tui.kindsHelp");
-                prompt(self, Prompt::Kinds, String::new());
+                self.explain(Prompt::Kinds);
             }
             KeyCode::Char('E') => prompt(self, Prompt::Export, ".".into()),
             KeyCode::Char('W') => {
@@ -837,10 +857,11 @@ impl App {
                     .filter(|w| Some(&w.space) == space.as_ref())
                     .map(|w| w.folder.display().to_string())
                     .collect();
-                if !watched.is_empty() {
-                    self.message = self.texts.fill("tui.watching", &[("folders", &watched.join(", "))]);
-                }
-                prompt(self, Prompt::Watch, String::new());
+                self.message = match watched.is_empty() {
+                    true => String::new(),
+                    false => self.texts.fill("tui.watching", &[("folders", &watched.join(", "))]),
+                };
+                self.explain(Prompt::Watch);
             }
             KeyCode::Char('C') => {
                 // Read now, when asked – the sources of this device that are on.
@@ -903,7 +924,7 @@ impl App {
                 let language = self.texts.language().to_owned();
                 let names: Vec<&str> = kinds.iter().map(|k| k.name_in(&language)).collect();
                 self.message = if names.is_empty() { self.texts.get("kinds.none") } else { names.join(", ") };
-                prompt(self, Prompt::ChooseKind, String::new());
+                self.explain(Prompt::ChooseKind);
             }
             KeyCode::Char('u') => {
                 let names =
@@ -913,7 +934,7 @@ impl App {
                         folders.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")
                     });
                 self.message = names.unwrap_or_default();
-                prompt(self, Prompt::Unfile, String::new());
+                self.explain(Prompt::Unfile);
             }
             KeyCode::Char('T') => {
                 let titles = Reader::text_layer();
@@ -1285,11 +1306,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         &mut state,
     );
     app.list = list;
-    // What a person is to confirm is before them while they do.
-    let detailed = match app.input {
-        Some((Prompt::PurgeAnyway, _)) => vec![Line::from(app.message.clone())],
-        _ => app.details(),
-    };
+    // The line below has the input: what it is about is above the details meanwhile.
+    let mut detailed = app.details();
+    if app.input.is_some() && app.explained && !app.message.is_empty() {
+        detailed.splice(0..0, [Line::styled(app.message.clone(), highlight), Line::default()]);
+    }
     frame.render_widget(Paragraph::new(detailed).wrap(Wrap { trim: false }).block(Block::bordered()), detail);
 
     let text = match &app.input {
@@ -1503,6 +1524,67 @@ mod tests {
         assert!(workspace.lock().unwrap().kinds(&space).unwrap().is_empty());
         app.key(KeyCode::Esc.into());
         assert!(app.input.is_none());
+    }
+
+    #[test]
+    fn what_there_is_to_choose_from_is_shown_while_it_is_typed() {
+        let workspace = Arc::new(Mutex::new(Workspace::in_memory("laptop").unwrap()));
+        let mut app = App::new(workspace.clone(), None, None, Texts::of("en"));
+        let mut terminal = Terminal::new(TestBackend::new(160, 24)).unwrap();
+        let mut seen = |app: &mut App| {
+            terminal.draw(|frame| draw(frame, app)).unwrap();
+            screen(&terminal)
+        };
+        assert!(seen(&mut app).contains("Name your first space"), "the first start says what is asked");
+        typed(&mut app, "Home");
+        let space = app.spaces[0].id.clone();
+        {
+            let mut w = workspace.lock().unwrap();
+            let file = NewFile { name: "Lease", media_type: "text/plain", bytes: b"Lease" };
+            let document = w.add_document(&space, file).unwrap().document;
+            let folder = w.make_folder(&space, "Flat", aktujo_service::Owner::Space, None).unwrap();
+            w.file(&space, &document, &folder).unwrap();
+        }
+        app.reload();
+        app.selected = Some(0);
+
+        app.key(KeyCode::Char('c').into());
+        assert!(seen(&mut app).contains("No kinds yet."));
+        app.key(KeyCode::Esc.into());
+
+        // How kinds are edited, then what became of each line, while the next is typed.
+        app.key(KeyCode::Char('A').into());
+        assert!(seen(&mut app).contains("+ Name adds a kind"));
+        typed(&mut app, "+ Contract");
+        typed(&mut app, "- nothing-like-it");
+        let refused = app.message.clone();
+        assert!(!refused.is_empty() && seen(&mut app).contains(&refused), "{refused}");
+        app.key(KeyCode::Esc.into());
+        app.members = None;
+
+        // The names are nowhere else on the screen.
+        assert!(!seen(&mut app).contains("Contract"));
+        app.key(KeyCode::Char('c').into());
+        assert!(seen(&mut app).contains("Contract"));
+        app.key(KeyCode::Char('C').into());
+        assert!(seen(&mut app).contains("Contract"), "also while it is typed");
+        app.key(KeyCode::Esc.into());
+        assert!(!seen(&mut app).contains("Contract"), "nothing is asked any more");
+
+        app.key(KeyCode::Char('u').into());
+        assert!(app.explained && app.message == "Flat");
+        let lines = |screen: &str| screen.lines().filter(|line| line.contains("Flat")).count();
+        let with = lines(&seen(&mut app));
+        app.key(KeyCode::Esc.into());
+        assert_eq!(with, lines(&seen(&mut app)) + 1);
+
+        // What was said before is not about another input.
+        app.message = "An old error".into();
+        app.key(KeyCode::Char('t').into());
+        assert!(!seen(&mut app).contains("An old error"));
+        app.key(KeyCode::Esc.into());
+        app.key(KeyCode::Char('W').into());
+        assert!(!seen(&mut app).contains("An old error"), "no folder is watched");
     }
 
     #[test]
