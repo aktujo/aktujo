@@ -158,7 +158,8 @@ A person in a browser holds no key. The server does everything for them and must
 - **What the server does on its own** – reading, rules by time, erasing an account – it writes without `for`, as itself.
 - **Guest links** of a server are at `/aktujo/links/<organisation>/g/<id>/<secret>`, one address for all. Wrong passwords
   are counted by address and by link; over the limit even the right one is refused for a while. If the count cannot be
-  kept, no password is taken.
+  kept, no password is taken. With `[kernoid]`, the rules of its administration hold for them ([0008](0008-visibility.md),
+  section 8).
 - **Apps of the same person** sign in to the server and get their person key as [0009](0009-streams.md) decided; from
   then on they write as themselves, end to end, and work offline.
 

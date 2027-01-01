@@ -9,8 +9,8 @@ use std::{
 };
 
 use aktujo_service::{
-    Adding, CRYPT_DOMAIN, DocumentId, NewFile, Original, Pass, ReadState, Reader, Search, SpaceId, Syncer, Target,
-    Worker, Workspace, add_document_with, add_version_with, fetching, read_all,
+    Adding, CRYPT_DOMAIN, DocumentId, LinkTerms, NewFile, Original, Pass, ReadState, Reader, Search, SpaceId,
+    SpaceRules, Syncer, Target, Worker, Workspace, add_document_with, add_version_with, fetching, read_all,
 };
 use kernoid_spaces::{
     store::Store,
@@ -262,8 +262,19 @@ fn what_is_read_is_found_and_its_text_fetched_on_the_side() {
 
     // A link to what it is now: the guest's page needs the snapshot, and the file.
     let target = Target::Document(lease.clone());
-    let link = server.lock().make_link(space, &target, true, None, None, true).unwrap().link;
-    let seen = fetching(|| server.lock(), |w| w.guest_file(&link.id, &link.secret, Pass::None, 0, 0)).unwrap();
+    let link = server
+        .lock()
+        .make_link(
+            space,
+            &target,
+            LinkTerms { exactly_this: true, download: true, ..LinkTerms::default() },
+            &SpaceRules::none(),
+        )
+        .unwrap()
+        .link;
+    let seen =
+        fetching(|| server.lock(), |w| w.guest_file(&link.id, &link.secret, Pass::None, 0, 0, &SpaceRules::none()))
+            .unwrap();
     assert_eq!(seen.0.name, "lease.pdf");
 
     // Without the relay's storage a change still goes, and what was found is found.

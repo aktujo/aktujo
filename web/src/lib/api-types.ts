@@ -992,6 +992,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space}/link-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the administration allows guest links in a space now: for whoever makes one to know before. */
+        get: operations["link_rules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/links/{link}": {
         parameters: {
             query?: never;
@@ -1788,11 +1805,18 @@ export interface components {
         };
         /** @description A guest link. */
         LinkApiView: {
+            /** @description The rule that closes it, `links.allowed` for example; it opens again when the rule is taken back. */
+            closed_by?: string | null;
             /**
              * @description Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other
              *     file is given, unless whoever runs the server chose otherwise.
              */
             download: boolean;
+            /**
+             * Format: int64
+             * @description When it ends, in milliseconds since 1970, by its last day or earlier by the rules; none: not by itself.
+             */
+            ends?: number | null;
             /** @description The last day it can be opened. */
             expires?: string | null;
             /** @description Its identity. */
@@ -1804,6 +1828,10 @@ export interface components {
             made: number;
             /** @description The person who made it. */
             made_by?: string | null;
+            /** @description Whether a guest may download the files now: the rules may forbid what the link allows. */
+            may_download: boolean;
+            /** @description Whether it can be opened now: it has not ended, and the rules of the administration allow it. */
+            open: boolean;
             /** @description Whether it has a password. */
             password: boolean;
             /**
@@ -1813,6 +1841,22 @@ export interface components {
             path: string;
             /** @description The revision it shows, `sha256:…`; none: always the current one. */
             revision?: string | null;
+        };
+        /** @description What the administration allows guest links in a space. */
+        LinkRulesView: {
+            /** @description Links can be made, and those there are open. */
+            allowed: boolean;
+            /** @description Links may allow downloading. */
+            download: boolean;
+            /** @description A link needs a last day. */
+            expiry_required: boolean;
+            /**
+             * Format: int32
+             * @description A link ends at the latest so many days after it was made; none: no such rule.
+             */
+            max_days?: number | null;
+            /** @description A link needs a password. */
+            password_required: boolean;
         };
         /** @description A kind as a catalog lists it. */
         ListedKindView: {
@@ -2054,6 +2098,10 @@ export interface components {
             /** @description What happened, in English. */
             error: string;
             held_back?: components["schemas"]["HeldBackView"] | null;
+            /** @description Who set that rule: `operator` of the server, `tenant` – the organisation –, or `place`, for this space. */
+            origin?: string | null;
+            /** @description The rule of the administration that refused it, `links.password_required` for example. */
+            policy?: string | null;
         };
         /**
          * @description The four corners of a sheet on a page, as shares of its width and height (0 to 1, y from the top): top left, top
@@ -5397,6 +5445,44 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    link_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the space */
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkRulesView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

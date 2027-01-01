@@ -1,9 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- A document's folders, owner, audience, locks, guest links – and purging it from the bin. -->
 <script lang="ts">
-  import { api, atServer, type DocumentView, type Folder, type Link } from "./lib/api";
+  import { api, atServer, type DocumentView, type Folder, type Link, type Schemas } from "./lib/api";
+  import LinkLine from "./LinkLine.svelte";
   import { confirmed, heldBy } from "./lib/held";
   import { t } from "./lib/i18n.svelte";
+  import { lastDay, refused, rule } from "./lib/links";
 
   let {
     space,
@@ -25,6 +27,8 @@
   const path = $derived({ space, document: document.id });
   let folders = $state<Folder[]>([]);
   let links = $state<Link[]>([]);
+  /** What the administration allows new links. */
+  let rules = $state<Schemas["LinkRulesView"] | null>(null);
   let folderName = $state("");
   let reason = $state("");
   let error = $state("");
@@ -38,12 +42,15 @@
   const notFiled = $derived(folders.filter((f) => !document.folders.some((d) => d.id === f.id)));
 
   async function load() {
-    const [f, l] = await Promise.all([
+    const [f, l, r] = await Promise.all([
       api.GET("/api/v1/spaces/{space}/folders", { params: { path: { space } } }),
       api.GET("/api/v1/spaces/{space}/documents/{document}/links", { params: { path } }),
+      api.GET("/api/v1/spaces/{space}/link-rules", { params: { path: { space } } }),
     ]);
     folders = f.data ?? [];
     links = l.data ?? [];
+    rules = r.data ?? null;
+    if (l.error) error = l.error.error;
   }
 
   async function file(event: SubmitEvent) {
@@ -101,7 +108,7 @@
         download: newLink.download,
       },
     });
-    error = problem?.error ?? "";
+    error = problem ? refused(problem) : "";
     if (data) {
       made = address(data.path);
       newLink = { exactly_this: false, expires: "", password: "", download: false };
@@ -200,32 +207,24 @@
 <ul class="versions">
   {#each links as l (l.id)}
     <li>
-      <span>
-        <code class="path">{address(l.path)}</code>
-        · {l.revision ? t("link.exactly") : t("link.current")}
-        {#if l.expires}· {t("link.until", { day: l.expires })}{/if}
-        {#if l.password}· {t("link.password")}{/if}
-        {#if l.download}· {t("link.download")}{/if}
-      </span>
-      <button class="link small" onclick={() => revoke(l.id)}>{t("link.revoke")}</button>
+      <LinkLine link={l} onrevoke={() => revoke(l.id)} />
     </li>
   {/each}
 </ul>
-<form class="row wrap" onsubmit={makeLink}>
-  <label class="check"><input type="checkbox" bind:checked={newLink.exactly_this} /> {t("link.exactly")}</label>
-  <label class="check"><input type="checkbox" bind:checked={newLink.download} /> {t("link.download")}</label>
-  <label>{t("link.expires")} <input type="date" bind:value={newLink.expires} /></label>
-  <input type="password" bind:value={newLink.password} placeholder={t("link.password")} aria-label={t("link.password")} autocomplete="new-password" />
-  <button type="submit">{t("link.make")}</button>
-</form>
+{#if rules && !rules.allowed}
+  <p class="note">{rule("links.allowed")}</p>
+{:else}
+  {#if rules?.max_days != null}<p class="note">{t("link.atMost", { days: rules.max_days })}</p>{/if}
+  <form class="row wrap" onsubmit={makeLink}>
+    <label class="check"><input type="checkbox" bind:checked={newLink.exactly_this} /> {t("link.exactly")}</label>
+    <label class="check"><input type="checkbox" bind:checked={newLink.download} disabled={rules?.download === false} /> {t("link.download")}</label>
+    <label>{t("link.expires")} <input type="date" bind:value={newLink.expires} max={lastDay(rules?.max_days)} required={rules?.expiry_required} /></label>
+    <input type="password" bind:value={newLink.password} placeholder={t("link.password")} aria-label={t("link.password")} autocomplete="new-password" required={rules?.password_required} />
+    <button type="submit">{t("link.make")}</button>
+  </form>
+{/if}
 
 {#if document.trashed && !document.locked}
   <p><button class="danger" onclick={purge}>{t("doc.purge")}</button></p>
   {#if document.held_back}<p class="note">{t("held.purge", { by: heldBy(document.held_back) })}</p>{/if}
 {/if}
-
-<style>
-  .path {
-    overflow-wrap: anywhere;
-  }
-</style>

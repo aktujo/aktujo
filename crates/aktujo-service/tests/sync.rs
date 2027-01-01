@@ -12,8 +12,8 @@ use std::{
 };
 
 use aktujo_service::{
-    Adding, AppError, Audience, CRYPT_DOMAIN, Grant, Leaving, NewFile, Owner, Permission, Right, Syncer, Target, To,
-    Workspace,
+    Adding, AppError, Audience, CRYPT_DOMAIN, Grant, Leaving, LinkTerms, NewFile, Owner, Permission, Right, SpaceRules,
+    Syncer, Target, To, Workspace,
 };
 
 fn pdf<'a>(name: &'a str, bytes: &'a [u8]) -> NewFile<'a> {
@@ -208,14 +208,15 @@ fn audiences_groups_locks_and_purges_reach_every_device() {
     assert!(matches!(pupil.lock(&space, &part, "mine", None), Err(AppError::NotAllowed(_))));
 
     // A guest link to the part, and a purge that reaches every device.
-    let link = laptop.make_link(&space, &Target::Document(part.clone()), false, None, None, false).unwrap();
-    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_service::Pass::None).is_ok());
+    let link =
+        laptop.make_link(&space, &Target::Document(part.clone()), LinkTerms::default(), &SpaceRules::none()).unwrap();
+    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_service::Pass::None, &SpaceRules::none()).is_ok());
     laptop.trash(&space, &part).unwrap();
     laptop.purge(&space, &part).unwrap();
     laptop.sync(&space).unwrap();
     pupil.sync(&space).unwrap();
     assert_eq!(titles(&pupil, &space), ["Notice"], "the part is purged there too");
-    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_service::Pass::None).is_err());
+    assert!(laptop.guest(&link.link.id, &link.link.secret, aktujo_service::Pass::None, &SpaceRules::none()).is_err());
 }
 
 /// A role given later is what the relay lets the person's devices do, too – and what was written before keeps the

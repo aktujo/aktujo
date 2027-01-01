@@ -338,6 +338,28 @@ guest_files = "refuse"   # or "download", or "show"
 `aktujo serve --guests` has the same as `--guest-files`. Links that allow downloading are not concerned: there every file is
 downloaded.
 
+### Rules for guest links
+
+With accounts of its own (`[kernoid]`), the server follows kernoid's rules for links. Whoever runs the server sets them for
+every organisation, an administrator for theirs or for a single space; each can only be stricter than the one above. They
+hold for the links there are, from the next request on, and when a rule is taken back the links are as before:
+
+| Rule | What it does to guest links |
+|---|---|
+| `links.allowed` | `false`: none is made, and those there are do not open |
+| `links.expiry_required` | a link needs a last day; one without does not open, unless `links.max_days` ends it |
+| `links.max_days` | a link ends so many days after it was made; one made without a last day gets that day |
+| `links.password_required` | a link needs a password; one without does not open |
+| `links.download` | `false`: no link lets a guest save files; PDFs and pictures are still shown |
+| `files.active_content` | HTML, SVG and other XML are never shown, as they can run scripts; with `hide` they are not given at all |
+
+Of these rules and `guest_files` the stricter one holds. A guest is not told of a rule: a link it closes is one that does
+not exist. The members see at a document which link is closed, and why. While the rules cannot be read, no guest link opens.
+
+They are set in kernoid's administration (*Security › Rules*) or over its API: `PUT /v1/tenant/policies/links.max_days` with
+`{"value": 30}`. Those of a single space are set only over the API, with `?place=space:<space>`, and with the program
+`kernoid` (`kernoid policies`), which is not part of aktujo. With accounts elsewhere (`[provider]`) there are no such rules.
+
 ## Files that harm
 
 Each file is read and drawn in a process of its own, with limits for memory and time; a file that takes more is one that

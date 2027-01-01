@@ -13,13 +13,19 @@ use aktujo_service::{
 };
 
 /// An error: what was refused or went wrong.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct Problem {
     /// What happened, in English.
     pub error: String,
     /// What waits to be shown, if that is why: whoever asked is to see it, and may confirm with its `code`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_back: Option<HeldBackView>,
+    /// The rule of the administration that refused it, `links.password_required` for example.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
+    /// Who set that rule: `operator` of the server, `tenant` – the organisation –, or `place`, for this space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// What this program is and can do.

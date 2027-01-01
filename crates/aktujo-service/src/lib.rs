@@ -66,6 +66,7 @@ mod locks;
 #[cfg(feature = "ocr")]
 mod models;
 mod reading;
+mod rules;
 mod search;
 mod sharing;
 mod syncing;
@@ -98,7 +99,13 @@ pub use improving::{
     Colour, Crop, Improve, Quad, ScanError, VersionFile, add_combined_with, add_improved_with, combined, find_corners,
     improved, page_count, page_png, preview_png,
 };
-pub use kernoid_core::{Sha256Hash, SpaceId};
+pub use kernoid_core::{
+    Sha256Hash, SpaceId,
+    policy::{
+        Effective, Level,
+        links::{Closed, LinkPolicy, Open},
+    },
+};
 pub use kernoid_crypt::stream::Permission;
 /// What a synchronisation did: events received, entries of the outbox sent or still waiting.
 pub use kernoid_spaces::streams::StreamsReport as SyncReport;
@@ -107,8 +114,9 @@ pub use keys::SystemKeys;
 pub use keys::{FileKeys, KeyError, KeyStore, MemoryKeys};
 pub use locks::{Due, Leaving, RuleApplied};
 pub use reading::{Job, ReadState, Reader, Worker, read_all};
+pub use rules::{Given, RefusedLink, SpaceRules};
 pub use search::{Bin, Hit, Part, Search, date_of};
-pub use sharing::{GroupView, LinkView, Target};
+pub use sharing::{GroupView, LinkTerms, LinkView, Target};
 pub use syncing::Syncer;
 pub use watching::{ADDED, After, Looks, Watch, Watched, Watcher, look, media_type_of};
 
@@ -201,6 +209,9 @@ pub enum AppError {
     /// This device may not do this in the space.
     #[error("{0}")]
     NotAllowed(String),
+    /// A guest link the rules of an administration do not allow.
+    #[error("{0}")]
+    LinkRefused(RefusedLink),
     /// What is to be deleted for good has changes dated too far ahead and not shown yet: it waits for them, unless
     /// somebody was shown them and confirms it ([`HeldBack::code`]).
     #[error(

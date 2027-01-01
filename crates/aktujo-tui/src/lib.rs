@@ -27,9 +27,9 @@ use ratatui::{
 };
 
 use aktujo_service::{
-    After, AppError, Audience, Bin, Document, DocumentId, Entry, FieldDef, FieldType, Kind, NewFile, Permission,
-    ReadState, Reader, Search, SpaceId, SpaceInfo, Standing, Syncer, Target, TemplateOrigin, Value, Watcher, Weighted,
-    Worker, Workspace, date_of, kind_id,
+    After, AppError, Audience, Bin, Document, DocumentId, Entry, FieldDef, FieldType, Kind, LinkTerms, NewFile,
+    Permission, ReadState, Reader, Search, SpaceId, SpaceInfo, SpaceRules, Standing, Syncer, Target, TemplateOrigin,
+    Value, Watcher, Weighted, Worker, Workspace, date_of, kind_id,
 };
 
 mod texts;
@@ -904,7 +904,8 @@ impl App {
             KeyCode::Char('G') => {
                 let mut made = None;
                 self.on_document(|w, s, d| {
-                    let link = w.make_link(&s.id, &Target::Document(d.id.clone()), false, None, None, false)?;
+                    let link =
+                        w.make_link(&s.id, &Target::Document(d.id.clone()), LinkTerms::default(), &SpaceRules::none())?;
                     made = Some(link.path());
                     Ok(())
                 });

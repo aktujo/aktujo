@@ -280,6 +280,9 @@ by the maintainer on 2026-11-19:
   server gives no other file to a guest who may not download it, unless whoever runs it chose to (`guest_files`).
 - A document always shows **whether and how it is shared**: every link with what it shows, its expiry, whether it has
   a password and whether it allows download. Any link can be **revoked** there.
+- **An administration's rules** hold beside what a link says (kernoid's KPR 0027): whoever serves the link asks for those in
+  force in its space each time it is opened. The stricter one counts; a link they close looks like none, and opens again when
+  the rule is gone. Nothing about it is written into the space. Rules that cannot be read open nothing.
 
 How (proposal):
 

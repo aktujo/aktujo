@@ -5,7 +5,8 @@
 
 use std::{net::IpAddr, sync::Arc, time::Duration};
 
-use aktujo_api::{Guests, OtherFiles, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords};
+use aktujo_api::{Guests, LinkRules, OtherFiles, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords};
+use aktujo_service::{SpaceId, SpaceRules};
 use axum::{
     Router,
     extract::{Path, Request, State},
@@ -13,9 +14,14 @@ use axum::{
     response::Response,
 };
 use jiff::SignedDuration;
+use kernoid_accounts::{
+    Identity,
+    policies::{Place, PolicyScope},
+};
 use kernoid_platform::limits::{Consequence, Count, Fails, LimitError, Limits, Meter, address_scope};
 use serde::Deserialize;
 use tokio::runtime::Handle;
+use uuid::Uuid;
 
 use crate::{Organisation, Organisations, api::PATH};
 
@@ -63,12 +69,35 @@ async fn find(
 impl Organisation {
     fn guests(&self) -> Guests {
         let wrong = Wrong { limits: Limits::new(self.db.clone()), runtime: self.runtime.clone(), within: self.scope() };
-        Guests::new(self.workspace().clone(), Arc::new(wrong))
+        let guests = Guests::new(self.workspace().clone(), Arc::new(wrong));
+        match &self.rules {
+            Some(rules) => guests.with_rules(rules.clone()),
+            None => guests,
+        }
     }
 
     /// As kernoid calls the tenant in its limits: they go with it.
     fn scope(&self) -> String {
         format!("tenant:{}", self.founder.tenant)
+    }
+}
+
+/// What kernoid's administration allows links in an organisation, read each time it is asked: a rule counts at once.
+#[derive(Debug)]
+pub(crate) struct Rules {
+    pub(crate) identity: Identity,
+    pub(crate) tenant: Uuid,
+    pub(crate) runtime: Handle,
+}
+
+impl LinkRules for Rules {
+    fn at(&self, space: &SpaceId) -> Result<SpaceRules, Box<dyn std::error::Error + Send + Sync>> {
+        let place = Place::Space(space.to_string().parse()?);
+        let scope = PolicyScope::Tenant(self.tenant, Some(place));
+        let policies = self.runtime.block_on(self.identity.policies_at(scope)).inspect_err(|error| {
+            tracing::error!(%error, "the rules for guest links could not be read: none is opened or made");
+        })?;
+        Ok(SpaceRules::of(space.clone(), |name| policies.get(name)))
     }
 }
 

@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use utoipa::{OpenApi, ToSchema};
 
 use aktujo_service::{
-    Audience, Change, DocumentId, Due, FolderSettings, Leaving, LockRule, Owner, PersonId, Role, SpaceId,
-    SpaceSettings, StreamId, Target, Workspace,
+    Audience, Change, DocumentId, Due, FolderSettings, Leaving, LinkTerms, LockRule, Owner, PersonId, Role, SpaceId,
+    SpaceRules, SpaceSettings, StreamId, Target, Workspace,
 };
 
 use crate::{
@@ -45,6 +45,7 @@ use crate::{
         make_document_link,
         folder_links,
         make_folder_link,
+        link_rules,
         revoke_link,
         roles,
         define_role,
@@ -487,10 +488,37 @@ pub struct LinkApiView {
     pub made_by: Option<String>,
     /// When it was made, in milliseconds since 1970.
     pub made: u64,
+    /// Whether it can be opened now: it has not ended, and the rules of the administration allow it.
+    pub open: bool,
+    /// The rule that closes it, `links.allowed` for example; it opens again when the rule is taken back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_by: Option<String>,
+    /// When it ends, in milliseconds since 1970, by its last day or earlier by the rules; none: not by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<u64>,
+    /// Whether a guest may download the files now: the rules may forbid what the link allows.
+    pub may_download: bool,
+}
+
+/// What the administration allows guest links in a space.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct LinkRulesView {
+    /// Links can be made, and those there are open.
+    pub allowed: bool,
+    /// A link needs a last day.
+    pub expiry_required: bool,
+    /// A link ends at the latest so many days after it was made; none: no such rule.
+    pub max_days: Option<u32>,
+    /// A link needs a password.
+    pub password_required: bool,
+    /// Links may allow downloading.
+    pub download: bool,
 }
 
 impl LinkApiView {
-    fn of(shared: &Shared, link: &aktujo_service::LinkView) -> Self {
+    fn of(shared: &Shared, link: &aktujo_service::LinkView, rules: &SpaceRules) -> Self {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let open = rules.open(link, u64::try_from(now.as_millis()).unwrap_or(u64::MAX));
         LinkApiView {
             id: link.link.id.clone(),
             path: format!("{}{}", shared.links, link.path()),
@@ -503,6 +531,10 @@ impl LinkApiView {
             download: link.link.download,
             made_by: link.made_by.as_ref().map(ToString::to_string),
             made: link.at.wall_ms,
+            open: open.is_ok(),
+            closed_by: open.err().and_then(|closed| closed.policy()).map(str::to_owned),
+            ends: open.ok().and_then(|open| u64::try_from(open.expires?).ok()?.checked_mul(1000)),
+            may_download: open.is_ok_and(|open| open.download),
         }
     }
 }
@@ -917,20 +949,23 @@ async fn purge(
 // Guest links
 
 fn links_of(shared: &Shared, space: &SpaceId, target: &Target) -> Answer<Vec<LinkApiView>> {
-    Ok(Json(shared.lock().links(space, target)?.into_iter().map(|link| LinkApiView::of(shared, link)).collect()))
+    let rules = shared.rules(space)?;
+    let workspace = shared.lock();
+    let links = workspace.links(space, target)?;
+    Ok(Json(links.into_iter().map(|link| LinkApiView::of(shared, link, &rules)).collect()))
 }
 
 fn make(shared: &Shared, space: &SpaceId, target: &Target, new: NewLink) -> Answer<LinkApiView> {
-    let link = shared.lock().make_link(
-        space,
-        target,
-        new.exactly_this,
-        new.expires.as_deref().filter(|e| !e.trim().is_empty()),
-        new.password.as_deref(),
-        new.download,
-    )?;
+    let rules = shared.rules(space)?;
+    let terms = LinkTerms {
+        exactly_this: new.exactly_this,
+        expires: new.expires.as_deref().filter(|e| !e.trim().is_empty()),
+        password: new.password.as_deref(),
+        download: new.download,
+    };
+    let link = shared.lock().make_link(space, target, terms, &rules)?;
     shared.changed();
-    Ok(Json(LinkApiView::of(shared, &link)))
+    Ok(Json(LinkApiView::of(shared, &link, &rules)))
 }
 
 /// The guest links of a document.
@@ -973,6 +1008,24 @@ async fn make_folder_link(
     Json(new): Json<NewLink>,
 ) -> Answer<LinkApiView> {
     make(&shared, &space(&s)?, &Target::Folder(stream(&f, "such folder")?), new)
+}
+
+/// What the administration allows guest links in a space now: for whoever makes one to know before.
+#[utoipa::path(get, path = "/api/v1/spaces/{space}/link-rules",
+    params(("space" = String, Path, description = "the space")),
+    responses((status = 200, body = LinkRulesView), (status = 404, body = Problem), (status = 503, body = Problem)))]
+async fn link_rules(shared: Shared, Path(s): Path<String>) -> Answer<LinkRulesView> {
+    let space = space(&s)?;
+    // Only for who is in the space.
+    shared.lock().my_rights(&space)?;
+    let links = *shared.rules(&space)?.links();
+    Ok(Json(LinkRulesView {
+        allowed: links.allowed,
+        expiry_required: links.expiry_required,
+        max_days: links.max_days,
+        password_required: links.password_required,
+        download: links.download,
+    }))
 }
 
 /// Revokes a guest link.
@@ -1266,6 +1319,7 @@ pub(crate) fn routes(api: Router) -> Router {
         .route(&format!("{document}/purge"), post(purge))
         .route(&format!("{document}/links"), get(document_links).post(make_document_link))
         .route("/spaces/{space}/links/{link}", delete(revoke_link))
+        .route("/spaces/{space}/link-rules", get(link_rules))
         .route("/spaces/{space}/roles", get(roles))
         .route("/spaces/{space}/roles/{role}", put(define_role).delete(remove_role))
         .route("/spaces/{space}/members/{person}/role", put(give_role))

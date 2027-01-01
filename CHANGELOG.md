@@ -19,8 +19,18 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   whose device it was; in the API it is `held_back` of a space. Nothing of it is lost, but something may seem to be missing
   until then, also right after this update.
 
+- **The rules of an administration hold for guest links.** On a server with accounts of its own, kernoid's rules for links –
+  whether there are any, how long they last, whether they need a last day or a password, whether files may be saved – and for
+  files that can run scripts hold for every guest link, old and new, from the next request on, for the server, an organisation
+  or a single space. The document shows which link is closed and why;
+  [the rules](https://aktujo.dev/server.html#rules-for-guest-links). In the API a link has `open`, `closed_by`, `ends` and
+  `may_download`, a refusal `policy` and `origin`, and `GET /spaces/{space}/link-rules` says what is allowed.
+
 ### Changed
 
+- **Files that can run scripts are not shown to guests on a server with accounts of its own**, `guest_files = "show"` or not:
+  HTML, SVG and other XML are given only by links that allow downloading, or with `guest_files = "download"`.
+- A guest link is recognised by its identity and its secret.
 - **A document is not deleted for good while changes about it are not shown yet**, unless somebody confirms it: they are shown
   the devices, the number of changes and the day, as a lock may be among them. So it is when a person is removed with their
   documents purged. All other documents are deleted as ever. In the API it is `409` with `held_back`, and its `code` is sent as
@@ -31,7 +41,9 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 - Every crate has the text of its licence in its package.
 - For programs built on the crates: `AppError::HeldBack`, `SpaceInfo::held_back`, `Workspace::purge_confirmed`,
   `Leaving::EraseConfirmed`, a field `despite` of `SpaceEvent::Purged`, and in `aktujo-server` `Left::waiting`, `Left::until`,
-  `Organisation::erasures_waiting` and `erase_confirmed`.
+  `Organisation::erasures_waiting` and `erase_confirmed`; `make_link` takes `LinkTerms` and, like `guest`, `guest_file` and
+  `guest_original`, the `SpaceRules` in force – `SpaceRules::none()` where nobody administers, `Organisation::link_rules` on a
+  server –, and there are `AppError::LinkRefused`, `Workspace::guest_space` and `aktujo_api::LinkRules`.
 
 ### Fixed
 

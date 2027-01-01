@@ -30,8 +30,8 @@ use serde::Deserialize;
 use utoipa::OpenApi;
 
 use aktujo_service::{
-    Acting, AppError, DocumentId, NewFile, Persons, ReadState, Reader, Refused, SpaceId, Syncer, Watcher, Worker,
-    Workspace,
+    Acting, AppError, DocumentId, NewFile, Persons, ReadState, Reader, Refused, SpaceId, SpaceRules, Syncer, Watcher,
+    Worker, Workspace,
 };
 
 mod access;
@@ -43,8 +43,8 @@ mod views;
 
 pub use access::*;
 pub use guests::{
-    Guests, OtherFiles, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords, guest_pages, guest_routes,
-    guest_routes_with, serve_guests,
+    Guests, LinkRules, OtherFiles, WRONG_PER_ADDRESS, WRONG_PER_LINK, WRONG_WITHIN, WrongPasswords, guest_pages,
+    guest_routes, guest_routes_with, serve_guests,
 };
 pub use views::*;
 
@@ -147,12 +147,12 @@ pub fn server_description() -> utoipa::openapi::OpenApi {
 
 /// An answer that went wrong: a status and what to say.
 #[derive(Debug)]
-pub struct ApiError(StatusCode, String, Option<Box<HeldBackView>>);
+pub struct ApiError(StatusCode, Box<Problem>);
 
 impl ApiError {
     /// With what to say to whoever asked.
     pub fn new(status: StatusCode, problem: impl Into<String>) -> Self {
-        ApiError(status, problem.into(), None)
+        ApiError(status, Box::new(Problem { error: problem.into(), ..Problem::default() }))
     }
 }
 
@@ -168,7 +168,7 @@ impl From<AppError> for ApiError {
             | AppError::Import(_)
             | AppError::Search(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
-            AppError::NotAllowed(_) => StatusCode::FORBIDDEN,
+            AppError::NotAllowed(_) | AppError::LinkRefused(_) => StatusCode::FORBIDDEN,
             AppError::HeldBack(_) => StatusCode::CONFLICT,
             AppError::Sync(_) | AppError::Catalog(_) => StatusCode::BAD_GATEWAY,
             AppError::Busy(_) => StatusCode::SERVICE_UNAVAILABLE,
@@ -179,9 +179,16 @@ impl From<AppError> for ApiError {
             | AppError::Reading(_)
             | AppError::KeyMissing(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        let said = error.to_string();
-        let held = if let AppError::HeldBack(held) = error { Some(Box::new((*held).into())) } else { None };
-        ApiError(status, said, held)
+        let mut answer = ApiError::new(status, error.to_string());
+        match error {
+            AppError::HeldBack(held) => answer.1.held_back = Some((*held).into()),
+            AppError::LinkRefused(refused) => {
+                answer.1.policy = refused.policy().map(str::to_owned);
+                answer.1.origin = refused.origin.map(|level| level.as_str().to_owned());
+            }
+            _ => {}
+        }
+        answer
     }
 }
 
@@ -194,7 +201,7 @@ impl From<Refused> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(Problem { error: self.1, held_back: self.2.map(|held| *held) })).into_response()
+        (self.0, Json(*self.1)).into_response()
     }
 }
 
@@ -237,6 +244,8 @@ pub struct Shared {
     may_found: bool,
     /// The path before those of guest links.
     links: Arc<str>,
+    /// What an administration allows them; none: nobody administers.
+    rules: Option<Arc<dyn LinkRules>>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -259,7 +268,7 @@ impl Shared {
     /// A workspace, answering for the person of its device.
     pub fn new(workspace: Arc<Mutex<Workspace>>, background: Background) -> Self {
         let titles = Arc::new(Reader::text_layer());
-        Shared { workspace, background, titles, asker: None, may_found: true, links: "".into() }
+        Shared { workspace, background, titles, asker: None, may_found: true, links: "".into(), rules: None }
     }
 
     /// The same, offering titles by what `reader` recognises.
@@ -270,6 +279,17 @@ impl Shared {
     /// The same, with the pages of guest links ([`guest_pages`]) below `path`.
     pub fn with_links_below(self, path: &str) -> Self {
         Shared { links: path.into(), ..self }
+    }
+
+    /// The same, with the rules of an administration for guest links.
+    pub fn with_rules(self, rules: Arc<dyn LinkRules>) -> Self {
+        Shared { rules: Some(rules), ..self }
+    }
+
+    /// The rules for guest links in a space, as they are now: asked without the workspace, which others need meanwhile.
+    fn rules(&self, space: &SpaceId) -> Result<SpaceRules, ApiError> {
+        guests::rules_at(self.rules.as_deref(), space)
+            .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "the rules for links cannot be read now"))
     }
 
     /// The same, answering for an account, which is `persons` in the spaces it is in; other spaces are not there for

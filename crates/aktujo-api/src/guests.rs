@@ -5,7 +5,7 @@
 //! internet; OPEN: TLS – put a proxy that terminates it in front.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     net::{IpAddr, SocketAddr},
     sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
@@ -32,7 +32,7 @@ use kernoid_runtime::{
 };
 use serde::Deserialize;
 
-use aktujo_service::{GuestError, GuestView, Pass, Workspace};
+use aktujo_service::{GuestError, GuestView, Pass, SpaceId, SpaceRules, Workspace};
 
 use crate::{Language, ranges::Wanted, shown_as};
 
@@ -71,6 +71,19 @@ pub trait WrongPasswords: Send + Sync {
     fn wait(&self, link: &str, address: Option<IpAddr>) -> Option<Duration>;
     /// Counts one.
     fn count(&self, link: &str, address: Option<IpAddr>);
+}
+
+/// What an administration allows guest links, for whoever makes, opens or lists them.
+pub trait LinkRules: Send + Sync {
+    /// The rules in force in a space now. Asked without the workspace held, on a thread that may wait. While they cannot
+    /// be read no link is opened or made: nobody knows then what is allowed. Whoever implements it tells its log why.
+    fn at(&self, space: &SpaceId) -> Result<SpaceRules, Box<dyn std::error::Error + Send + Sync>>;
+}
+
+/// The rules in force in a space; `None` if they cannot be read.
+pub(crate) fn rules_at(rules: Option<&dyn LinkRules>, space: &SpaceId) -> Option<SpaceRules> {
+    let Some(rules) = rules else { return Some(SpaceRules::none()) };
+    rules.at(space).ok()
 }
 
 /// Counted in this process, until it ends – kernoid's limits count in a database, which one person's program does not
@@ -141,13 +154,17 @@ enum Way<'a> {
 }
 
 impl<'a> Way<'a> {
-    fn of(media_type: &'a str, download: bool, others: OtherFiles) -> Self {
+    /// By the link – `download`, which the rules have been asked about –, whoever runs the server, and the rules: what one
+    /// of them does not allow is not done.
+    fn of(media_type: &'a str, download: bool, others: OtherFiles, rules: &SpaceRules) -> Self {
+        let given = rules.given(media_type);
         match (shown_as(media_type), others) {
-            _ if download => Way::Downloaded(media_type),
+            _ if download && given.saved => Way::Downloaded(media_type),
+            _ if download => Way::Refused,
             (Some(shown_as), _) => Way::Shown(shown_as),
-            (None, OtherFiles::Refuse) => Way::Refused,
-            (None, OtherFiles::Download) => Way::Downloaded(media_type),
-            (None, OtherFiles::Show) => Way::Shown(media_type),
+            (None, OtherFiles::Download) if given.saved => Way::Downloaded(media_type),
+            (None, OtherFiles::Show) if given.shown => Way::Shown(media_type),
+            (None, _) => Way::Refused,
         }
     }
 }
@@ -158,6 +175,8 @@ pub struct Guests {
     workspace: Arc<Mutex<Workspace>>,
     wrong: Arc<dyn WrongPasswords>,
     others: OtherFiles,
+    /// None: nobody administers.
+    rules: Option<Arc<dyn LinkRules>>,
 }
 
 impl std::fmt::Debug for Guests {
@@ -169,7 +188,13 @@ impl std::fmt::Debug for Guests {
 impl Guests {
     /// The links of a workspace, and who counts wrong passwords.
     pub fn new(workspace: Arc<Mutex<Workspace>>, wrong: Arc<dyn WrongPasswords>) -> Self {
-        Guests { workspace, wrong, others: OtherFiles::default() }
+        Guests { workspace, wrong, others: OtherFiles::default(), rules: None }
+    }
+
+    /// With the rules of an administration: each time a link is opened, those in force then.
+    pub fn with_rules(mut self, rules: Arc<dyn LinkRules>) -> Self {
+        self.rules = Some(rules);
+        self
     }
 
     /// What links that do not allow downloading do with files that are neither PDFs nor pictures.
@@ -234,9 +259,15 @@ fn text(language: &str, key: &str) -> (&'static str, &'static str) {
     TEXTS.iter().find(|(code, _)| *code == language).and_then(of).or_else(|| of(&TEXTS[0])).expect("a key of English")
 }
 
-/// The answer instead of a file that a link to view does not give.
-fn not_shown(language: &str) -> Response {
-    let ((code, title), (_, why)) = (text(language, "guest.notShown"), text(language, "guest.notShownWhy"));
+/// Why a file is not given. Where other files are given as a rule, or the link allows downloading, it is the rules of an
+/// administration, which are no stranger's business.
+fn not_given(others: OtherFiles) -> &'static str {
+    if others == OtherFiles::Refuse { "guest.notShownWhy" } else { "guest.notGiven" }
+}
+
+/// The answer instead of a file that a link does not give.
+fn not_shown(language: &str, others: OtherFiles) -> Response {
+    let ((code, title), (_, why)) = (text(language, "guest.notShown"), text(language, not_given(others)));
     let body = format!("<div lang=\"{code}\"><h1>{}</h1><p>{}</p></div>", escape(title), escape(why));
     page(StatusCode::FORBIDDEN, title, &body)
 }
@@ -274,14 +305,15 @@ fn size(bytes: u64) -> String {
 }
 
 /// What a link shows; its files are beside its own address, wherever that is.
-fn shown(view: &GuestView, secret: &str, language: &str, others: OtherFiles) -> Response {
+fn shown(view: &GuestView, secret: &str, language: &str, others: OtherFiles, rules: &SpaceRules) -> Response {
     let proof = view
         .proof
         .as_deref()
         .map(|p| format!("?p={}", percent::encode(p, &percent::NOT_UNRESERVED)))
         .unwrap_or_default();
     let mut body = format!("<h1>{}</h1>", escape(&view.title));
-    let mut other = false;
+    let mut notes = BTreeSet::new();
+    let mut saved = view.download;
     if view.documents.is_empty() {
         body.push_str("<p>Nothing here.</p>");
     }
@@ -292,26 +324,31 @@ fn shown(view: &GuestView, secret: &str, language: &str, others: OtherFiles) -> 
         body.push_str("<ul>");
         for (v, file) in document.files.iter().enumerate() {
             let mut name = escape(&file.name).to_string();
-            if Way::of(&file.media_type, view.download, others) != Way::Refused {
+            let way = Way::of(&file.media_type, view.download, others, rules);
+            if way != Way::Refused {
                 name = format!("<a href=\"{}/{d}/{v}{proof}\">{name}</a>", escape(secret));
             }
-            other |= !view.download && shown_as(&file.media_type).is_none();
+            match way {
+                Way::Refused if view.download => drop(notes.insert("guest.notGiven")),
+                Way::Refused => drop(notes.insert(not_given(others))),
+                Way::Downloaded(_) if !view.download => {
+                    saved = true;
+                    notes.insert("guest.othersDownloaded");
+                }
+                Way::Shown(_) if shown_as(&file.media_type).is_none() => drop(notes.insert("guest.othersShown")),
+                Way::Downloaded(_) | Way::Shown(_) => {}
+            }
             body.push_str(
                 &format!("<li>{name} <small>{}, {}</small></li>", escape(&file.media_type), size(file.size),),
             );
         }
         body.push_str("</ul>");
     }
-    if other {
-        let key = match others {
-            OtherFiles::Refuse => "guest.notShownWhy",
-            OtherFiles::Download => "guest.othersDownloaded",
-            OtherFiles::Show => "guest.othersShown",
-        };
+    for key in notes {
         let (code, why) = text(language, key);
         body.push_str(&format!("<p lang=\"{code}\">{}</p>", escape(why)));
     }
-    if !view.download && !(other && others == OtherFiles::Download) {
+    if !saved {
         body.push_str("<p><small>The files can be viewed here, not downloaded.</small></p>");
     }
     page(StatusCode::OK, &view.title, &body)
@@ -336,6 +373,8 @@ struct LinkFile {
 /// Why a password is not tried, or what the link says.
 enum Refused {
     Wait(Duration),
+    /// The rules cannot be read: nothing is opened until they can.
+    Rules,
     Link(GuestError),
 }
 
@@ -343,6 +382,11 @@ impl Refused {
     fn page(self, wrong: bool) -> Response {
         match self {
             Refused::Link(error) => refused(error, wrong),
+            Refused::Rules => page(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Not now",
+                "<h1>This cannot be opened now</h1><p>Try again later.</p>",
+            ),
             Refused::Wait(wait) => {
                 let minutes = wait.as_secs().div_ceil(60).max(1);
                 let body = format!(
@@ -357,15 +401,19 @@ impl Refused {
     }
 }
 
-/// Runs `look` on a thread that may wait for the workspace – again, if it needs something the relay of a server has to
-/// send first ([`aktujo_service::fetching`]).
+/// Runs `look` with the rules in force where the link is, on a thread that may wait for the workspace – again, if it needs
+/// something the relay of a server has to send first ([`aktujo_service::fetching`]).
 async fn looked<T: Send + 'static>(
     guests: Guests,
-    look: impl Fn(&Guests, &Workspace) -> Result<T, Refused> + Send + 'static,
+    link: Link,
+    look: impl Fn(&Guests, &Workspace, &Link, &SpaceRules) -> Result<T, Refused> + Send + 'static,
 ) -> Result<T, Refused> {
     let answer = tokio::task::spawn_blocking(move || {
         let lock = || guests.workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        aktujo_service::fetching(lock, |workspace| look(&guests, workspace))
+        let space = lock().guest_space(&link.id, &link.secret).ok_or(Refused::Link(GuestError::Gone))?;
+        // Nobody waits for the workspace while the rules are read.
+        let rules = rules_at(guests.rules.as_deref(), &space).ok_or(Refused::Rules)?;
+        aktujo_service::fetching(lock, |workspace| look(&guests, workspace, &link, &rules))
     });
     answer.await.unwrap_or(Err(Refused::Link(GuestError::Gone)))
 }
@@ -377,34 +425,39 @@ fn proof(given: &Given) -> Pass<'_> {
 async fn link(
     guests: Guests,
     Language(language): Language,
-    Path(Link { id, secret }): Path<Link>,
+    Path(link): Path<Link>,
     Query(given): Query<Given>,
 ) -> Response {
-    let (at, others) = (secret.clone(), guests.others);
-    let answer = looked(guests, move |_, w| w.guest(&id, &secret, proof(&given)).map_err(Refused::Link)).await;
-    answer.map_or_else(|error| error.page(false), |view| shown(&view, &at, &language, others))
+    let (at, others) = (link.secret.clone(), guests.others);
+    let answer = looked(guests, link, move |_, workspace, link, rules| {
+        let view = workspace.guest(&link.id, &link.secret, proof(&given), rules).map_err(Refused::Link)?;
+        Ok((view, rules.clone()))
+    });
+    let answer = answer.await;
+    answer.map_or_else(|error| error.page(false), |(view, rules)| shown(&view, &at, &language, others, &rules))
 }
 
 async fn unlock(
     guests: Guests,
     Language(language): Language,
     client: Option<Extension<forwarded::Client>>,
-    Path(Link { id, secret }): Path<Link>,
+    Path(link): Path<Link>,
     Form(typed): Form<Typed>,
 ) -> Response {
-    let (address, at, others) = (client.map(|client| client.address), secret.clone(), guests.others);
+    let (address, at, others) = (client.map(|client| client.address), link.secret.clone(), guests.others);
     // The workspace is held until a wrong one is counted: guesses at once come one after another.
-    let answer = looked(guests, move |guests, workspace| {
-        if let Some(wait) = guests.wrong.wait(&id, address) {
+    let answer = looked(guests, link, move |guests, workspace, link, rules| {
+        if let Some(wait) = guests.wrong.wait(&link.id, address) {
             return Err(Refused::Wait(wait));
         }
-        let answer = workspace.guest(&id, &secret, Pass::Password(&typed.password));
+        let answer = workspace.guest(&link.id, &link.secret, Pass::Password(&typed.password), rules);
         if matches!(answer, Err(GuestError::Password)) {
-            guests.wrong.count(&id, address);
+            guests.wrong.count(&link.id, address);
         }
-        answer.map_err(Refused::Link)
+        Ok((answer.map_err(Refused::Link)?, rules.clone()))
     });
-    answer.await.map_or_else(|error| error.page(true), |view| shown(&view, &at, &language, others))
+    let answer = answer.await;
+    answer.map_or_else(|error| error.page(true), |(view, rules)| shown(&view, &at, &language, others, &rules))
 }
 
 async fn file(
@@ -415,26 +468,27 @@ async fn file(
     asked: HeaderMap,
 ) -> Response {
     let (wanted, others) = (Wanted::of(&asked), guests.others);
-    let answer = looked(guests, move |_, workspace| {
-        let (file, download) =
-            workspace.guest_original(&id, &secret, proof(&given), document, version).map_err(Refused::Link)?;
-        if Way::of(&file.media_type, download, others) == Way::Refused {
-            return Ok(None);
+    let answer = looked(guests, Link { id, secret }, move |_, workspace, link, rules| {
+        let (file, download) = workspace
+            .guest_original(&link.id, &link.secret, proof(&given), document, version, rules)
+            .map_err(Refused::Link)?;
+        if Way::of(&file.media_type, download, others, rules) == Way::Refused {
+            return Ok(Err(if download { OtherFiles::Download } else { others }));
         }
         let found = wanted.find(workspace, &file).map_err(|error| Refused::Link(error.into()))?;
-        Ok(Some((file, found, download)))
+        Ok(Ok((file, found, download, rules.clone())))
     });
-    let (file, found, download) = match answer.await {
-        Ok(Some(found)) => found,
-        Ok(None) => return not_shown(&language),
+    let (file, found, download, rules) = match answer.await {
+        Ok(Ok(found)) => found,
+        Ok(Err(others)) => return not_shown(&language, others),
         Err(error) => return error.page(false),
     };
     let name: String =
         file.name.chars().map(|c| if c.is_ascii_graphic() && c != '"' || c == ' ' { c } else { '_' }).collect();
-    let (disposition, media_type) = match Way::of(&file.media_type, download, others) {
+    let (disposition, media_type) = match Way::of(&file.media_type, download, others, &rules) {
         Way::Shown(media_type) => ("inline", media_type),
         Way::Downloaded(media_type) => ("attachment", media_type),
-        Way::Refused => return not_shown(&language),
+        Way::Refused => return not_shown(&language, others),
     };
     let mut response = found.answer(&file);
     let headers = response.headers_mut();
@@ -492,7 +546,7 @@ pub async fn serve_guests(app: Router, address: SocketAddr, ready: impl FnOnce(S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aktujo_service::{NewFile, Target};
+    use aktujo_service::{Level, LinkTerms, NewFile, Target};
     use axum::body::Body;
     use tower::ServiceExt;
 
@@ -557,8 +611,15 @@ mod tests {
         let file = NewFile { name: "<Cert>.pdf", media_type: "application/pdf", bytes: b"%PDF cert" };
         let document = workspace.add_document(&space, file).unwrap().document;
         let target = Target::Document(document);
-        let open = workspace.make_link(&space, &target, false, None, None, false).unwrap();
-        let closed = workspace.make_link(&space, &target, false, None, Some("sesame"), true).unwrap();
+        let open = workspace.make_link(&space, &target, LinkTerms::default(), &SpaceRules::none()).unwrap();
+        let closed = workspace
+            .make_link(
+                &space,
+                &target,
+                LinkTerms { password: Some("sesame"), download: true, ..LinkTerms::default() },
+                &SpaceRules::none(),
+            )
+            .unwrap();
         let router = guest_routes(Arc::new(Mutex::new(workspace)));
 
         let (status, html) = get_page(&router, &open.path()).await;
@@ -648,13 +709,31 @@ mod tests {
             let document = workspace.add_document(&space, file).unwrap().document;
             workspace.file(&space, &document, &folder).unwrap();
             let target = Target::Document(document);
-            let mut link =
-                |exactly, download| workspace.make_link(&space, &target, exactly, None, None, download).unwrap().path();
+            let mut link = |exactly, download| {
+                workspace
+                    .make_link(
+                        &space,
+                        &target,
+                        LinkTerms { exactly_this: exactly, download, ..LinkTerms::default() },
+                        &SpaceRules::none(),
+                    )
+                    .unwrap()
+                    .path()
+            };
             links.push((media_type, [link(false, false), link(true, false)], link(false, true)));
         }
         let folder = Target::Folder(folder);
-        let folders = [false, true]
-            .map(|exactly| workspace.make_link(&space, &folder, exactly, None, None, false).unwrap().path());
+        let folders = [false, true].map(|exactly| {
+            workspace
+                .make_link(
+                    &space,
+                    &folder,
+                    LinkTerms { exactly_this: exactly, ..LinkTerms::default() },
+                    &SpaceRules::none(),
+                )
+                .unwrap()
+                .path()
+        });
         let router = guest_routes(Arc::new(Mutex::new(workspace)));
 
         for (media_type, to_view, to_download) in &links {
@@ -726,7 +805,10 @@ mod tests {
         let mut link = |name, media_type, download| {
             let file = NewFile { name, media_type, bytes: name.as_bytes() };
             let target = Target::Document(workspace.add_document(&space, file).unwrap().document);
-            workspace.make_link(&space, &target, false, None, None, download).unwrap().path()
+            workspace
+                .make_link(&space, &target, LinkTerms { download, ..LinkTerms::default() }, &SpaceRules::none())
+                .unwrap()
+                .path()
         };
         let (page, closed) = (link("page", "text/html", false), link("free", "text/html", true));
         let picture = link("picture", "image/PNG", false);
@@ -762,6 +844,145 @@ mod tests {
                 assert!(html.contains("<a href="), "{html}");
                 assert_eq!(html.contains("<p lang="), note.is_some(), "{html}");
                 assert!(note.is_none_or(|note| html.contains(note)), "{html}");
+            }
+        }
+    }
+
+    /// Rules a test sets, or that cannot be read.
+    #[derive(Default)]
+    struct Said(Mutex<Option<Vec<(&'static str, serde_json::Value)>>>);
+
+    impl LinkRules for Said {
+        fn at(&self, space: &SpaceId) -> Result<SpaceRules, Box<dyn std::error::Error + Send + Sync>> {
+            let said = self.0.lock().unwrap().clone().ok_or("the database is away")?;
+            let set: Vec<_> = said.into_iter().map(|(name, value)| (name, Level::Tenant, value)).collect();
+            Ok(SpaceRules::set(space, &set))
+        }
+    }
+
+    /// The pages where somebody administers.
+    fn administered(workspace: Workspace, others: OtherFiles) -> (Router, Arc<Said>, Arc<Counted>) {
+        let (said, counted) = (Arc::new(Said::default()), Arc::new(Counted::default()));
+        let guests = Guests::new(Arc::new(Mutex::new(workspace)), counted.clone());
+        let guests = guests.other_files(others).with_rules(said.clone());
+        (guest_pages().layer(Extension(guests)), said, counted)
+    }
+
+    async fn give_password(router: &Router, path: &str, password: &str) -> StatusCode {
+        let request = axum::http::Request::post(path)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("password={password}")))
+            .unwrap();
+        router.clone().oneshot(request).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn a_guest_gets_what_the_rules_allow_at_that_moment() {
+        let mut workspace = Workspace::in_memory("laptop").unwrap();
+        let space = workspace.found_space("Home").unwrap();
+        let file = NewFile { name: "cert.pdf", media_type: "application/pdf", bytes: b"%PDF SECRET" };
+        let target = Target::Document(workspace.add_document(&space, file).unwrap().document);
+        let mut link = |password| {
+            let terms = LinkTerms { password, download: true, ..LinkTerms::default() };
+            workspace.make_link(&space, &target, terms, &SpaceRules::none()).unwrap().path()
+        };
+        let (free, locked) = (link(None), link(Some("sesame")));
+        let (router, said, counted) = administered(workspace, OtherFiles::Refuse);
+        let set = |rules: Option<Vec<(&'static str, serde_json::Value)>>| *said.0.lock().unwrap() = rules;
+        let file = format!("{free}/0/0");
+
+        // While nobody knows the rules nothing is opened, asked for or counted.
+        for path in [&free, &file, &locked] {
+            let (status, page) = get_page(&router, path).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{page}");
+            assert!(!page.contains("SECRET") && !page.contains("cert"), "{page}");
+        }
+        assert_eq!(give_password(&router, &locked, "sesame").await, StatusCode::SERVICE_UNAVAILABLE);
+
+        set(Some(vec![]));
+        assert_eq!(get_page(&router, &free).await.0, StatusCode::OK);
+        assert_eq!(give_password(&router, &locked, "sesame").await, StatusCode::OK);
+        let (_, headers, _) = get_file(&router, &file, None).await;
+        assert!(headers[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("attachment"));
+
+        // The page is open in a browser when the rule comes: its file is not given any more.
+        set(Some(vec![("links.allowed", false.into())]));
+        for path in [&free, &file, &locked] {
+            let (status, page) = get_page(&router, path).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert!(page.contains("does not exist or no longer works"), "strangers are told of no rule: {page}");
+        }
+        assert_eq!(give_password(&router, &locked, "wrong").await, StatusCode::NOT_FOUND);
+        assert!(counted.0.lock().unwrap().is_empty(), "no password was tried");
+
+        set(Some(vec![("links.download", false.into())]));
+        let (status, headers, _) = get_file(&router, &file, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(headers[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("inline"));
+        assert!(get_page(&router, &free).await.1.contains("not downloaded"));
+        set(Some(vec![]));
+        assert_eq!(get_page(&router, &free).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn of_the_rules_and_whoever_runs_the_server_the_stricter_one_holds() {
+        let mut workspace = Workspace::in_memory("laptop").unwrap();
+        let space = workspace.found_space("Home").unwrap();
+        let mut links = HashMap::new();
+        let secret = |media_type: &str| format!("SECRET {media_type}");
+        for media_type in ["text/html", "image/svg+xml", "text/plain", "image/png", "image/png, text/html"] {
+            let bytes = secret(media_type);
+            let file = NewFile { name: "file", media_type, bytes: bytes.as_bytes() };
+            let target = Target::Document(workspace.add_document(&space, file).unwrap().document);
+            for download in [false, true] {
+                let terms = LinkTerms { download, ..LinkTerms::default() };
+                let link = workspace.make_link(&space, &target, terms, &SpaceRules::none()).unwrap();
+                links.insert((media_type, download), link.path());
+            }
+        }
+        let workspace = Arc::new(Mutex::new(workspace));
+        let said = Arc::new(Said::default());
+        let (active, saving) = ("files.active_content", "links.download");
+        let (shown, saved, refused) = (Some("inline"), Some("attachment"), None);
+        use OtherFiles::{Download, Refuse, Show};
+        for (others, rule, media_type, download, given) in [
+            // Without a rule set: what can carry programs is saved, never shown.
+            (Show, (active, "download".into()), "text/html", false, refused),
+            (Show, (active, "show".into()), "text/html", false, refused),
+            (Show, (active, "show".into()), "image/svg+xml", false, refused),
+            (Show, (active, "download".into()), "image/png, text/html", false, refused),
+            (Show, (active, "hide".into()), "text/plain", false, shown),
+            (Download, (active, "download".into()), "text/html", false, saved),
+            (Download, (active, "hide".into()), "text/html", false, refused),
+            (Download, (saving, false.into()), "text/plain", false, refused),
+            (Download, (saving, false.into()), "image/png", false, shown),
+            (Refuse, (active, "show".into()), "text/plain", false, refused),
+            // A link that allows downloading.
+            (Show, (active, "download".into()), "text/html", true, saved),
+            (Show, (active, "hide".into()), "text/html", true, refused),
+            (Show, (active, "hide".into()), "text/plain", true, saved),
+            (Refuse, (saving, false.into()), "image/png", true, shown),
+            (Refuse, (saving, false.into()), "text/plain", true, refused),
+            (Show, (saving, false.into()), "text/html", true, refused),
+            (Show, (saving, false.into()), "text/plain", true, shown),
+        ] {
+            let at = format!("{others:?} {rule:?} {media_type} {download}");
+            *said.0.lock().unwrap() = Some(vec![rule]);
+            let guests = Guests::new(workspace.clone(), Arc::new(Counted::default()));
+            let router = guest_pages().layer(Extension(guests.other_files(others).with_rules(said.clone())));
+            let link = &links[&(media_type, download)];
+            let (status, headers, body) = get_file(&router, &format!("{link}/0/0"), None).await;
+            let (_, _, page) = get_file(&router, link, None).await;
+            assert_eq!(page.contains("<a href="), given.is_some(), "{at}: {page}");
+            match given {
+                Some(given) => {
+                    assert_eq!((status, body), (StatusCode::OK, secret(media_type)), "{at}");
+                    assert!(headers[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with(given), "{at}");
+                }
+                None => {
+                    assert_eq!(status, StatusCode::FORBIDDEN, "{at}");
+                    assert!(!body.contains("SECRET") && page.contains("<p lang=\"de\">"), "{at}: {page}");
+                }
             }
         }
     }

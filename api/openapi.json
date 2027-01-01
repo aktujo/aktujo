@@ -4135,6 +4135,53 @@
         }
       }
     },
+    "/api/v1/spaces/{space}/link-rules": {
+      "get": {
+        "tags": [],
+        "summary": "What the administration allows guest links in a space now: for whoever makes one to know before.",
+        "operationId": "link_rules",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "description": "the space",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkRulesView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/spaces/{space}/links/{link}": {
       "delete": {
         "tags": [],
@@ -6657,12 +6704,30 @@
           "path",
           "password",
           "download",
-          "made"
+          "made",
+          "open",
+          "may_download"
         ],
         "properties": {
+          "closed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rule that closes it, `links.allowed` for example; it opens again when the rule is taken back."
+          },
           "download": {
             "type": "boolean",
             "description": "Whether the guest may download the files. If not, PDFs and pictures (PNG, JPEG, WebP, GIF) are shown, and no other\nfile is given, unless whoever runs the server chose otherwise."
+          },
+          "ends": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it ends, in milliseconds since 1970, by its last day or earlier by the rules; none: not by itself.",
+            "minimum": 0
           },
           "expires": {
             "type": [
@@ -6688,6 +6753,14 @@
             ],
             "description": "The person who made it."
           },
+          "may_download": {
+            "type": "boolean",
+            "description": "Whether a guest may download the files now: the rules may forbid what the link allows."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Whether it can be opened now: it has not ended, and the rules of the administration allow it."
+          },
           "password": {
             "type": "boolean",
             "description": "Whether it has a password."
@@ -6702,6 +6775,43 @@
               "null"
             ],
             "description": "The revision it shows, `sha256:…`; none: always the current one."
+          }
+        }
+      },
+      "LinkRulesView": {
+        "type": "object",
+        "description": "What the administration allows guest links in a space.",
+        "required": [
+          "allowed",
+          "expiry_required",
+          "password_required",
+          "download"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "description": "Links can be made, and those there are open."
+          },
+          "download": {
+            "type": "boolean",
+            "description": "Links may allow downloading."
+          },
+          "expiry_required": {
+            "type": "boolean",
+            "description": "A link needs a last day."
+          },
+          "max_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "A link ends at the latest so many days after it was made; none: no such rule.",
+            "minimum": 0
+          },
+          "password_required": {
+            "type": "boolean",
+            "description": "A link needs a password."
           }
         }
       },
@@ -7323,6 +7433,20 @@
                 "type": "null"
               }
             ]
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who set that rule: `operator` of the server, `tenant` – the organisation –, or `place`, for this space."
+          },
+          "policy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rule of the administration that refused it, `links.password_required` for example."
           }
         }
       },

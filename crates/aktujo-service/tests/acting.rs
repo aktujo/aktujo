@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use aktujo_service::{
-    ADMIN, Acting, AppError, Audience, CRYPT_DOMAIN, GUEST, Grant, Leaving, NewFile, Owner, Permission, Persons, Right,
-    Role, SERVER, Search, SpaceId, SpaceSettings, StreamId, Target, To, USER, Workspace,
+    ADMIN, Acting, AppError, Audience, CRYPT_DOMAIN, GUEST, Grant, Leaving, LinkTerms, NewFile, Owner, Permission,
+    Persons, Right, Role, SERVER, Search, SpaceId, SpaceRules, SpaceSettings, StreamId, Target, To, USER, Workspace,
 };
 use kernoid_crypt::stream::PersonId;
 use kernoid_spaces::{store::Store, transport::default_transport};
@@ -137,7 +137,8 @@ fn folders_groups_and_links_are_seen_by_those_they_are_shown_to() {
         skip_reading: false,
     };
     let score = as_ada.add_document_as(&space, file(b"a score"), adding(&inner)).unwrap().document;
-    let link = as_ada.make_link(&space, &Target::Document(score.clone()), false, None, None, false).unwrap();
+    let link =
+        as_ada.make_link(&space, &Target::Document(score.clone()), LinkTerms::default(), &SpaceRules::none()).unwrap();
     drop(as_ada);
 
     let as_bob = server.act(&bob);
@@ -155,7 +156,15 @@ fn folders_groups_and_links_are_seen_by_those_they_are_shown_to() {
 
     // A guest link is not a person's: the server answers it for whoever has it.
     let secret = link.path().rsplit('/').next().unwrap().to_owned();
-    assert_eq!(server.workspace.guest(&link.link.id, &secret, aktujo_service::Pass::None).unwrap().documents.len(), 1);
+    assert_eq!(
+        server
+            .workspace
+            .guest(&link.link.id, &secret, aktujo_service::Pass::None, &SpaceRules::none())
+            .unwrap()
+            .documents
+            .len(),
+        1
+    );
 
     server.act(&ada).list_group(&space, &choir, true).unwrap();
     let as_eve = server.act(&eve);

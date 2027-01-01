@@ -8,8 +8,8 @@ use std::{
     time::Duration,
 };
 
-use aktujo_api::{Background, Shared};
-use aktujo_service::{AppError, FileKeys, KeyStore, Reader, SpaceId, Syncer, Worker, Workspace};
+use aktujo_api::{Background, LinkRules as _, Shared};
+use aktujo_service::{AppError, FileKeys, KeyStore, Reader, SpaceId, SpaceRules, Syncer, Worker, Workspace};
 use kernoid_accounts::Identity;
 use kernoid_blob::objects::FolderObjects;
 use kernoid_crypt::seal::Key;
@@ -48,6 +48,8 @@ pub struct Organisation {
     worker: Arc<Worker>,
     syncer: Arc<Syncer>,
     api: Shared,
+    /// The rules for guest links, where kernoid administers.
+    pub(crate) rules: Option<Arc<guests::Rules>>,
 }
 
 impl Organisation {
@@ -84,6 +86,13 @@ impl Organisation {
     /// or not at all. Like everything about a node on a thread that may block, never on a worker of the runtime.
     pub fn lock(&self) -> MutexGuard<'_, Workspace> {
         self.workspace.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The rules of the administration for guest links in a space, as they are now – for
+    /// [`Workspace::make_link`] and [`Workspace::guest`]. Not while the workspace is locked: it waits for the database.
+    pub fn link_rules(&self, space: &SpaceId) -> Result<SpaceRules> {
+        let Some(rules) = &self.rules else { return Ok(SpaceRules::none()) };
+        rules.at(space).map_err(|error| ServerError::Node(format!("the rules for links: {error}")))
     }
 
     /// Founds a space, at the server's own relay.
@@ -300,6 +309,14 @@ impl Organisations {
         let transport = Arc::new(InProcess::new(relay.clone(), &self.origin, self.runtime.clone()));
         let node = Node::new(self.db.clone(), &founder.tenant.to_string(), self.key.clone(), self.runtime.clone())
             .map_err(|error| ServerError::Node(error.to_string()))?;
+        let rules = match &self.ground {
+            Ground::Kernoid(_, identity, _) => Some(Arc::new(guests::Rules {
+                identity: identity.clone(),
+                tenant: founder.tenant,
+                runtime: self.runtime.clone(),
+            })),
+            Ground::Folder(..) => None,
+        };
         let reader = self.reader.clone();
         let relay_url = format!("{}/relay/{SCHEME}", self.origin);
         let (name, db, runtime) = (name.to_owned(), self.db.clone(), self.runtime.clone());
@@ -310,11 +327,14 @@ impl Organisations {
             let syncer = Arc::new(Syncer::start(workspace.clone(), Some(worker.clone()), SYNC_EVERY));
             let background =
                 Background { worker: Some(worker.clone()), syncer: Some(syncer.clone()), watcher: None, ocr };
-            let api = Shared::new(workspace.clone(), background)
+            let mut api = Shared::new(workspace.clone(), background)
                 .with_titles(reader)
                 .with_links_below(&guests::path(&founder.tenant.to_string()));
+            if let Some(rules) = &rules {
+                api = api.with_rules(rules.clone());
+            }
             let organisation =
-                Organisation { name, db, runtime, relay, founder, relay_url, workspace, worker, syncer, api };
+                Organisation { name, db, runtime, relay, founder, relay_url, workspace, worker, syncer, api, rules };
             Ok::<_, AppError>(organisation)
         });
         Ok(opened.await??)

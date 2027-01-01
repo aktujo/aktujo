@@ -17,12 +17,13 @@ use kernoid_crypt::{
     stream::{Permission, PersonId},
 };
 use kernoid_spaces::{
+    now_ms,
     store::streams::{Parent, StreamBackend as _},
     streams::AUDIENCE,
 };
 
 use crate::{
-    AppError, Change, DocumentId, FolderView, Sha256Hash, SpaceId, StreamId, Workspace,
+    AppError, Change, DocumentId, FolderView, Sha256Hash, SpaceId, SpaceRules, StreamId, Workspace,
     access::{Access, Author},
     held::HeldBack,
 };
@@ -216,6 +217,19 @@ pub enum Target {
     Document(DocumentId),
     /// A folder.
     Folder(StreamId),
+}
+
+/// What a new guest link lets a guest do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LinkTerms<'a> {
+    /// It shows exactly what is there now, not always the current revision.
+    pub exactly_this: bool,
+    /// The last day it can be opened, `YYYY-MM-DD`.
+    pub expires: Option<&'a str>,
+    /// The password a guest must give.
+    pub password: Option<&'a str>,
+    /// The guest may save the files.
+    pub download: bool,
 }
 
 /// A guest link with what it shows and who made it.
@@ -645,16 +659,17 @@ impl Workspace {
     /// Makes a guest link (`docs/rfc/0008-visibility.md`, section 8): to a document or a folder, showing always the
     /// current revision or exactly this one, until a day, with a password, with or without download. Needs `link`, or
     /// owning what it shows. A guest opens it where a server of the space serves guest links (`aktujo serve
-    /// --guests`); a relay alone does not.
+    /// --guests`); a relay alone does not. What the `rules` of the space do not allow is refused; where they set a longest
+    /// duration, a link without an end gets the last day.
     pub fn make_link(
         &mut self,
         space: &SpaceId,
         target: &Target,
-        exactly_this: bool,
-        expires: Option<&str>,
-        password: Option<&str>,
-        download: bool,
+        terms: LinkTerms<'_>,
+        rules: &SpaceRules,
     ) -> Result<LinkView, AppError> {
+        let LinkTerms { exactly_this, expires, password, download } = terms;
+        let password = password.filter(|p| !p.is_empty());
         self.may_write(space)?;
         let (stream, owner) = self.target_stream(space, target)?;
         if owner.person() != Some(&self.me(space)?) {
@@ -665,6 +680,10 @@ impl Workspace {
         {
             return Err(aktujo_core::AccessError::Day(day.into()).into());
         }
+        if !rules.hold_in(space) {
+            return Err(AppError::NotAllowed("these are the rules of another space".into()));
+        }
+        let expires = rules.admit(expires, password.is_some(), download, now_ms())?;
         let shows = match (exactly_this, target) {
             (false, _) => Shows::Current,
             (true, Target::Document(document)) => Shows::Revision { revision: self.keep_snapshot(space, document)? },
@@ -686,8 +705,8 @@ impl Workspace {
             id: id.clone(),
             secret: kernoid_codec::base64::hex::encode(kernoid_core::random::<32>()),
             shows,
-            expires: expires.map(str::to_owned),
-            password: password.filter(|p| !p.is_empty()).map(hash_password),
+            expires,
+            password: password.map(hash_password),
             download,
         };
         self.put(space, &stream, &LinkEvent::LinkMade { link })?;

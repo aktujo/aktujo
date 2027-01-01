@@ -29,6 +29,7 @@ get /api/v1/spaces/{space}/folders
 get /api/v1/spaces/{space}/folders/{folder}/links
 get /api/v1/spaces/{space}/groups
 get /api/v1/spaces/{space}/kinds
+get /api/v1/spaces/{space}/link-rules
 get /api/v1/spaces/{space}/lock-rules
 get /api/v1/spaces/{space}/members
 get /api/v1/spaces/{space}/roles

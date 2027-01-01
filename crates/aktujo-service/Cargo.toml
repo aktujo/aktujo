@@ -13,7 +13,7 @@ keywords = ["document","archive","local-first","end-to-end","aktujo"]
 categories = ["filesystem","database"]
 
 [dependencies]
-kernoid-core = { workspace = true, features = ["log"] }
+kernoid-core = { workspace = true, features = ["log", "policy"] }
 kernoid-blob.workspace = true
 aktujo-core.workspace = true
 kernoid-codec = { workspace = true, features = ["base64", "zip"] }

@@ -446,7 +446,7 @@ pub(crate) mod tests {
     use kernoid_spaces::{store::Store, transport::default_transport};
 
     use super::*;
-    use crate::{ADMIN, Acting, NewFile, Persons, Role, Search, Target, USER};
+    use crate::{ADMIN, Acting, LinkTerms, NewFile, Persons, Role, Search, SpaceRules, Target, USER};
 
     /// All there is in a state, with what did not apply in one order: it is in the order it was found in.
     fn told(view: &View) -> String {
@@ -549,7 +549,14 @@ pub(crate) mod tests {
                 let target = if dice.below(2) == 0 { Target::Document(document?) } else { Target::Folder(folder?) };
                 match w.links(space, &target).unwrap().first().map(|link| link.link.id.clone()) {
                     Some(link) => w.revoke_link(space, &link),
-                    None => w.make_link(space, &target, dice.below(2) == 0, None, None, true).map(drop),
+                    None => w
+                        .make_link(
+                            space,
+                            &target,
+                            LinkTerms { exactly_this: dice.below(2) == 0, download: true, ..LinkTerms::default() },
+                            &SpaceRules::none(),
+                        )
+                        .map(drop),
                 }
             }
             17 => {
