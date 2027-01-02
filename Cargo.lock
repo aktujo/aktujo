@@ -99,9 +99,11 @@ dependencies = [
  "aktujo-service",
  "aktujo-tui",
  "aktujo-web",
+ "kernoid-db",
  "kernoid-runtime",
  "serde_json",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

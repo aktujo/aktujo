@@ -185,6 +185,8 @@ in
         StateDirectory = mkIf (cfg.keyFile == null) (baseNameOf keyFolder);
         StateDirectoryMode = "0700";
         ReadWritePaths = [ cfg.dataDir ];
+        # Also when it lost its database: it ends with an error then, and waits for it once started again. Five seconds
+        # apart, its starts stay below systemd's limit (5 in 10 s), so that it is tried until the database is back.
         Restart = "on-failure";
         RestartSec = 5;
         # It answers what was asked for and finishes its work in the background.

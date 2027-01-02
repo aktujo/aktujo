@@ -52,6 +52,8 @@ in
           key.passwordFile = "/run/secrets/restic-key";
         };
       };
+      # To take the server's database from it.
+      environment.systemPackages = [ pkgs.sqlite ];
       # Started once the application is registered, whose id is not known before.
       systemd.services.aktujo = {
         wantedBy = lib.mkForce [ ];
@@ -227,6 +229,16 @@ in
         desk.wait_until_succeeds(
             f"test $(curl -sS -o /dev/null -w '%{{http_code}}' -b '{cookies}' https://docs.example.org/aktujo/api/v1/spaces) = 401"
         )
+
+    with subtest("a server that lost its database is started again, and waits for it"):
+        before = docs.succeed("systemctl show -P NRestarts aktujo").strip()
+        docs.succeed(
+            "sqlite3 /var/lib/aktujo/aktujo.db '.timeout 10000' "
+            "\"UPDATE aktujo_process SET holder = '00000000-0000-4000-8000-000000000000'\" >&2"
+        )
+        docs.wait_until_succeeds(f"test $(systemctl show -P NRestarts aktujo) -gt {before}", timeout=120)
+        docs.wait_for_open_port(8074)
+        assert docs.succeed("systemctl show -P ActiveState aktujo").strip() == "active"
 
     with subtest("nothing failed on the way"):
         for machine in (login, docs):

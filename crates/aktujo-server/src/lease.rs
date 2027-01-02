@@ -4,7 +4,10 @@
 //! notice – it slept, or its last work takes long –, the database refuses what it writes ([`Lease::fence`]).
 
 use std::{
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -33,12 +36,34 @@ const WAITS: Duration = Duration::from_secs(75);
 /// The least time the database gets to answer who asks for it.
 const ANSWERS: Duration = Duration::from_secs(5);
 
+/// Ends the server when the database is lost, and keeps apart whether it was that or somebody who asked.
+#[derive(Debug, Clone)]
+pub(crate) struct Ending {
+    shutdown: CancellationToken,
+    lost: Arc<AtomicBool>,
+}
+
+impl Ending {
+    fn new(shutdown: CancellationToken) -> Self {
+        Self { shutdown, lost: Arc::default() }
+    }
+
+    /// The database is lost: says `why` and ends the server, unless it is ending already.
+    pub(crate) fn lose(&self, why: &str) {
+        if !self.shutdown.is_cancelled() {
+            tracing::error!("{why}");
+            self.lost.store(true, Ordering::Release);
+            self.shutdown.cancel();
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Lease {
     /// Not fenced.
     db: Db,
     holder: Uuid,
-    shutdown: CancellationToken,
+    ending: Ending,
 }
 
 impl Lease {
@@ -73,13 +98,19 @@ impl Lease {
             }
             tokio::time::sleep(Duration::from_secs(1).min(waits)).await;
         }
-        tokio::spawn(renew(db.clone(), holder, shutdown.clone()));
-        Ok(Self { db, holder, shutdown })
+        let ending = Ending::new(shutdown);
+        tokio::spawn(renew(db.clone(), holder, ending.clone()));
+        Ok(Self { db, holder, ending })
+    }
+
+    /// Whether the server ended because it lost the database, and not because it was told to.
+    pub(crate) fn is_lost(&self) -> bool {
+        self.ending.lost.load(Ordering::Acquire)
     }
 
     /// The database of `adapter` – the one the lease is in –, written only while this process holds the lease.
     pub(crate) fn fence(&self, adapter: Arc<dyn Adapter>) -> Db {
-        fenced(adapter, held_by(WRITER, self.holder), self.shutdown.clone())
+        fenced(adapter, held_by(WRITER, self.holder), self.ending.clone())
     }
 
     pub(crate) async fn give_back(&self) -> Result<()> {
@@ -113,12 +144,12 @@ async fn claim(db: &Db, holder: Uuid) -> Result<bool> {
     Ok(claimed?)
 }
 
-async fn renew(db: Db, holder: Uuid, shutdown: CancellationToken) {
+async fn renew(db: Db, holder: Uuid, ending: Ending) {
     let mut renewed = Instant::now();
     loop {
         tokio::select! {
             () = tokio::time::sleep(RENEWED_EVERY) => {}
-            () = shutdown.cancelled() => return,
+            () = ending.shutdown.cancelled() => return,
         }
         // Counted from before it was asked: the lease may begin no earlier.
         let asked = Instant::now();
@@ -128,15 +159,13 @@ async fn renew(db: Db, holder: Uuid, shutdown: CancellationToken) {
         {
             Ok(Ok(Some(_))) => renewed = asked,
             Ok(Ok(None)) => {
-                tracing::error!("another process took this database: this one stops");
-                return shutdown.cancel();
+                return ending.lose("another process took this database: this one stops");
             }
             Ok(Err(error)) if renewed.elapsed() + RENEWED_EVERY < GIVES_UP => {
                 tracing::warn!(%error, "the lease of the database was not renewed");
             }
             Ok(Err(_)) | Err(_) => {
-                tracing::error!("the lease of the database could not be renewed in time: this process stops");
-                return shutdown.cancel();
+                return ending.lose("the lease of the database could not be renewed in time: this process stops");
             }
         }
     }
@@ -173,9 +202,41 @@ mod tests {
         let db = Db::from(kernoid_db::memory::Memory::new());
         db.migrate(crate::tables::part()).await.unwrap();
         let stopped = CancellationToken::new();
-        let _lease = Lease::take(db.clone(), stopped.clone()).await.unwrap();
+        let lease = Lease::take(db.clone(), stopped.clone()).await.unwrap();
+        assert!(!lease.is_lost());
         db.change(process().at([NAME]), Changes::new().set("holder", Uuid::new_v4())).await.unwrap().unwrap();
         tokio::time::timeout(LASTS, stopped.cancelled()).await.expect("it stops while the lease lasts");
+        assert!(lease.is_lost());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_process_whose_database_does_not_answer_stops_while_the_lease_lasts() {
+        let db = Db::from(kernoid_db::memory::Memory::new());
+        db.migrate(crate::tables::part()).await.unwrap();
+        let stopped = CancellationToken::new();
+        let lease = Lease::take(db.clone(), stopped.clone()).await.unwrap();
+        // Someone is in the middle of a transaction, and does not come to an end.
+        let mut endless = db.begin(Isolation::Locked).await.unwrap();
+        endless
+            .put(process(), Object::new().set("name", "x").set("holder", Uuid::new_v4()).set("until", now()))
+            .await
+            .unwrap();
+        tokio::time::timeout(LASTS, stopped.cancelled()).await.expect("it stops while the lease lasts");
+        assert!(lease.is_lost());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_process_that_is_told_to_stop_has_lost_nothing() {
+        let db = Db::from(kernoid_db::memory::Memory::new());
+        db.migrate(crate::tables::part()).await.unwrap();
+        let stopped = CancellationToken::new();
+        let lease = Lease::take(db.clone(), stopped.clone()).await.unwrap();
+        stopped.cancel();
+        lease.give_back().await.unwrap();
+        // Work that was still under way is refused from then on.
+        lease.ending.lose("another process took this database");
+        tokio::time::sleep(LASTS).await;
+        assert!(!lease.is_lost());
     }
 
     fn organisation(name: &str) -> Object {
@@ -205,6 +266,7 @@ mod tests {
         assert!(!stopped.is_cancelled());
         assert!(old.insert(organisations, organisation("c")).await.is_err());
         assert!(stopped.is_cancelled(), "it stops at the first refusal");
+        assert!(first.is_lost() && !second.is_lost());
         assert!(old.put(organisations, organisation("a")).await.is_err());
         assert!(old.remove(organisations.at(["a"])).await.is_err());
         assert!(old.remove_all(organisations.all()).await.is_err());

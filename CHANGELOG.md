@@ -73,6 +73,10 @@ kernoid's [own notes on the update](https://github.com/kernoid/kernoid/blob/main
 
 ### Fixed
 
+- **A server that lost its database ends with an error**, so that systemd starts it again. When the database did not answer for
+  40 seconds, such as on a machine whose disk was very busy, or another process had taken it, the server ended as if it had been
+  told to, and the NixOS module left it off. Started again, it waits for the database and goes on. A program built on
+  `aktujo-server` gets `ServerError::Lost` from `Server::serve` and `serve_app`, and has to end with an error itself.
 - The terminal shows what there is to choose from while it is typed: the kinds, the folders a document is in, the watched
   folders, how kinds are edited and what became of the last line, and what the first start asks for. The input hid it.
 

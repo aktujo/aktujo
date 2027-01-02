@@ -489,4 +489,7 @@ main_key = "…"
   a jump in a file of 100 MiB took some 50 ms, all of it 300 ms (in memory, a relay over HTTP on the same Mac). What is
   asked for is read before the answer begins, also when a player asks for everything up to the end.
 - **After a crash** the server waits up to a minute before it starts: the lease of the one before has to run out.
+- **When the database does not answer for 40 seconds**, or another process took it, the server ends by itself, with an error
+  (exit status 1); told to stop, it ends with 0. Whatever runs it has to start it again: the NixOS module and the containers
+  above do, a unit of your own needs `Restart=on-failure`.
 - A space founded right before a crash may be left without anyone in it (OPEN).

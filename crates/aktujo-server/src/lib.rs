@@ -81,6 +81,11 @@ pub enum ServerError {
     Key(String),
     #[error("another aktujo works on this database – a server is one process; it was waited for {0} seconds")]
     Taken(u64),
+    /// The server ended by itself. Started again, it waits for the database, and goes on.
+    #[error(
+        "the database was lost to another process, or did not answer in time: the server ended, to be started again"
+    )]
+    Lost,
     #[error("log.filter: {0}")]
     LogFilter(#[from] kernoid_runtime::logging::FilterError),
     #[error("[provider]: {0}")]
@@ -141,7 +146,7 @@ pub struct Server {
 impl Server {
     /// Makes or updates the tables, takes the database for this process, opens every organisation and starts what runs
     /// in the background – until `shutdown`, which the server also calls itself when it loses the database to another
-    /// process.
+    /// process, or cannot reach it for too long. [`serve`](Self::serve) then ends with [`ServerError::Lost`].
     pub async fn start(settings: Settings, shutdown: CancellationToken) -> Result<Self> {
         Self::start_with(settings, Program::new(), shutdown).await
     }
@@ -254,7 +259,9 @@ impl Server {
         }
     }
 
-    /// Serves until the server is shut down, then ends the work in the background and gives the database free.
+    /// Serves until the server is shut down, then ends the work in the background and gives the database free. If nobody
+    /// told it to stop and it lost the database, that is [`ServerError::Lost`]: whoever runs the program is to start it
+    /// again, so it has to end with an error.
     pub async fn serve(self) -> Result<()> {
         let app = self.router();
         self.serve_app(app).await
@@ -266,7 +273,14 @@ impl Server {
             Front::Kernoid(kernoid) => kernoid.serve(app, self.shutdown.clone()).await.map_err(ServerError::from),
             Front::Provider(front) => front.serve(app, self.shutdown.clone()).await,
         };
-        self.stop().await?;
+        let stopped = self.stop().await;
+        if self.lease.is_lost() {
+            if let Err(error) = stopped {
+                tracing::warn!(%error, "what the server still had to do");
+            }
+            return Err(ServerError::Lost);
+        }
+        stopped?;
         served
     }
 

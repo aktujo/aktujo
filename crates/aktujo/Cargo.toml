@@ -22,7 +22,10 @@ aktujo-web.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+# The database of a server, as another process changes it.
+kernoid-db = { workspace = true, features = ["sqlite"] }
 serde_json.workspace = true
+uuid.workspace = true
 
 [features]
 default = ["ocr", "server"]

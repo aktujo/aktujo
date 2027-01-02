@@ -14,7 +14,8 @@ use kernoid_db::{
     Adapter, BoxFuture, Capabilities, Collection, Collections, Db, Error, Isolation, Listen, Lock, One, Op, Reply,
     Result, Step, Transaction,
 };
-use tokio_util::sync::CancellationToken;
+
+use crate::lease::Ending;
 
 /// How often a single change is tried while others are in the way.
 const TRIES: u32 = 10;
@@ -28,14 +29,14 @@ struct Lost;
 struct Held {
     /// Who holds the database, on the condition that it is this process.
     holder: One,
-    /// Called when it does not.
-    shutdown: CancellationToken,
+    /// Told when it does not.
+    ending: Ending,
 }
 
-/// `inner`, written only while `holder` – with the condition that it is this process – is there; `shutdown` is called
+/// `inner`, written only while `holder` – with the condition that it is this process – is there; `ending` is told
 /// when it is not.
-pub(crate) fn fenced(inner: Arc<dyn Adapter>, holder: One, shutdown: CancellationToken) -> Db {
-    Db::new(Arc::new(Fenced { inner, held: Held { holder, shutdown } }))
+pub(crate) fn fenced(inner: Arc<dyn Adapter>, holder: One, ending: Ending) -> Db {
+    Db::new(Arc::new(Fenced { inner, held: Held { holder, ending } }))
 }
 
 #[derive(Debug)]
@@ -160,10 +161,7 @@ impl Transaction for Writing {
             let error = match inner.run(&look).await {
                 Ok(Reply::Row(Some(_))) => return inner.commit().await,
                 Ok(_) => {
-                    if !held.shutdown.is_cancelled() {
-                        tracing::error!("another process took this database: nothing is written, and this one stops");
-                        held.shutdown.cancel();
-                    }
+                    held.ending.lose("another process took this database: nothing is written, and this one stops");
                     Error::database(Lost)
                 }
                 Err(error) => error,
