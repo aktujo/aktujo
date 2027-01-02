@@ -7,19 +7,22 @@
         ],
         "rust-overlay": [
           "rust-overlay"
+        ],
+        "uflosc": [
+          "uflosc"
         ]
       },
       "locked": {
-        "lastModified": 1798714895,
-        "narHash": "sha256-nnJbBtgx09ALC+ggrVR/7O+iM5Dc9lrJIuRTtlm+vzk=",
+        "lastModified": 1798839625,
+        "narHash": "sha256-/gB0Zgw8hxf38TUJY0blD89M4myQy/TIJwhuEYrF1F8=",
         "owner": "kernoid",
         "repo": "kernoid",
-        "rev": "0381278b34877a83bccb97d4c676e22790d5d02e",
+        "rev": "1453bdc4037f8e0dc5cb4637df60722c10a8c716",
         "type": "github"
       },
       "original": {
         "owner": "kernoid",
-        "ref": "v0.13.3",
+        "ref": "v0.14.1",
         "repo": "kernoid",
         "type": "github"
       }

@@ -32,6 +32,11 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ### Changed
 
+- aktujo builds on kernoid 0.14.1. What changes in kernoid itself – new passwords that are easy to guess are refused, rules for
+  what people may do, and what its relay asks of a device that joins a space – is in
+  [its changelog](https://github.com/kernoid/kernoid/blob/main/CHANGELOG.md), with what to look at in spaces there are. A server
+  with accounts of its own (`[kernoid]`) updates its tables at the start; the way back is the backup.
+- The types of kernoid's crates are those of 0.14: a program that names them itself moves to 0.14 together with this version.
 - **Files that can run scripts are not shown to guests on a server with accounts of its own**, `guest_files = "show"` or not:
   HTML, SVG and other XML are given only by links that allow downloading, or with `guest_files = "download"`.
 - A guest link is recognised by its identity and its secret.

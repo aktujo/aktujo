@@ -5917,17 +5917,17 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 --------------------------------------------------------------------------------
-kernoid-accounts (source: https://crates.io/crates/kernoid-accounts/0.13.3)
-kernoid-auth (source: https://crates.io/crates/kernoid-auth/0.13.3)
-kernoid-config (source: https://crates.io/crates/kernoid-config/0.13.3)
-kernoid-modules (source: https://crates.io/crates/kernoid-modules/0.13.3)
-kernoid-passport (source: https://crates.io/crates/kernoid-passport/0.13.3)
-kernoid-platform (source: https://crates.io/crates/kernoid-platform/0.13.3)
-kernoid-relay (source: https://crates.io/crates/kernoid-relay/0.13.3)
-kernoid-server (source: https://crates.io/crates/kernoid-server/0.13.3)
-kernoid-smtp (source: https://crates.io/crates/kernoid-smtp/0.13.3)
-kernoid-store (source: https://crates.io/crates/kernoid-store/0.13.3)
-kernoid-web (source: https://crates.io/crates/kernoid-web/0.13.3)
+kernoid-accounts (source: https://crates.io/crates/kernoid-accounts/0.14.1)
+kernoid-auth (source: https://crates.io/crates/kernoid-auth/0.14.1)
+kernoid-config (source: https://crates.io/crates/kernoid-config/0.14.1)
+kernoid-modules (source: https://crates.io/crates/kernoid-modules/0.14.1)
+kernoid-passport (source: https://crates.io/crates/kernoid-passport/0.14.1)
+kernoid-platform (source: https://crates.io/crates/kernoid-platform/0.14.1)
+kernoid-relay (source: https://crates.io/crates/kernoid-relay/0.14.1)
+kernoid-server (source: https://crates.io/crates/kernoid-server/0.14.1)
+kernoid-smtp (source: https://crates.io/crates/kernoid-smtp/0.14.1)
+kernoid-store (source: https://crates.io/crates/kernoid-store/0.14.1)
+kernoid-web (source: https://crates.io/crates/kernoid-web/0.14.1)
 
                     GNU AFFERO GENERAL PUBLIC LICENSE
                        Version 3, 19 November 2007
@@ -6626,7 +6626,7 @@ EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 --------------------------------------------------------------------------------
-kernoid-relay (source: https://crates.io/crates/kernoid-relay/0.13.3)
+kernoid-relay (source: https://crates.io/crates/kernoid-relay/0.14.1)
 
 kernoid is free software under the GNU Affero General Public License, version 3 or later: https://github.com/kernoid/kernoid
 In its relay are the works of others below, each with its licence.
@@ -8423,6 +8423,50 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 -------------------------------------------------------------------------------
+fallible-iterator
+
+Copyright (c) 2015 The rust-openssl-verify Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-------------------------------------------------------------------------------
+fallible-streaming-iterator
+
+Copyright (c) 2016 The fallible-streaming-iterator Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-------------------------------------------------------------------------------
 fnv
 
 Copyright (c) 2017 Contributors
@@ -9375,6 +9419,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 -------------------------------------------------------------------------------
 libsqlite3-sys
+rusqlite
 
 Copyright (c) 2014 The rusqlite developers
 
@@ -12182,7 +12227,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 --------------------------------------------------------------------------------
-kernoid-web (source: https://crates.io/crates/kernoid-web/0.13.3)
+kernoid-web (source: https://crates.io/crates/kernoid-web/0.14.1)
 
 kernoid is free software under the GNU Affero General Public License, version 3 or later: https://github.com/kernoid/kernoid
 In its login pages are the works of others below, each with its licence.
@@ -12329,7 +12374,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 --------------------------------------------------------------------------------
-kernoid-web (source: https://crates.io/crates/kernoid-web/0.13.3)
+kernoid-web (source: https://crates.io/crates/kernoid-web/0.14.1)
 
 kernoid is free software under the GNU Affero General Public License, version 3 or later: https://github.com/kernoid/kernoid
 In its web app are the works of others below, each with its licence.
@@ -13151,6 +13196,10 @@ DEALINGS IN THE SOFTWARE.
 -------------------------------------------------------------------------------
 aho-corasick-1.1.4 (in Rust's standard library)
 byteorder
+jiff
+jiff-core
+jiff-tzdb
+jiff-tzdb-platform
 memchr
 memchr-2.8.0 (in Rust's standard library)
 quickcheck-1.1.0 (in Rust's standard library)
@@ -18691,6 +18740,35 @@ DEALINGS IN THE SOFTWARE.
 utf8parse-0.2.2 (in Rust's standard library)
 
 Copyright (c) 2016 Joe Wilm
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+-------------------------------------------------------------------------------
+uuid
+
+Copyright (c) 2014 The Rust Project Developers
+Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated

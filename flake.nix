@@ -14,9 +14,10 @@
     };
     # Only for the test, where people sign in with it: the version kernoid's crates have in Cargo.toml.
     kernoid = {
-      url = "github:kernoid/kernoid/v0.13.3";
+      url = "github:kernoid/kernoid/v0.14.1";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.rust-overlay.follows = "rust-overlay";
+      inputs.uflosc.follows = "uflosc";
     };
     # For a virtual machine on its hypervisor (`lib.machine`) and the test of that: its files alone.
     uflosc = {

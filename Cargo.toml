@@ -27,24 +27,24 @@ aktujo-web = { path = "crates/aktujo-web", version = "0.11.2" }
 aktujo-i18n = { path = "crates/aktujo-i18n", version = "0.11.2" }
 aktujo-server = { path = "crates/aktujo-server", version = "0.11.2" }
 # kernoid's foundation (docs/rfc/0012-on-kernoid.md): releases of the same maintainer, like the models.
-kernoid-accounts = "0.13.3"
-kernoid-auth = { version = "0.13.3", default-features = false }
-kernoid-core = "0.13.3"
-kernoid-db = "0.13.3"
-kernoid-platform = { version = "0.13.3", default-features = false }
-kernoid-relay = { version = "0.13.3", default-features = false }
-kernoid-runtime = "0.13.3"
-kernoid-blob = "0.13.3"
-kernoid-codec = "0.13.3"
-kernoid-config = "0.13.3"
-kernoid-crypt = "0.13.3"
-kernoid-embed = "0.13.3"
-kernoid-http = "0.13.3"
-kernoid-markup = "0.13.3"
-kernoid-search = "0.13.3"
-kernoid-server = { version = "0.13.3", default-features = false }
-kernoid-spaces = { version = "0.13.3", default-features = false }
-kernoid-store = "0.13.3"
+kernoid-accounts = "0.14.1"
+kernoid-auth = { version = "0.14.1", default-features = false }
+kernoid-core = "0.14.1"
+kernoid-db = "0.14.1"
+kernoid-platform = { version = "0.14.1", default-features = false }
+kernoid-relay = { version = "0.14.1", default-features = false }
+kernoid-runtime = "0.14.1"
+kernoid-blob = "0.14.1"
+kernoid-codec = "0.14.1"
+kernoid-config = "0.14.1"
+kernoid-crypt = "0.14.1"
+kernoid-embed = "0.14.1"
+kernoid-http = "0.14.1"
+kernoid-markup = "0.14.1"
+kernoid-search = "0.14.1"
+kernoid-server = { version = "0.14.1", default-features = false }
+kernoid-spaces = { version = "0.14.1", default-features = false }
+kernoid-store = "0.14.1"
 # The OCR models, from aktujo/models – a version of their own.
 aktujo-extract-det = "1.0.0"
 aktujo-extract-latin = "1.0.0"
