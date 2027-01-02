@@ -173,7 +173,9 @@ in
 
           def parts(self):
               """How long each part of its start took, by what its console said on the host: which one is slow is not to be guessed."""
-              said = host.execute(f"journalctl --all --output short-unix --identifier uflosc-host --since @{self.begun:.0f}")[1]
+              # Up to uflosc 0.3 the console is under the name of uflosc's own program, later under one of its own.
+              names = "--identifier uflosc-host --identifier uflosc-console"
+              said = host.execute(f"journalctl --all --output short-unix {names} --since @{self.begun:.0f}")[1]
               lines = re.findall(r"^(\d+\.\d+) (.*)$", re.sub(r"\x1b\[[0-9;]*m", "", said), re.M)
               since, parts = self.begun, []
               for part, end in (
