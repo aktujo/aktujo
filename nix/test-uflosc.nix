@@ -163,8 +163,32 @@ in
               }
               vm = api("POST", "/vms", self.plan)
               self.id, self.address = vm["id"], vm["interfaces"][0]["address"]
+              self.begun = float(host.succeed("date +%s.%N"))
               self.power(True)
-              host.wait_until_succeeds(self.command("systemctl is-active sshd"), timeout=180)
+              try:
+                  host.wait_until_succeeds(self.command("systemctl is-active sshd"), timeout=180)
+              except Exception as error:
+                  raise Exception(f"{name} was not there within 180 s, before aktujo had its turn: {self.parts()}") from error
+              print(f"{name} is there: {self.parts()}")
+
+          def parts(self):
+              """How long each part of its start took, by what its console said on the host: which one is slow is not to be guessed."""
+              said = host.execute(f"journalctl --all --output short-unix --identifier uflosc-host --since @{self.begun:.0f}")[1]
+              lines = re.findall(r"^(\d+\.\d+) (.*)$", re.sub(r"\x1b\[[0-9;]*m", "", said), re.M)
+              since, parts = self.begun, []
+              for part, end in (
+                  ("until the host started it", "BdsDxe: starting"),
+                  ("its first system", "Starting Repartition Root Disk"),
+                  ("partitioning its disk", "Finished Repartition Root Disk"),
+                  ("its own system up to SSH", "Started SSH Daemon"),
+              ):
+                  at = next((float(at) for at, line in lines if end in line), None)
+                  if at is None:
+                      now = float(host.succeed("date +%s.%N"))
+                      return ", ".join([*parts, f"{part} not done after {now - since:.0f} s"])
+                  parts.append(f"{part} {at - since:.0f} s")
+                  since = at
+              return ", ".join(parts)
 
           def power(self, on):
               api("PUT", f"/vms/{self.id}/power", {"on": on})
@@ -200,7 +224,11 @@ in
 
 
       def ready(seconds=180):
-          desk.wait_until_succeeds(f"curl -sSf -o /dev/null {SITE}/", timeout=seconds)
+          try:
+              desk.wait_until_succeeds(f"curl -sSf -o /dev/null {SITE}/", timeout=seconds)
+          except Exception as error:
+              aktujo = host.execute(vm.command("systemctl show -P ActiveState -P ActiveEnterTimestamp aktujo; date; journalctl -n 5 -u aktujo"))[1]
+              raise Exception(f"no answer of aktujo within {seconds} s. Its machine: {vm.parts()}. aktujo there: {aktujo}") from error
 
 
       def docs(path, more=""):
@@ -260,7 +288,9 @@ in
       with subtest("after a restart of the host it runs again, updated, with everything"):
           host.shutdown()
           host.start()
+          vm.begun = float(host.succeed("sed -n 's/^btime //p' /proc/stat"))
           ready(300)
+          print(f"docs is there again: {vm.parts()}")
           vm.succeed("test -e /etc/updated")
           everything_there()
           assert not vm.succeed("systemctl --failed --plain --no-legend").strip()
