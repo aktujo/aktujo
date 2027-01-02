@@ -8,6 +8,25 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
 
 ## [Unreleased]
 
+## [0.12.0] – 2027-01-02
+
+An administration's rules hold for guest links, and what a wrong clock dated ahead is named instead of shown. On kernoid 0.14.1.
+
+**Upgrading:**
+
+1. **Back up before the update** – the data folder or the database, the originals and, apart from them, the key
+   ([how to](https://aktujo.dev/server.html#backups)). The way back is the backup.
+2. Stop the old program, then start the new one. Nothing is to be set.
+3. Update all devices of a space soon, and the relay it is shared over: an earlier version still goes along with false times.
+4. Look at what the web app or the terminal says about changes that are not shown yet. If a device ever had a wrong clock,
+   something can seem to be missing after the update, also what others wrote; it comes by itself.
+5. A server with accounts of its own (`[kernoid]`): look at the guest links there are, in the list of each space. Files that can
+   run scripts are not shown to guests any more, and every rule you set from now on holds for the old links too.
+6. A program built on the crates raises `aktujo-*` to 0.12 and `kernoid-*` to 0.14.1 **together**: with one of them alone it
+   would have two versions of kernoid's types. What else changes for it is below.
+
+kernoid's [own notes on the update](https://github.com/kernoid/kernoid/blob/main/CHANGELOG.md) say what to look at in spaces there are.
+
 ### Added
 
 - **What becomes of other files in guest links to view** is for whoever runs the server to choose: `guest_files` in
@@ -18,14 +37,12 @@ are on [GitHub](https://github.com/aktujo/aktujo/releases).
   device once its time has come. Until then the web app and the terminal say how many such changes there are, until when, and
   whose device it was; in the API it is `held_back` of a space. Nothing of it is lost, but something may seem to be missing
   until then, also right after this update.
-
 - **The rules of an administration hold for guest links.** On a server with accounts of its own, kernoid's rules for links –
   whether there are any, how long they last, whether they need a last day or a password, whether files may be saved – and for
   files that can run scripts hold for every guest link, old and new, from the next request on, for the server, an organisation
   or a single space. The document shows which link is closed and why;
   [the rules](https://aktujo.dev/server.html#rules-for-guest-links). In the API a link has `open`, `closed_by`, `ends` and
   `may_download`, a refusal `policy` and `origin`, and `GET /spaces/{space}/link-rules` says what is allowed.
-
 - **Every guest link of a space in one list**, in the web app where the space is shared: what it leads to, whether it is open and
   why not, and revoking it. Everybody sees the links to what they can see. In the API it is `GET /spaces/{space}/links`, and a
   link says whether its document is `in_bin`; for programs built on the crates, `Workspace::all_links`.
@@ -303,7 +320,8 @@ program that builds on the crates:**
 - For those who work on aktujo: the tests take their relay from `kernoid-relay`, feature `testing`; the crate
   `aktujo-test-relay` is gone, and `KERNOID_TEST_RELAY` replaces `AKTUJO_TEST_RELAY`.
 
-[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/aktujo/aktujo/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/aktujo/aktujo/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/aktujo/aktujo/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/aktujo/aktujo/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/aktujo/aktujo/compare/v0.10.0...v0.11.0

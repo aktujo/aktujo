@@ -158,12 +158,12 @@ docker run --detach --name aktujo --restart unless-stopped --publish 127.0.0.1:8
   --read-only --cap-drop ALL --security-opt no-new-privileges --memory 4g --memory-swap 4g --stop-timeout 90 \
   --volume ./server.toml:/etc/aktujo/server.toml:ro \
   --volume aktujo:/var/lib/aktujo --volume aktujo-key:/var/lib/aktujo-key \
-  ghcr.io/aktujo/aktujo:0.11.2
+  ghcr.io/aktujo/aktujo:0.12.0
 ```
 
 A folder of the machine in place of a volume – with `[provider]` that of a server that ran without a container, too – has to
 belong to the user of the image: `chown -R 65532:65532 <folder>`. `X.Y.Z` is a release, `X.Y` the newest of its line. The licences are
-in `/usr/share/doc`, those of the program in `/usr/share/doc/aktujo`; `docker run --rm ghcr.io/aktujo/aktujo:0.11.2 licenses`
+in `/usr/share/doc`, those of the program in `/usr/share/doc/aktujo`; `docker run --rm ghcr.io/aktujo/aktujo:0.12.0 licenses`
 prints them.
 
 ## On NixOS
@@ -426,10 +426,14 @@ everyone. With `[kernoid]`, keep `main_key` as safe. On NixOS [the module](#on-n
 1. Back up, as above. The tables are updated at the first start of the new version; the way back is the backup.
 2. Stop the old server, then start the new one – never both on one database.
 
+**From 0.11 to 0.12** nothing is to be set. If a device of a space ever had a wrong clock, something can seem to be missing
+afterwards until its time has come: the web app says how much, until when and whose device it was. With `[kernoid]`, files that can
+run scripts are no longer shown to guests, and [the rules for guest links](#rules-for-guest-links) hold for the old ones too.
+
 **From 0.8 to 0.9**, with `[kernoid]`, end once the logins that programs on people's devices hold, kernoid's own apps
 included: up to 0.8 a program on the device could get such a login without the person's word, and the update leaves
 those that are there. The browser's sessions stay. It takes the command line of
-[kernoid](https://kernoid.dev/cli/) 0.13, and its configuration: what is below `[kernoid]`, one level up, with the schema
+[kernoid](https://kernoid.dev/cli/) 0.14, and its configuration: what is below `[kernoid]`, one level up, with the schema
 of the tables:
 
 ```sh
